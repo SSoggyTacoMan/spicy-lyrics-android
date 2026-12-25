@@ -671,6 +671,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     /** What the last lookup asked for, to notice the player filling in the song's length later. */
     private var lookedUp: LyricsLookupRequest? = null
     private var humanJob: Job? = null
+    private var rerenderJob: Job? = null
     // Lyrics with Genius's romanization laid over, per pick, so a replay doesn't wait for it again.
     private val humanCache = object : LinkedHashMap<RemoteLyricsSelection, LyricsState.Ready>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RemoteLyricsSelection, LyricsState.Ready>) = size > 12
@@ -1705,26 +1706,32 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val queue = session.queue.orEmpty()
         val at = queue.indexOfFirst { it.queueId == session.playbackState?.activeQueueItemId }
         if (at < 0) return
+        // Each with its saved manual Spotify ID, which has cache entries of its own.
         val upcoming = queue.drop(at + 1).take(FETCH_AHEAD).mapNotNull { item ->
             val d = item.description
-            val names = TrackNameCleaner.clean(d.title?.toString().orEmpty(), d.subtitle?.toString().orEmpty())
+            val title = d.title?.toString().orEmpty()
+            val artist = d.subtitle?.toString().orEmpty()
+            val names = TrackNameCleaner.clean(title, artist)
             if (names.title.isBlank() || names.artist.isBlank()) return@mapNotNull null
+            val durationMs = d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val manual = savedOverride(title, artist, durationMs) { overrideStore.getString(it, null) }?.id
             LyricsLookupRequest(
                 artist = names.artist,
                 title = names.title,
                 album = "",
-                durationSeconds = ((d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L) / 1_000L).toInt(),
-            )
+                durationSeconds = (durationMs / 1_000L).toInt(),
+                spotifyTrackId = manual,
+            ) to manual
         }
         val backend = lyricsBackend
         warmJob = viewModelScope.launch(Dispatchers.IO) {
-            for (request in upcoming) {
+            for ((request, manual) in upcoming) {
                 if (localLyrics.contains(request.title, request.artist) || lyricsFolder.has(request.title, request.artist)) continue
-                val resolution = backend.cachedResolution(request)?.resolution
+                val resolution = backend.cachedResolution(request, manual)?.resolution
                     // Failures are not reported: nobody is looking at this song yet.
                     ?: runCatching {
                         delay(networkGate.waitBeforeNetwork(SystemClock.elapsedRealtime()))
-                        backend.resolve(request, ConcurrentHashMap()).also { backend.store(request, it) }
+                        backend.resolve(request, ConcurrentHashMap()).also { backend.store(request, it, manual) }
                     }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
@@ -1793,15 +1800,35 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val payload = selection.payload
         // Only LRC depends on the length (its last line ends with the song).
         val usesDuration = payload.ttmlLyrics.isNullOrBlank() && !payload.syncedLyrics.isNullOrBlank()
+        val split = lyricsBackend.splitBackgroundVocals
+        val written = lyricsBackend.writtenRomaji
         synchronized(renderedCache) { renderedCache[selection] }
-            ?.takeIf { !usesDuration || it.durationMs == durationMs }
+            // Rendered off main, so a setting can change while one is being made.
+            ?.takeIf { (!usesDuration || it.durationMs == durationMs) && it.split == split && it.written == written }
             ?.let { return it.lyrics }
-        val lyrics = RemoteLyricsAdapter.render(selection, durationMs, lyricsBackend.splitBackgroundVocals, writtenJapanese = lyricsBackend.writtenRomaji)
-        synchronized(renderedCache) { renderedCache[selection] = RenderedLyrics(durationMs, lyrics) }
+        val lyrics = RemoteLyricsAdapter.render(selection, durationMs, split, writtenJapanese = written)
+        synchronized(renderedCache) { renderedCache[selection] = RenderedLyrics(durationMs, split, written, lyrics) }
         return lyrics
     }
 
-    private class RenderedLyrics(val durationMs: Long, val lyrics: LyricsState.Ready)
+    private class RenderedLyrics(val durationMs: Long, val split: Boolean, val written: Boolean, val lyrics: LyricsState.Ready)
+
+    /**
+     * Renders the pick on screen again after a setting that changes how it's cut or spelled,
+     * off main (it romanizes). [onShown] gets the new lyrics once they're up.
+     */
+    private fun rerender(onShown: (RemoteLyricsSelection, LyricsState.Ready, LyricsLookupRequest) -> Unit) {
+        val selection = shownSelection ?: return
+        val request = shownRequest ?: return
+        rerenderJob?.cancel()
+        rerenderJob = viewModelScope.launch {
+            val lyrics = withContext(Dispatchers.Default) { runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() }
+                ?: return@launch
+            if (shownSelection != selection) return@launch
+            mutableState.value = mutableState.value.copy(lyrics = lyrics)
+            onShown(selection, lyrics, request)
+        }
+    }
 
     /**
      * Looks up Genius's human romanization for the lyrics on screen and swaps it in when it
@@ -1833,11 +1860,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         // Every rendered copy was spelled the other way.
         synchronized(renderedCache) { renderedCache.clear() }
         synchronized(humanCache) { humanCache.clear() }
-        val selection = shownSelection ?: return
-        val request = shownRequest ?: return
-        val lyrics = runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() ?: return
-        mutableState.value = mutableState.value.copy(lyrics = lyrics)
-        if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        rerender { selection, lyrics, request ->
+            if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        }
     }
 
     fun setSplitBackgroundVocals(enabled: Boolean) {
@@ -1846,11 +1871,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         // Every rendered copy was cut (or not) the old way.
         synchronized(renderedCache) { renderedCache.clear() }
         synchronized(humanCache) { humanCache.clear() }
-        val selection = shownSelection ?: return
-        val request = shownRequest ?: return
-        val lyrics = runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() ?: return
-        mutableState.value = mutableState.value.copy(lyrics = lyrics)
-        if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        rerender { selection, lyrics, request ->
+            if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        }
     }
 
     fun setKeepLyricsLonger(enabled: Boolean) {
@@ -1862,11 +1885,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         if (enabled && askFirst(SourceDisclosures.forId(SourceDisclosures.GENIUS_ROMANIZATION_ID))) return
         lyricsBackend.humanRomanizations = enabled
         mutableState.value = mutableState.value.copy(humanRomanizations = enabled)
-        val selection = shownSelection ?: return
-        val request = shownRequest ?: return
-        val machine = runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() ?: return
-        mutableState.value = mutableState.value.copy(lyrics = machine)
-        humanize(selection, machine, currentLyricsKey, request)
+        rerender { selection, machine, request -> humanize(selection, machine, currentLyricsKey, request) }
     }
 
     /** A custom action's icon, which lives in the player's own resources. */

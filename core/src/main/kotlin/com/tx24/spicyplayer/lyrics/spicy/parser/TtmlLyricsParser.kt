@@ -54,7 +54,7 @@ object TtmlLyricsParser {
         val parser = XmlPullParserFactory.newInstance().newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         // A byte-order mark or whitespace ahead of the `<?xml?>` declaration is a parse error.
-        val text = input.reader(Charsets.UTF_8).readText().trimStart { it == '\uFEFF' || it.isWhitespace() }
+        val text = readBounded(input).trimStart { it == '\uFEFF' || it.isWhitespace() }
         parser.setInput(StringReader(text))
         // HTML's `&nbsp;` is not an XML entity, but some catalogues write it. A parser that can't
         // take extra entities still reads every document without one.
@@ -65,6 +65,8 @@ object TtmlLyricsParser {
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> {
+                    // The walks below recurse by depth: a pyramid of spans would overflow the stack.
+                    require(stack.size < MAX_DEPTH) { "Nested too deeply" }
                     val attrs = (0 until parser.attributeCount).associate { parser.getAttributeName(it) to parser.getAttributeValue(it) }
                     val element = Element(parser.name, attrs)
                     stack.lastOrNull()?.children?.add(element) ?: run { root = element }
@@ -77,6 +79,22 @@ object TtmlLyricsParser {
         }
         return requireNotNull(root) { "Empty document" }
     }
+
+    /** The document's text; one past [MAX_CHARS] (the longest real ones are far under) is refused. */
+    private fun readBounded(input: InputStream): String {
+        val reader = input.reader(Charsets.UTF_8)
+        val text = StringBuilder()
+        val buffer = CharArray(16 * 1024)
+        while (true) {
+            val read = reader.read(buffer)
+            if (read < 0) return text.toString()
+            text.appendRange(buffer, 0, read)
+            require(text.length <= MAX_CHARS) { "Document too long" }
+        }
+    }
+
+    private const val MAX_CHARS = 4 * 1024 * 1024
+    private const val MAX_DEPTH = 64
 
     // --- Helpers ---------------------------------------------------------------------------
 
