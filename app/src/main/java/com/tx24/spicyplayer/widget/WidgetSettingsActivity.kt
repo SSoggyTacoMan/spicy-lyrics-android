@@ -53,7 +53,8 @@ class WidgetSettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val id = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        // Exported for the launcher, so only the app's own widgets are set up.
+        if (id !in LyricsWidget.ids(this)) {
             finish()
             return
         }

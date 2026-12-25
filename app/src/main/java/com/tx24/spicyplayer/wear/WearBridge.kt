@@ -52,13 +52,12 @@ internal object WearBridge : WatchFeed {
     private const val ROMANIZATION = "romanization"
     /** How long the watch app counts as open after its last hello. */
     private const val OPEN_FOR_MS = 90_000L
-    /** The clock goes at most this often while playing, besides play, pause and seeks. */
-    private const val CLOCK_MIN_GAP_MS = 4_000L
-    private const val CLOCK_DRIFT_MS = 40L
     private const val COVER_PX = 300
     private const val BACKDROP_PX = 180
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Songs are written in order, so a slow cover can't land after the next song's. */
+    private val trackWrites = Dispatchers.IO.limitedParallelism(1)
 
     @Volatile private var context: Context? = null
     private var feed: WatchFeed? = null
@@ -80,11 +79,7 @@ internal object WearBridge : WatchFeed {
     /** The last lyrics written, and the song they were for. */
     private var sentLyrics: Pair<String, WearLyrics>? = null
     private var clockSeq = 0L
-    private var lastClockKey: String? = null
-    private var lastClockPositionMs = Long.MIN_VALUE
-    private var lastClockAtMs = 0L
-    private var lastClockSpeed = 0f
-    private var lastClockPlaying = false
+    private val clockThrottle = ClockThrottle()
 
     /** Whether the watch app is open. */
     val watchOpen: Boolean get() = open
@@ -142,7 +137,7 @@ internal object WearBridge : WatchFeed {
         this.feed = feed
         // A song already playing when the watch opens: it gets the whole state at once.
         sentLyrics = null
-        lastClockPositionMs = Long.MIN_VALUE
+        clockThrottle.reset()
     }
 
     /** The holder stopped: forget the song with it. */
@@ -154,8 +149,7 @@ internal object WearBridge : WatchFeed {
         backdrop = null
         watchBackdrop = null
         sentLyrics = null
-        lastClockKey = null
-        lastClockPositionMs = Long.MIN_VALUE
+        clockThrottle.reset()
     }
 
     /** The holder reads the song's lyrics again, now that the watch has said what it shows. */
@@ -168,16 +162,18 @@ internal object WearBridge : WatchFeed {
 
     /** The watch app opened: it gets everything again, and what it shows is asked for anew. */
     fun onHello(wantsRomanization: Boolean) {
+        setPaired()
+        // Switched off, the watch is told nothing and nothing is looked up for it.
+        if (!enabled) return
         helloAtMs = SystemClock.elapsedRealtime()
         open = true
-        setPaired()
         if (wantsRomanization != romanization) {
             romanization = wantsRomanization
             context?.getSharedPreferences(PREFS, 0)?.edit()?.putBoolean(ROMANIZATION, wantsRomanization)?.apply()
             onReloadLyrics?.invoke()
         }
         sentLyrics = null
-        lastClockPositionMs = Long.MIN_VALUE
+        clockThrottle.reset()
         onRepublish?.invoke()
     }
 
@@ -201,6 +197,7 @@ internal object WearBridge : WatchFeed {
 
     /** The watch app's heartbeats: it's open while they keep coming. */
     fun keepAlive() {
+        if (!enabled) return
         helloAtMs = SystemClock.elapsedRealtime()
         open = true
     }
@@ -231,8 +228,7 @@ internal object WearBridge : WatchFeed {
         watchBackdrop = track.watchBackdrop
         if (sameSong && !coverChanged) return
         sentLyrics = null
-        lastClockKey = null
-        lastClockPositionMs = Long.MIN_VALUE
+        clockThrottle.reset()
         publish()
     }
 
@@ -258,48 +254,47 @@ internal object WearBridge : WatchFeed {
 
     override fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean) {
         if (key == null) return
-        val moved = if (lastClockPositionMs == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(positionMs - lastClockPositionMs)
-        val changed = key != lastClockKey || playing != lastClockPlaying || speed != lastClockSpeed
-        if (!changed && moved < CLOCK_DRIFT_MS && SystemClock.elapsedRealtime() - lastClockAtMs < CLOCK_MIN_GAP_MS) return
-        lastClockKey = key
-        lastClockPositionMs = positionMs
-        lastClockAtMs = SystemClock.elapsedRealtime()
-        lastClockSpeed = speed
-        lastClockPlaying = playing
-        writeClock(
+        val send = clockThrottle.offer(key, positionMs, speed, playing, SystemClock.elapsedRealtime())
+        if (send == ClockThrottle.Send.NOTHING) return
+        val bytes = WearCodec.encodeClock(
             WearClock(key, positionMs, atPhoneMs, System.currentTimeMillis(), speed, playing, canSeek, ++clockSeq),
         )
+        if (open) sendMessage(WearPaths.CLOCK, bytes)
+        if (send == ClockThrottle.Send.LIVE_AND_STORED) sendData(WearPaths.CLOCK) { it.putByteArray(WearPaths.KEY_PAYLOAD, bytes) }
     }
 
     override fun onCommand(type: String, arg: Long) = Unit
 
     /** A new song for a watch: its names, its cover and a still of the background. */
     private fun publish() {
+        val app = context ?: return
         val track = track ?: return
-        val bytes = WearCodec.encodeTrack(track)
-        val coverBytes = cover?.let { jpeg(it, COVER_PX) }
+        val cover = cover
         // The watch warps the blurred texture itself; older phones only sent the finished still.
-        val backdropBytes = (watchBackdrop ?: backdrop)?.let { jpeg(it, BACKDROP_PX) }
-        sendData(WearPaths.TRACK) { map ->
-            map.putByteArray(WearPaths.KEY_PAYLOAD, bytes)
-            if (coverBytes != null) map.putAsset(WearPaths.KEY_COVER, Asset.createFromBytes(coverBytes))
-            if (backdropBytes != null) map.putAsset(WearPaths.KEY_BACKDROP, Asset.createFromBytes(backdropBytes))
+        val backdrop = watchBackdrop ?: backdrop
+        // Scaling and encoding the pictures is too much for the main thread.
+        scope.launch(trackWrites) {
+            val bytes = WearCodec.encodeTrack(track)
+            val coverBytes = cover?.let { jpeg(it, COVER_PX) }
+            val backdropBytes = backdrop?.let { jpeg(it, BACKDROP_PX) }
+            putData(app, WearPaths.TRACK) { map ->
+                map.putByteArray(WearPaths.KEY_PAYLOAD, bytes)
+                if (coverBytes != null) map.putAsset(WearPaths.KEY_COVER, Asset.createFromBytes(coverBytes))
+                if (backdropBytes != null) map.putAsset(WearPaths.KEY_BACKDROP, Asset.createFromBytes(backdropBytes))
+            }
         }
-    }
-
-    private fun writeClock(clock: WearClock) {
-        val bytes = WearCodec.encodeClock(clock)
-        if (open) sendMessage(WearPaths.CLOCK, bytes)
-        sendData(WearPaths.CLOCK) { it.putByteArray(WearPaths.KEY_PAYLOAD, bytes) }
     }
 
     private fun sendData(path: String, fill: (DataMap) -> Unit) {
         val app = context ?: return
-        val request = PutDataMapRequest.create(path).apply { fill(dataMap) }.asPutDataRequest().setUrgent()
-        scope.launch {
-            runCatching { Tasks.await(Wearable.getDataClient(app).putDataItem(request)) }
-                .onFailure { Log.w(TAG, "DataItem $path failed", it) }
-        }
+        scope.launch { putData(app, path, fill) }
+    }
+
+    private fun putData(app: Context, path: String, fill: (DataMap) -> Unit) {
+        runCatching {
+            val request = PutDataMapRequest.create(path).apply { fill(dataMap) }.asPutDataRequest().setUrgent()
+            Tasks.await(Wearable.getDataClient(app).putDataItem(request))
+        }.onFailure { Log.w(TAG, "DataItem $path failed", it) }
     }
 
     private fun sendMessage(path: String, payload: ByteArray) {

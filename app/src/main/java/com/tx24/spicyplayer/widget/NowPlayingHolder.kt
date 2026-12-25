@@ -86,6 +86,8 @@ internal object NowPlayingHolder {
     private const val COVER_RADIUS_PX = 14f
     /** How long the followed session may stay stopped before another playing one takes over, as on the lyrics screen. */
     private const val SESSION_SWITCH_GRACE_MS = 2_000L
+    /** The furthest the watch may seek in a song of unknown length. */
+    private const val MAX_SEEK_MS = 24 * 60 * 60_000L
 
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
@@ -167,9 +169,11 @@ internal object NowPlayingHolder {
                 // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
                 "openOnPhone" -> {
                     val app = context ?: return
-                    app.startActivity(
-                        Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
+                    runCatching {
+                        app.startActivity(
+                            Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
                 }
             }
         }
@@ -420,7 +424,7 @@ internal object NowPlayingHolder {
             .onFailure { lostAccess() }
     }
 
-    /** Access was taken away: stop following, and connect again when it's back ([start]). */
+    /** Access was taken away: stop following, and connect again when it's back ([start], which the listener calls). */
     private fun lostAccess() {
         main.removeCallbacks(tick)
         main.removeCallbacks(sessionRecheck)
@@ -730,8 +734,9 @@ internal object NowPlayingHolder {
     }
 
     /** A seek to [targetMs] of lyric time: the player's own time has the delays back on it. */
-    private fun seekToLyric(targetMs: Long) {
+    private fun seekToLyric(requestedMs: Long) {
         val session = controller ?: return
+        val targetMs = requestedMs.coerceIn(0L, durationMs.takeIf { it > 0L } ?: MAX_SEEK_MS)
         val outputDelay = outputProfiles?.let { it.delayMs(it.currentRoute()) } ?: 0
         val songDelay = songDelays?.delayMs(request?.let { LocalLyricsStore.keyOf(it.title, it.artist) }) ?: 0
         val playerDelay = playerDelays?.delayMs(session.packageName) ?: 0

@@ -24,13 +24,13 @@ phone, with the transport on the wrist. The phone does the looking up; the watch
 |---|---|---|---|
 | `/spicy/track` | DataItem | the song, its cover, and the blurred cover the watch's background shader samples | a new song, or a new cover |
 | `/spicy/lyrics` | DataItem | the lines, word and letter times included, and the credit | the lyrics arrive or change |
+| `/spicy/clock` | DataItem + Message | position, speed and playing | a message for every reading while the watch is open; the DataItem on song, play state, speed or seek, and once a minute |
+| `/spicy/cmd` | Message | play/pause, next, previous, seek, volume up/down, hello, bye, ping — and the phone answers ping with pong | from the watch (pong from the phone) |
 
 Letter times come from the source when it times syllables; for word-synced lyrics the phone
 synthesizes them for held words (held a second or more, two to seven letters, not RTL, never
 background vocals), mirroring its own renderer's rules, so the watch's letter-by-letter swell
 fires on any synced song.
-| `/spicy/clock` | DataItem + Message | position, speed and playing | play, pause, seek, and while the watch is open |
-| `/spicy/cmd` | Message | play/pause, next, previous, seek, volume up/down, hello, bye, ping — and the phone answers ping with pong | from the watch (pong from the phone) |
 
 DataItems wait for the watch when it isn't connected, so the tile and the next launch open on
 the last song. Messages aren't queued: a stale clock is worse than none.
