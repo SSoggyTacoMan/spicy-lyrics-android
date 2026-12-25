@@ -353,6 +353,7 @@ fun LyricsView(
                     val previousStates = animStates
                     val previousOffsets = dynamicYOffsets
                     val previousScroll = scrollManager.animScrollY
+                    val previousDim = footerDim
                     onFrameTickUpdated?.invoke(frameTimeNanos)
 
                     val currentLayouts = lineLayoutsUpdated
@@ -612,7 +613,9 @@ fun LyricsView(
                     }
                     val still = !isPlayingUpdated && !scrollManager.isUserScrolling &&
                         animStates == previousStates && dynamicYOffsets === previousOffsets &&
-                        scrollManager.animScrollY == previousScroll && trailNow == 0L
+                        scrollManager.animScrollY == previousScroll && trailNow == 0L &&
+                        // Credits still fading would otherwise rest at a dim in between.
+                        footerDim == previousDim
                     stillFrames = if (still) stillFrames + 1 else 0
                 }
             }
@@ -684,29 +687,29 @@ fun LyricsView(
                         // Tapping a line seeks to it. Static lyrics are not seekable.
                         if (isStatic) return@detectTapGestures
 
-                        for (i in lineLayouts.indices) {
+                        val tapped = lineLayouts.indices.filter { i ->
                             val layout = lineLayouts[i]
-                            val layoutDynamicY = dynamicYOffsets.getOrElse(i) { layout.yOffset } +
+                            val top = dynamicYOffsets.getOrElse(i) { layout.yOffset } +
                                 (if (bloomUpdated) ripple.offset(i) else 0f)
-                            if (adjustedTapY >= layoutDynamicY && adjustedTapY <= layoutDynamicY + layout.height) {
-                                if (layout.isInterlude || layout.isSongwriter) continue
+                            adjustedTapY >= top && adjustedTapY <= top + layout.height &&
+                                !layout.isInterlude && !layout.isSongwriter &&
                                 // Folded background vocals sit under the next line: that one takes the tap.
-                                if ((animStates.getOrNull(i)?.presence ?: 1f) < 0.5f) continue
-                                if (layout.line.words.isNotEmpty()) {
-                                    // From the first sung word, which can come after the line's own start.
-                                    val start = layout.line.words.first().startMs
-                                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                    onSeekWord(
-                                        if (scrollConfigUpdated.seekFadeCompensation) {
-                                            (start - ScrollConfig.SEEK_FADE_COMPENSATION_MS).coerceAtLeast(0L)
-                                        } else start
-                                    )
-                                    scrollManager.onSeek()
-                                    wake.trySend(Unit)
-                                }
-                                return@detectTapGestures
-                            }
+                                (animStates.getOrNull(i)?.presence ?: 1f) >= 0.5f
                         }
+                        // Still folding, they lie over the next line, which takes the tap all the same.
+                        val line = (tapped.firstOrNull { !lineLayouts[it].isBackground } ?: tapped.firstOrNull())
+                            ?.let { lineLayouts[it].line } ?: return@detectTapGestures
+                        if (line.words.isEmpty()) return@detectTapGestures
+                        // From the first sung word, which can come after the line's own start.
+                        val start = line.words.first().startMs
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onSeekWord(
+                            if (scrollConfigUpdated.seekFadeCompensation) {
+                                (start - ScrollConfig.SEEK_FADE_COMPENSATION_MS).coerceAtLeast(0L)
+                            } else start
+                        )
+                        scrollManager.onSeek()
+                        wake.trySend(Unit)
                     }
                 }
         ) {

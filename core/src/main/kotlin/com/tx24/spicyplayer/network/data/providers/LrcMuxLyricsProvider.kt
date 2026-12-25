@@ -43,13 +43,13 @@ class LrcMuxLyricsProvider @Inject constructor(
             val track = root.getAsJsonObject("track")
             val theirs = listOfNotNull(track?.get("title"), track?.get("album")).filter { it.isJsonPrimitive }.joinToString(" ") { it.asString }
             if (GeniusSongPages.otherVersion(theirs, "${request.title} ${request.album}")) return ProviderResult.Miss
-            parse(root)
+            parse(root, request.durationSeconds)
         }
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (error: IOException) { ProviderResult.Unavailable(ProviderFailureCategory.NETWORK, error.message, true) }
       catch (error: Exception) { ProviderResult.Unavailable(ProviderFailureCategory.MALFORMED_RESPONSE, error.message) }
 
-    fun parse(root: JsonObject): ProviderResult {
+    fun parse(root: JsonObject, durationSeconds: Int = 0): ProviderResult {
         val lines = root.getAsJsonArray("lines") ?: return ProviderResult.Miss
         // Where LRCMux found them (KuGou, LRCLIB, Genius, YouTube Music): ranked in that source's place.
         val attribution = LyricsAttribution("LRCMux", originName = root.getAsJsonObject("meta")?.getAsJsonObject("source")
@@ -57,7 +57,9 @@ class LrcMuxLyricsProvider @Inject constructor(
         // Milliseconds or seconds, decided once for the whole answer: judged value by value, a line
         // in the first ten seconds read as seconds (6403 ms became 6403 s, an hour and three quarters in).
         val times = lines.flatMap { l -> l.asJsonObject.let { o -> listOfNotNull(o.number("start"), o.number("end")) } }
-        val scale = if ((times.maxOrNull() ?: 0.0) > 1_000) 1_000.0 else 1.0
+        // In a mix over 16 minutes long, times in seconds pass 1000 too, but stay within its length.
+        val last = times.maxOrNull() ?: 0.0
+        val scale = if (last > 1_000 && (durationSeconds <= 0 || last > durationSeconds * 1.5)) 1_000.0 else 1.0
         val ttml = wordTtml(lines, scale)
         if (ttml != null) return ProviderResult.Hit(RemoteLyricsPayload(ttmlLyrics = ttml, attribution = attribution))
         val synced = lines.mapNotNull { element ->

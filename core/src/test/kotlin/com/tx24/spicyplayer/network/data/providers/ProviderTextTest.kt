@@ -36,6 +36,14 @@ class ProviderTextTest {
         assertFalse(RemoteLyricsPayload(syncedLyrics = song).isNoWordsNote())
     }
 
+    @Test fun aLongMixInSecondsIsNotReadAsMilliseconds() {
+        fun line(start: Double, duration: Int) = (LrcMuxLyricsProvider(okhttp3.OkHttpClient(), Gson())
+            .parse(Gson().fromJson("""{"lines":[{"text":"Drop","start":$start,"end":${start + 1}}]}""", JsonObject::class.java), duration)
+            as ProviderResult.Hit).payload.syncedLyrics
+        assertEquals("[20:00.00]Drop", line(1_200.0, duration = 1_500))
+        assertEquals("[03:00.00]Drop", line(180_000.0, duration = 200))
+    }
+
     @Test fun lrcMuxServesWordTimingAndFallsBackToLines() {
         fun parse(json: String) = LrcMuxLyricsProvider(okhttp3.OkHttpClient(), Gson())
             .parse(Gson().fromJson(json, JsonObject::class.java)) as ProviderResult.Hit
