@@ -11,6 +11,7 @@ import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.tx24.spicyplayer.lyrics.LyricsState
+import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
@@ -324,7 +325,7 @@ internal object WearBridge : WatchFeed {
 
     private fun status(lyrics: LyricsState?): WearStatus = when (lyrics) {
         is LyricsState.Ready -> if (lyrics.lines.isEmpty()) WearStatus.NO_LYRICS else WearStatus.READY
-        is LyricsState.Error -> WearStatus.FAILED
+        is LyricsState.Error -> if (lyrics.kind == NoticeKind.Queued) WearStatus.LOOKING else WearStatus.FAILED
         is LyricsState.Loading -> WearStatus.LOOKING
         else -> WearStatus.WAITING
     }

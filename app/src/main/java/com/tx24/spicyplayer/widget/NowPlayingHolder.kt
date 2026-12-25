@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat
 import com.tx24.spicyplayer.LyricsActivity
 import com.tx24.spicyplayer.lyrics.LocalLyricsStore
 import com.tx24.spicyplayer.lyrics.LyricsState
+import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.playback.AudioOutputProfiles
@@ -584,7 +585,7 @@ internal object NowPlayingHolder {
                 lookedUpPlain = false
                 notice = if (leads.isEmpty()) NO_LYRICS else null
             }
-            is LyricsState.Error -> if (leads.isEmpty()) notice = NO_LYRICS
+            is LyricsState.Error -> if (leads.isEmpty()) notice = if (lyrics.kind == NoticeKind.Queued) LOOKING else NO_LYRICS
             else -> Unit
         }
         shown = null

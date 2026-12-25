@@ -28,6 +28,11 @@ enum class NoticeKind(val slug: String, val title: String, val body: String, val
             "theirs saved. Reconnect and try again.",
         retry = true, report = false,
     ),
+    Queued(
+        "queued", "Lyrics are on the way",
+        "The lyrics server is busy getting them. They'll show up here on their own.",
+        retry = true, report = false,
+    ),
     Unavailable(
         "unavailable", "Lyrics are temporarily unavailable",
         "Our lyrics sources aren't responding right now. Nothing is wrong on your end. Give it a minute and try again.",
@@ -84,8 +89,16 @@ object LyricsNotices {
         error::class.simpleName,
     )
 
-    /** For a finished lookup that picked nothing. [nameOf] turns a source id into its display name. */
-    fun noLyrics(attempts: List<ProviderAttempt>, offline: Boolean = false, nameOf: (String) -> String): LyricsState.Error {
+    /**
+     * For a finished lookup that picked nothing. [nameOf] turns a source id into its display name;
+     * [retrying] says a queued source will be asked again on its own.
+     */
+    fun noLyrics(
+        attempts: List<ProviderAttempt>,
+        offline: Boolean = false,
+        retrying: Boolean = false,
+        nameOf: (String) -> String,
+    ): LyricsState.Error {
         // A blend is built from other sources' answers, not asked itself, so it isn't counted.
         val asked = attempts.filter {
             it.outcome != ProviderAttemptOutcome.DISABLED && it.outcome != ProviderAttemptOutcome.SKIPPED &&
@@ -104,6 +117,7 @@ object LyricsNotices {
             // The phone itself is offline: the sources' own reasons (a backoff after the first
             // failures, say) would only hide that.
             offline -> LyricsState.Error(NoticeKind.Offline, "Couldn't reach $failures")
+            retrying -> LyricsState.Error(NoticeKind.Queued, "Waiting for $failures")
             answered > 0 -> LyricsState.Error(NoticeKind.NoLyrics, "${plural(answered, "source")} had none. Couldn't check $failures")
             // A source backing off after its own failures (cooling down, queued) carries no reason
             // of its own, so the ones that tried decide.

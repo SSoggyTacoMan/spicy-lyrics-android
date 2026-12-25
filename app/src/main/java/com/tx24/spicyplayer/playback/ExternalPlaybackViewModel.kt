@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.playback
 
+import java.time.Instant
+import com.tx24.spicyplayer.network.data.QueuedRetry
 import android.net.NetworkCapabilities
 import android.net.ConnectivityManager
 import com.tx24.spicyplayer.analytics.UsageCounter
@@ -1653,25 +1655,33 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             }
             if (skipping && freshLookup) delay(TRACK_SETTLE_MS)
             delay(networkGate.waitBeforeNetwork(SystemClock.elapsedRealtime(), force))
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    lyricsBackend.resolve(request, known) { update ->
-                        withContext(Dispatchers.Main) { publish(update, identity, request, final = false) }
+            // A source that queued the song is asked again on its own for a while ([QueuedRetry]).
+            var tries = 0
+            while (true) {
+                val resolution = runCatching {
+                    withContext(Dispatchers.IO) {
+                        lyricsBackend.resolve(request, known) { update ->
+                            withContext(Dispatchers.Main) { publish(update, identity, request, final = false) }
+                        }
                     }
-                }
-            }
-                .onSuccess { resolution ->
-                    withContext(Dispatchers.IO) { lyricsBackend.store(request, resolution, manual) }
-                    publish(resolution, identity, request, final = true)
-                    warmAhead()
-                }
-                .onFailure { error ->
+                }.getOrElse { error ->
                     if (error is CancellationException) throw error
                     mutableState.value = mutableState.value.copy(
                         lyrics = if (deviceOffline()) LyricsState.Error(NoticeKind.Offline) else LyricsNotices.lookupFailed(error),
                         lookupStatus = "Lyric lookup failed",
                     )
+                    return@launch
                 }
+                val pick = (resolution as? RemoteLyricsResolution.Found)?.selection?.source?.id
+                val wait = QueuedRetry.delayMs(resolution.attempts, pick, tries, Instant.now())
+                withContext(Dispatchers.IO) { lyricsBackend.store(request, resolution, manual) }
+                publish(resolution, identity, request, final = true, retrying = wait != null)
+                if (tries == 0) warmAhead()
+                if (wait == null || currentLyricsKey != identity) break
+                delay(wait)
+                tries++
+                known.values.removeAll { it is ProviderResult.Queued }
+            }
         }
     }
 
@@ -1749,13 +1759,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         identity: String?,
         request: LyricsLookupRequest,
         final: Boolean,
+        retrying: Boolean = false,
     ) {
         if (currentLyricsKey != identity) return
         val selection = (resolution as? RemoteLyricsResolution.Found)?.selection
         val lyrics = when {
             // Nothing picked yet: whatever is up stays up until the lookup ends.
             selection == null && !final -> mutableState.value.lyrics
-            selection == null -> LyricsNotices.noLyrics(resolution.attempts, offline = deviceOffline()) { id ->
+            selection == null -> LyricsNotices.noLyrics(resolution.attempts, offline = deviceOffline(), retrying = retrying) { id ->
                 lyricsBackend.descriptors.firstOrNull { it.id == id }?.displayName ?: id
             }
             selection == shownSelection -> mutableState.value.lyrics
@@ -1787,6 +1798,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 selection != null && pending.isNotEmpty() -> "Showing ${selection.source.displayName} · still checking $names…"
                 selection != null -> "Showing lyrics from ${selection.source.displayName}"
                 pending.isNotEmpty() -> "Checking $names…"
+                retrying -> "Waiting for the lyrics server…"
                 resolution is RemoteLyricsResolution.NotFound -> "No enabled source found lyrics"
                 else -> "Lookup finished; some sources were unavailable"
             },
