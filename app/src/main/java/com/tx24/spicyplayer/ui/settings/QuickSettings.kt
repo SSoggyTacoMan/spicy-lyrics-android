@@ -81,7 +81,7 @@ fun QuickSettingsModal(
         title = when (screen) {
             QuickScreen.Main -> "Quick settings"
             QuickScreen.Queue -> "Queue"
-            QuickScreen.LyricsManager -> if (uploading) "Upload TTML" else "Local Lyrics DB"
+            QuickScreen.LyricsManager -> if (uploading) "Upload lyrics" else "Lyrics Manager"
             QuickScreen.Source -> "Lyrics source"
         },
         skeleton = { SettingsSkeleton(rows = 4) },

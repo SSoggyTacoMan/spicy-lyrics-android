@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -177,12 +176,6 @@ private fun ResultRow(candidate: SpotifyTrackCandidate, current: Boolean, onClic
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = SpicyType.Caption.copy(color = SpicyColors.TextSecondary),
-            )
-            Text(
-                candidate.id,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = SpicyType.Caption.copy(color = SpicyColors.TextTertiary, fontFamily = FontFamily.Monospace, fontSize = 11.sp),
             )
         }
         Text(formatDuration(candidate.durationMs), style = SpicyType.Caption.copy(color = SpicyColors.TextTertiary))

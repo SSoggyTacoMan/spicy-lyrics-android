@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer
 
+import com.tx24.spicyplayer.ui.nowplaying.NoticeAction
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.LifecycleEventObserver
 import android.content.pm.ActivityInfo
@@ -633,6 +635,11 @@ private fun LyricsApp(
             userExpanded = true
         }
     }
+    // Back puts the big cover away before it leaves the app. Registered first, so anything open
+    // over it takes Back before it.
+    BackHandler(enabled = headerExpanded) { toggleExpanded() }
+    // "Not now" on the access request: asked again on the next launch, or from the notice.
+    var accessLater by rememberSaveable { mutableStateOf(false) }
     // The floating button's own way in, counted apart from a tap on the cover.
     val expandButtonTapped = {
         UsageStats.count(UsageCounter.EXPAND_BUTTON)
@@ -850,11 +857,13 @@ private fun LyricsApp(
         lockLifecycle.addObserver(observer)
         onDispose { lockLifecycle.removeObserver(observer) }
     }
-    val noticeActions = remember(viewModel, context) {
+    val noticeActions = remember(viewModel, context, state.accessGranted) {
         NoticeActions(
             onRetry = { viewModel.loadLyrics(force = true) },
             report = { debugReport(context, viewModel.state.value) },
             onSearchSpotify = { whenUnlocked { showSpotifySearch = true } },
+            onOpenSources = { whenUnlocked { settingsPages = listOf(SettingsPage.Sources); showSettings = true } },
+            onAllowAccess = openNotificationAccess.takeIf { !state.accessGranted },
         )
     }
     // Leaving the app only shrinks the lyrics when nothing else is half done in front of them.
@@ -1693,11 +1702,11 @@ private fun LyricsApp(
 
         // Coming back from the system's settings refreshes the grant (onResume), which closes it.
         SpicyModal(
-            visible = !state.accessGranted && !showIntro,
-            onDismissRequest = null,
+            visible = !state.accessGranted && !showIntro && !accessLater,
+            onDismissRequest = { accessLater = true },
             backdrop = backdrop,
         ) {
-            NotificationAccessMessage(openNotificationAccess)
+            NotificationAccessMessage(openNotificationAccess) { accessLater = true }
         }
 
         // Once, after access is sorted, for new installs and updates alike; nothing is sent before it's answered.
@@ -1825,6 +1834,7 @@ private fun LyricsApp(
                 accessGranted = state.accessGranted,
                 askUsageStats = UsageStats.available && !settings.usageStatsAsked,
                 openNotificationAccess = openNotificationAccess,
+                onAccessLater = { accessLater = true },
                 onUsageStats = { keep -> answerUsageStats(keep) },
                 onDone = {
                     settings.introDone = true
@@ -2062,7 +2072,7 @@ private fun ScrollToActiveButton(
 
 /** Asks for the notification-listener grant, which is how Android hands out media sessions. */
 @Composable
-private fun NotificationAccessMessage(openNotificationAccess: () -> Unit) {
+private fun NotificationAccessMessage(openNotificationAccess: () -> Unit, onLater: () -> Unit) {
     SpicyModalMessage(
         title = "Allow notification access",
         description = "Spicy Lyrics Mobile reads the song playing in your music app, and controls it, through its media " +
@@ -2073,6 +2083,7 @@ private fun NotificationAccessMessage(openNotificationAccess: () -> Unit) {
     )
     SpicyModalGap()
     SpicyModalButton("Open notification access", openNotificationAccess, style = SpicyButtonStyle.Primary, fill = true)
+    SpicyModalButton("Not now", onLater, style = SpicyButtonStyle.Quiet, fill = true)
 }
 
 /** The one-time notice for the anonymous usage stats, which are on unless turned off here. */
@@ -2320,7 +2331,17 @@ private fun LyricsPanelContent(
     visible: () -> Boolean = { true },
 ) {
     when (lyrics) {
-        LyricsState.Idle -> LyricsNotice("Waiting for a song", modifier, bottomPx = noticeBottomPx, compact = noticeActions == null)
+        LyricsState.Idle -> noticeActions?.onAllowAccess.let { allow ->
+            LyricsNotice(
+                if (allow == null) "Waiting for a song" else "Can't see your music yet",
+                modifier,
+                body = if (allow == null) "Play something in your music app and its lyrics show up here."
+                    else "Turn on notification access so the app can read the song playing in your music app.",
+                bottomPx = noticeBottomPx,
+                compact = noticeActions == null,
+                action = allow?.let { NoticeAction("Allow notification access", Icons.Rounded.NotificationsActive, it) },
+            )
+        }
         LyricsState.Loading -> Unit
         is LyricsState.Error -> LyricsNotice(lyrics, noticeActions, noticeBottomPx, modifier)
         is LyricsState.Ready -> {

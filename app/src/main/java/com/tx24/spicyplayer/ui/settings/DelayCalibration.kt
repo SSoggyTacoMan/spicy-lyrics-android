@@ -87,11 +87,13 @@ private fun TapPad(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, o
     val taps = remember { mutableStateListOf<Long>() }
     LaunchedEffect(state.title, state.artist) { taps.clear() }
     // The beats arrive a moment after the song is looked up on Spotify.
-    val beats by produceState<LongArray?>(null, state.title, state.artist) {
-        value = null
+    var beats by remember(state.title, state.artist) { mutableStateOf<LongArray?>(null) }
+    // Asked only while playing: there's nothing to tap along to while paused.
+    LaunchedEffect(state.title, state.artist, state.isPlaying) {
+        if (!state.isPlaying) return@LaunchedEffect
         while (true) {
-            value = viewModel.calibrationBeatsMs()
-            delay(if (value == null) 250L else 2_000L)
+            beats = viewModel.calibrationBeatsMs()
+            delay(if (beats == null) 250L else 2_000L)
         }
     }
     val beatsLate by produceState(false, state.title, state.artist) {

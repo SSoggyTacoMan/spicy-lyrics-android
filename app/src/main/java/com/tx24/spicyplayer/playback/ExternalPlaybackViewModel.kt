@@ -153,7 +153,7 @@ private const val END_BUFFERING_MS = 2_000L
 /** How long the followed session may stay stopped before another playing one takes over ([SessionStickiness]). */
 private const val SESSION_SWITCH_GRACE_MS = 2_000L
 /** Lyrics saved in the Lyrics Manager, and lyrics uploaded for one song "just once". */
-internal val LOCAL_SOURCE = LyricsSourceDescriptor("local", "Local Lyrics DB", 0, setOf(LyricsCapability.WORD_SYNC))
+internal val LOCAL_SOURCE = LyricsSourceDescriptor("local", "Saved lyrics", 0, setOf(LyricsCapability.WORD_SYNC))
 internal val UPLOADED_SOURCE = LyricsSourceDescriptor("uploaded", "Uploaded TTML", 0, setOf(LyricsCapability.WORD_SYNC))
 internal val FOLDER_SOURCE = LyricsSourceDescriptor("folder", "Lyrics folder", 0, setOf(LyricsCapability.WORD_SYNC, LyricsCapability.LINE_SYNC))
 /** How long after one the folder is listed again on its own, when the app comes back. */
@@ -345,7 +345,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     ))
     val state: StateFlow<PlayerUiState> = mutableState.asStateFlow()
     private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    /** Short notes on what an action did ("Removed from Local DB."), shown as toasts. */
+    /** Short notes on what an action did ("Removed from saved lyrics."), shown as toasts. */
     val messages: SharedFlow<String> = mutableMessages
 
     fun toggleTranslation() {
@@ -1042,7 +1042,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         forgetShown(request)
         lyricsBackend.forgetRomanization(request.title, request.artist)
         loadLyrics(force = true)
-        mutableMessages.tryEmit("Lyrics for the current song have been removed from all caches.")
+        mutableMessages.tryEmit("Cleared this song's cached lyrics and asking again.")
     }
 
     /**
@@ -1065,7 +1065,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 forgetShown(request)
                 loadLyrics(force = true)
             }
-            mutableMessages.tryEmit("The lyrics and translation caches have been cleared.")
+            mutableMessages.tryEmit("All cached lyrics and translations are cleared.")
         }
     }
 
@@ -1075,7 +1075,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         clearTranslation()
         forgetShown(request)
         loadLyrics()
-        mutableMessages.tryEmit("Lyrics for the current song have been removed from memory.")
+        mutableMessages.tryEmit("Reloaded this song's lyrics.")
     }
 
     /** Shows [message] as a toast. */
@@ -1083,7 +1083,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         mutableMessages.tryEmit(message)
     }
 
-    private fun noTrack() = showMessage("No track is currently playing.")
+    private fun noTrack() = showMessage("Nothing is playing.")
 
     /**
      * Drops a just-once upload and makes the next load pick this song's lyrics afresh.
@@ -1145,10 +1145,10 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 artwork?.let { saveCover(it, localLyrics.coverFile(entry.key)) }
             }
             refreshLocalLyrics()
-            mutableMessages.tryEmit("TTML saved to Local DB!")
+            mutableMessages.tryEmit("Saved. These lyrics show every time the song plays.")
         } else {
             temporaryLyrics = key.orEmpty() to selection
-            mutableMessages.tryEmit("Lyrics parsed and applied!")
+            mutableMessages.tryEmit("Showing your lyrics for now.")
         }
         loadLyrics()
         return true
@@ -1205,7 +1205,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch {
             withContext(Dispatchers.IO) { localLyrics.remove(key) }
             refreshLocalLyrics()
-            mutableMessages.tryEmit("Removed from Local DB.")
+            mutableMessages.tryEmit("Removed from saved lyrics.")
             val request = currentRequest() ?: return@launch
             if (LocalLyricsStore.keyOf(request.title, request.artist) == key) {
                 forgetShown(request, dropResults = false)
@@ -1233,12 +1233,12 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val inFolder = !saved && lyricsFolder.has(request.title, request.artist)
         showMessage(
             when {
-                uploaded && saved -> "TTML has been reset. This song's saved lyrics are showing; delete them to use the online ones."
-                saved -> "This song's lyrics are saved in the Local DB. Delete them there to go back to the online ones."
-                uploaded && inFolder -> "TTML has been reset. This song's lyrics from your lyrics folder are showing."
+                uploaded && saved -> "Upload removed. This song's saved lyrics are showing; delete them to use the online ones."
+                saved -> "This song's lyrics are saved. Delete them from the list to go back to the online ones."
+                uploaded && inFolder -> "Upload removed. Lyrics from your lyrics folder are showing."
                 inFolder -> "This song's lyrics come from your lyrics folder. Remove the file there to go back to the online ones."
-                uploaded -> "TTML has been reset."
-                else -> "No uploaded TTML to reset."
+                uploaded -> "Upload removed."
+                else -> "There's no upload to remove for this song."
             },
         )
     }

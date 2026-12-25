@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.ui.nowplaying
 
+import androidx.compose.material.icons.rounded.Tune
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
@@ -83,7 +84,14 @@ internal class NoticeActions(
     /** The debug report for this song, which "Copy details" puts on the clipboard with the notice's code. */
     val report: () -> String,
     val onSearchSpotify: () -> Unit,
+    /** Opens Settings on its Sources page. */
+    val onOpenSources: () -> Unit,
+    /** Opens Android's notification access screen; null once access is granted. */
+    val onAllowAccess: (() -> Unit)? = null,
 )
+
+/** One button under a notice that isn't a lyrics error. */
+internal class NoticeAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /** [error]'s notice; compact (title and a short detail, no buttons) without [actions]. */
 @Composable
@@ -129,6 +137,7 @@ internal fun LyricsNotice(
     actions: NoticeActions? = null,
     bottomPx: () -> Float = { 0f },
     compact: Boolean = false,
+    action: NoticeAction? = null,
 ) {
     val animate = LocalUiAnimations.current
     val entrance = remember(title) { Animatable(if (animate) 0f else 1f) }
@@ -207,6 +216,9 @@ internal fun LyricsNotice(
                     if (kind != null && actions != null) {
                         NoticeButtons(kind, code, detail, actions, bodySp, em, narrow)
                     }
+                    if (action != null) Box(Modifier.padding(top = em * 1.6f)) {
+                        NoticeButton(action.label, action.icon, action.onClick, primary = true, bodySp)
+                    }
                     if (kind != null && kind.report) {
                         Text(
                             "Code: ${codeLabel(kind, code)}",
@@ -244,7 +256,8 @@ private fun NoticeButtons(
         }
     }
     val spotify = kind == NoticeKind.NoLyrics || kind == NoticeKind.Unavailable
-    if (!kind.retry && !kind.report && !spotify) return
+    val sources = kind == NoticeKind.NoSources
+    if (!kind.retry && !kind.report && !spotify && !sources) return
     FlowRow(
         Modifier.padding(top = em * 1.6f),
         horizontalArrangement = Arrangement.spacedBy(em * 0.6f, if (narrow) Alignment.Start else Alignment.CenterHorizontally),
@@ -252,6 +265,9 @@ private fun NoticeButtons(
     ) {
         if (kind.retry) {
             NoticeButton("Try again", Icons.Rounded.Refresh, actions.onRetry, primary = true, bodySp)
+        }
+        if (sources) {
+            NoticeButton("Open sources", Icons.Rounded.Tune, actions.onOpenSources, primary = true, bodySp)
         }
         if (kind.report) {
             val (label, icon) = when (copy) {
