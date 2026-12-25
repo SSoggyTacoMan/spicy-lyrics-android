@@ -8,8 +8,8 @@ matching, parsing and the lyric clock are the ones the phone already uses.
 **Repository:** <https://github.com/SSoggyTacoMan/spicy-lyrics-wearos>
 **App id:** `com.tx24.spicyplayer.next` (debug: `.debug`, profile: `.profile`)
 **Watch:** Compose for Wear OS, min SDK 30, target SDK 36
-**Phone:** the existing app plus a Wear bridge; nothing about the phone's own behaviour changed
-except the session picker and the Watch settings page.
+**Phone:** the existing app plus a Wear bridge, the session picker fix, the Watch settings page,
+and the phone polish pass in section 9.
 
 ---
 
@@ -484,3 +484,57 @@ docs/wear/*.png                                screenshots
 - **The ticker is the phone's session**: if the phone's player reports a stale position, the watch
   follows the phone's corrections, not the audio.
 - **Untested battery** on a real watch; the shader is the main unknown.
+
+---
+
+## 9. Phone polish (branch `mobile/phone-polish`)
+
+A pass over the phone half (`:app` and `:core`) after read-only audits of the renderer, lookup,
+UI/UX, accessibility, widgets and Wear bridge, and a comparison with Spicy Lyrics on desktop.
+Checked on the JVM and with debug and R8 release builds; nothing here has been seen on a phone.
+
+### Done
+
+- **Lookup:** response and TTML size limits; old disk picks dropped; a damaged pick is asked
+  again; fetch-ahead uses a queued song's saved Spotify ID; romaji, background-vocal and Genius
+  settings re-render off the main thread; long mixes from LRCMux keep their times; a queued
+  source (503) is asked again on its own.
+- **Renderer:** the upstream syllable-kerning fix; taps on folding background vocals reach the
+  line under them; flings from past an end leave at the right speed; credits don't rest
+  half-faded.
+- **Watch and widget:** the stored watch clock (an urgent Bluetooth sync) is written only on
+  changes, seeks and once a minute instead of every few seconds; watch pictures are encoded off
+  the main thread; a switched-off bridge ignores the watch; watch seeks are clamped; widget
+  settings only accept the app's own widgets.
+- **Accessibility:** TalkBack reads the lyrics line by line and seeks from them; seek bar,
+  sliders, swatches, cover gestures and pop-ups work with it; controls stay up and ambient mode
+  stays off while it's on; "Remove animations" stills the UI animations and backgrounds.
+- **UX and copy:** notification access can be put off and the page says why it's empty; "no
+  sources" opens Sources; Back closes the big cover; restore and clear-all ask first; plainer
+  Lyrics Manager and Advanced wording.
+
+### Needs a phone
+
+- [ ] TalkBack walkthrough: lyrics navigation, double-tap to seek, scrolling past the screen,
+      pop-ups, the seek bar.
+- [ ] "Remove animations" on: backgrounds hold still.
+- [ ] Notification-access "Not now" on a fresh install, then allowing it from the page.
+- [ ] Watch battery with the lighter clock writes; the tile still right after ten minutes.
+- [ ] Smoothness on a release build (`dumpsys gfxinfo`); the per-frame allocations in the
+      lyrics draw path are untouched until that measures them.
+
+### Needs the Spicy Lyrics client key
+
+Builds here had a blank `SPICY_LYRICS_CLIENT_KEY`, so Spicy Lyrics lookups were off.
+
+- [ ] Run `RUN_SPICY_LYRICS_PROVIDER_TEST=1` with the key exported.
+- [ ] See the queued (503) retry and "Lyrics are on the way" against the real API.
+- [ ] A release APK for daily use (the release workflow requires the key).
+
+### Ideas not taken up (owner's call)
+
+- A setting to leave the lyrics area empty, rather than a notice, for songs with no lyrics.
+- Larger touch targets for the widget's buttons (changes the widget's layout).
+- A still or low-motion lyrics style when the system's animations are removed; the lyrics keep
+  their motion today.
+

@@ -29,6 +29,7 @@ An Android lyrics screen for music playing in *another* app. It follows the acti
 | **Word-synced** | TTML timing is kept all the way to the screen, never flattened to line-synced LRC. |
 | **Many sources** | Spicy Lyrics, LRCLIB, AMLL TTML DB, Unison, LRCMux and lrc.red on by default; more are opt-in. |
 | **Native and light** | Kotlin and Jetpack Compose. Under 1% of a CPU core in the background. |
+| **Screen reader friendly** | With TalkBack on, the lyrics read line by line and a double tap seeks there. |
 | **Works with your player** | Spotify and any other player that exposes an Android MediaSession. |
 
 > [!IMPORTANT]
