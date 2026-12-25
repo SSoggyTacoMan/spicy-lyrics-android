@@ -178,6 +178,11 @@ import com.tx24.spicyplayer.ui.controls.StageControls
 import com.tx24.spicyplayer.ui.settings.QuickScreen
 import com.tx24.spicyplayer.ui.settings.QuickSettingsModal
 import com.tx24.spicyplayer.ui.components.LocalUiAnimations
+import com.tx24.spicyplayer.ui.components.LocalOpenModals
+import com.tx24.spicyplayer.ui.components.rememberAnimationsRemoved
+import com.tx24.spicyplayer.ui.components.rememberTouchExploration
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.tx24.spicyplayer.ui.controls.LyricsControls
 import com.tx24.spicyplayer.ui.controls.controlsClearancePx
 import com.tx24.spicyplayer.ui.controls.kind
@@ -372,8 +377,11 @@ class LyricsActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = darkColorScheme()) {
                 ProvideTouchHaptics(settings.touchHaptics) {
+                    val animationsRemoved = rememberAnimationsRemoved()
+                    val openModals = remember { mutableIntStateOf(0) }
                     CompositionLocalProvider(
-                        LocalUiAnimations provides (settings.uiAnimations && !settings.lowPerformance),
+                        LocalUiAnimations provides (settings.uiAnimations && !settings.lowPerformance && !animationsRemoved),
+                        LocalOpenModals provides openModals,
                         LocalGroupedControls provides settings.groupedControls,
                         LocalPopupPalette provides settings.popupTheme.palette,
                         LocalAppIcon provides settings.appIcon,
@@ -591,6 +599,11 @@ private fun LyricsApp(
     val pinnedFooter = settings.pinnedFooter
     // Awake while the music plays, so the lyrics can be followed without touching the phone.
     val view = LocalView.current
+    val screenReader = rememberTouchExploration()
+    val accessibility = LocalAccessibilityManager.current
+    val openModals = LocalOpenModals.current
+    // With "Remove animations" on, the backgrounds hold still as with Static Background.
+    val stillBackground = settings.staticBackground || rememberAnimationsRemoved()
     val keepAwake = settings.keepScreenOn && state.isPlaying
     DisposableEffect(view, keepAwake) {
         view.keepScreenOn = keepAwake
@@ -876,10 +889,14 @@ private fun LyricsApp(
     // They stay while paused, and while the portrait big cover is up (it has nothing else to
     // show). On the landscape cover they always go, like the desktop page's once the mouse
     // rests: they'd keep the cover darkened.
-    val hold = (!state.isPlaying && !controlsOnCover && !settings.hideControlsWhilePaused) ||
+    // With a screen reader they stay: a control that fades under its focus can't be found again.
+    val hold = screenReader || (!state.isPlaying && !controlsOnCover && !settings.hideControlsWhilePaused) ||
         // Over a Canvas there's something to see, so there they go as usual.
         (headerExpanded && !landscape && shownPortrait !is StagePicture.Canvas) || !settings.autoHideControls
-    val idleMs = settings.controlsHideDelay.millis
+    // Longer for anyone who asked Android for more time to act.
+    val idleMs = settings.controlsHideDelay.millis.let {
+        accessibility?.calculateRecommendedTimeoutMillis(it, containsControls = true) ?: it
+    }
     // A key (remote, keyboard, gamepad) counts as a touch; a screen over the lyrics counts as shown.
     SideEffect { keyInput.controlsShown = { controlsVisible || showSettings || showQuickSettings || showSpotifySearch } }
     // While something is open over the lyrics screen, a remote's arrows stay in it: the screen
@@ -912,7 +929,8 @@ private fun LyricsApp(
     // lyrics on it. Any touch or key brings it back (and does nothing else). Over the big cover in
     // portrait too: the cover fades with the header, leaving only the docked song, and comes back as it was.
     var ambient by remember { mutableStateOf(false) }
-    val ambientAllowed = settings.ambientMode && state.isPlaying && !inPip && !overlayOpen && !(headerExpanded && landscape)
+    // Never with a screen reader, which explores without the touches that would wake the screen.
+    val ambientAllowed = settings.ambientMode && !screenReader && state.isPlaying && !inPip && !overlayOpen && !(headerExpanded && landscape)
     LaunchedEffect(ambientAllowed, settings.ambientDelay) {
         if (!ambientAllowed) {
             ambient = false
@@ -947,7 +965,7 @@ private fun LyricsApp(
     // Only what's on screen is looked up: the moving Kawarp background's beats, the artist's
     // header for the header backgrounds, the year where it shows.
     val beatReactive = backgroundType == BackgroundType.Default && settings.beatReactiveBackground &&
-        !settings.staticBackground && !lowPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        !stillBackground && !lowPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val hapticPlayer = remember { HapticPlayer(context) }
     val musicHapticsOn = settings.musicHaptics && hapticPlayer.canPlayMusic
     val extrasWanted = TrackExtrasWanted(
@@ -1021,7 +1039,9 @@ private fun LyricsApp(
                 Modifier
                     .fillMaxSize()
                     .focusProperties { onEnter = { if (overlayOpen) cancelFocusChange() } }
-                    .focusGroup(),
+                    .focusGroup()
+                    // Behind a pop-up, a screen reader finds nothing on the page.
+                    .then(if ((openModals?.intValue ?: 0) > 0) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
                 // The header rises into the cutout's band (the camera is clear of the cover), so the
                 // page starts at the top of the screen and only the bottom inset comes off.
@@ -1207,7 +1227,7 @@ private fun LyricsApp(
                 // they share one player.
                 val followMotionUrl = rememberMotionCoverUrl(
                     backgroundType == BackgroundType.Default && settings.backgroundFollowsMotion && settings.animatedCover &&
-                        !lowPerformance && !settings.staticBackground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                        !lowPerformance && !stillBackground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
                     backgroundMotionQuery,
                 )?.let { (shownPortrait as? StagePicture.Animated)?.url ?: it }
                 // While the stage shows a canvas, or the Canvas background has one, the page's
@@ -1254,7 +1274,7 @@ private fun LyricsApp(
                         hasSession = state.sourcePackage != null,
                         modifier = Modifier.fillMaxSize(),
                         type = backgroundType,
-                        animate = !lowPerformance && !settings.staticBackground && ambientShown < 1f && !ambient,
+                        animate = !lowPerformance && !stillBackground && ambientShown < 1f && !ambient,
                         blurDp = settings.backgroundBlurFor(backgroundType),
                         artistHeaderUrl = state.artistHeaderUrl,
                         artistHeaderPending = state.artistHeaderPending,
@@ -1860,7 +1880,7 @@ private fun PipLyrics(
             modifier = Modifier.fillMaxSize(),
             type = settings.backgroundType,
             // Held still once the Canvas backdrop covers it, as on the full screen.
-            animate = !lowPerformance && !settings.staticBackground && canvasShown < 1f,
+            animate = !lowPerformance && !settings.staticBackground && !rememberAnimationsRemoved() && canvasShown < 1f,
             blurDp = settings.backgroundBlurFor(settings.backgroundType),
             artistHeaderUrl = state.artistHeaderUrl,
             artistHeaderPending = state.artistHeaderPending,

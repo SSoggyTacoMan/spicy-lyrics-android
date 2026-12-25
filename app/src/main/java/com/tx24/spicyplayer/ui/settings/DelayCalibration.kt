@@ -1,5 +1,10 @@
 package com.tx24.spicyplayer.ui.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -122,6 +127,14 @@ private fun TapPad(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, o
                 .clip(shape)
                 .background(lerp(SpicyColors.TintBg, SpicyColors.TintBgPressed, flash.value))
                 .border(1.dp, SpicyColors.Hairline, shape)
+                // A screen reader's double-tap counts as a tap on the beat.
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    if (ready) onClick(label = "Tap to the beat") {
+                        taps.add(viewModel.playerPositionAt(SystemClock.elapsedRealtime()))
+                        true
+                    } else disabled()
+                }
                 .pointerInput(ready) {
                     if (!ready) return@pointerInput
                     awaitEachGesture {

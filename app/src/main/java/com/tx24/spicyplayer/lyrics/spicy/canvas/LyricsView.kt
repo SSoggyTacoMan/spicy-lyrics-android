@@ -57,6 +57,7 @@ import com.tx24.spicyplayer.lyrics.spicy.animation.LineSweepGeometry
 import com.tx24.spicyplayer.lyrics.spicy.animation.LyricsAnimator
 import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
 import com.tx24.spicyplayer.lyrics.spicy.models.Line
+import com.tx24.spicyplayer.ui.components.rememberTouchExploration
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import com.tx24.spicyplayer.lyrics.spicy.models.FooterLine
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsFooter
@@ -201,6 +202,9 @@ fun LyricsView(
     }
     val context = LocalContext.current
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
+    val screenReader = rememberTouchExploration()
+    // The line the scroll is on, for a screen reader; -1 before the first.
+    var spokenLine by remember(shownId) { mutableIntStateOf(-1) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
         val canvasWidth = constraints.maxWidth.toFloat()
@@ -393,6 +397,7 @@ fun LyricsView(
                         val bloomEarly = bloomScroll != null && scrollConfigUpdated.bloomEarly
                         val leadMs = if (bloomEarly) bloomScroll!!.leadMs else scrollConfigUpdated.leadMs
                         val decision = scrollPolicy.decide(currentLines, currentTime, leadMs = leadMs)
+                        (decision.targetIndex ?: -1).let { if (spokenLine != it) spokenLine = it }
                         animStates = animator.animate(currentLines, currentTime, deltaTime, scrollManager.hideLineBlur, lyricsType, romanizationLinesUpdated,
                             scrollTarget = decision.targetIndex,
                             earlySungBefore = if (bloomEarly) decision.targetIndex ?: -1 else -1,
@@ -628,6 +633,19 @@ fun LyricsView(
         val fadeBrush = remember(maskStops) { maskBrush(maskStops) }
         val pinnedFadePx = PINNED_FADE_DP * density.density
 
+        // Seeks to a line, from its first sung word, which can come after the line's own start.
+        fun seekTo(line: Line) {
+            val start = line.words.firstOrNull()?.startMs ?: return
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            onSeekWord(
+                if (scrollConfigUpdated.seekFadeCompensation) {
+                    (start - ScrollConfig.SEEK_FADE_COMPENSATION_MS).coerceAtLeast(0L)
+                } else start
+            )
+            scrollManager.onSeek()
+            wake.trySend(Unit)
+        }
+
         // Where each credit row sits below the last line, in content space (before scrolling).
         // Shared by drawing and tapping so a tap always lands on what was drawn.
         fun footerRowTops(): List<Float> = footerRowTops(
@@ -697,19 +715,8 @@ fun LyricsView(
                                 (animStates.getOrNull(i)?.presence ?: 1f) >= 0.5f
                         }
                         // Still folding, they lie over the next line, which takes the tap all the same.
-                        val line = (tapped.firstOrNull { !lineLayouts[it].isBackground } ?: tapped.firstOrNull())
-                            ?.let { lineLayouts[it].line } ?: return@detectTapGestures
-                        if (line.words.isEmpty()) return@detectTapGestures
-                        // From the first sung word, which can come after the line's own start.
-                        val start = line.words.first().startMs
-                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        onSeekWord(
-                            if (scrollConfigUpdated.seekFadeCompensation) {
-                                (start - ScrollConfig.SEEK_FADE_COMPENSATION_MS).coerceAtLeast(0L)
-                            } else start
-                        )
-                        scrollManager.onSeek()
-                        wake.trySend(Unit)
+                        (tapped.firstOrNull { !lineLayouts[it].isBackground } ?: tapped.firstOrNull())
+                            ?.let { seekTo(lineLayouts[it].line) }
                     }
                 }
         ) {
@@ -792,6 +799,27 @@ fun LyricsView(
             val footerScroll = scrollOffsetFor(lineLayouts.size)
             drawFooterRows(footerLayouts, footerRowTops().map { it + footerScroll }, footerSlot.startPx, footerSlot.startPx + footerSlot.widthPx, footerAlignEnd, avatars, footerDim)
         }
+        if (screenReader) LyricsAccessibilityLines(
+            layouts = lineLayouts,
+            romanized = romanize && romanizationMode == RomanizationMode.Replace,
+            activeLine = { spokenLine },
+            top = { index ->
+                // Also read, so rows still rippling into place move their nodes with them.
+                val rippling = config.isBloom && trailNow >= 0L
+                centerY + scrollManager.animScrollY + (if (rippling) ripple.offset(index) else 0f) +
+                    dynamicYOffsets.getOrElse(index) { lineLayouts[index].yOffset }
+            },
+            scrolled = { -scrollManager.animScrollY },
+            contentHeight = { contentHeightForDrag[0] },
+            onScrollBy = { distance ->
+                // As a finger dragging that far and resting, so it doesn't fling.
+                scrollManager.onDragStart()
+                scrollManager.onDrag(-distance, contentHeightForDrag[0])
+                scrollManager.onDragEnd()
+                wake.trySend(Unit)
+            },
+            onSeek = if (isStatic) null else { layout -> seekTo(layout.line) },
+        )
     }
 }
 

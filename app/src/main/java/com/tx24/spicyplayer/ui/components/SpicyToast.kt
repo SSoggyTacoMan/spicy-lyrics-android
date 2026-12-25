@@ -36,6 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,13 +60,15 @@ import kotlinx.coroutines.flow.collectLatest
 fun SpicyToastHost(messages: Flow<String>, modifier: Modifier = Modifier) {
     var text by remember { mutableStateOf<String?>(null) }
     val shown = remember { Animatable(0f) }
+    val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(messages) {
         messages.collectLatest { message ->
             if (text != null) shown.animateTo(0f, tween(120))
             text = message
             shown.animateTo(1f, tween(SpicyMotion.MODAL_MS, easing = SpicyMotion.Modal))
             // Long ones stay up long enough to be read.
-            delay((TOAST_MS + (message.length - 60).coerceAtLeast(0) * MS_PER_CHAR).coerceAtMost(MAX_TOAST_MS))
+            val hold = (TOAST_MS + (message.length - 60).coerceAtLeast(0) * MS_PER_CHAR).coerceAtMost(MAX_TOAST_MS)
+            delay(accessibility?.calculateRecommendedTimeoutMillis(hold, containsText = true) ?: hold)
             shown.animateTo(0f, tween(SpicyMotion.MODAL_MS, easing = SpicyMotion.Standard))
             text = null
         }
@@ -73,6 +79,8 @@ fun SpicyToastHost(messages: Flow<String>, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(horizontal = SpicySpacing.S4), contentAlignment = Alignment.TopCenter) {
         val appear = Modifier
             .widthIn(max = 420.dp)
+            // Read out by a screen reader as it appears.
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .graphicsLayer {
                 alpha = shown.value
                 translationY = (1f - shown.value) * -12.dp.toPx()

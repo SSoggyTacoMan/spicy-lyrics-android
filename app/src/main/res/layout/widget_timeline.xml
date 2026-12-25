@@ -11,6 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="4dp"
         android:max="1000"
+        android:contentDescription="@string/widget_progress"
         android:progressDrawable="@drawable/widget_progress" />
 
     <LinearLayout

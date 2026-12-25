@@ -1,5 +1,10 @@
 package com.tx24.spicyplayer.ui.components
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.composed
 import androidx.compose.runtime.ReadOnlyComposable
 import android.os.SystemClock
@@ -979,6 +984,15 @@ fun SpicyBipolarSlider(
             Modifier
                 .fillMaxWidth()
                 .height(32.dp)
+                .semantics {
+                    stateDescription = valueText?.invoke(clamped) ?: "$clamped${unit?.let { " $it" }.orEmpty()}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(clamped.toFloat(), range.first.toFloat()..range.last.toFloat())
+                    if (!enabled) disabled()
+                    else setProgress { target ->
+                        currentOnChange(((target / step).roundToInt() * step).coerceIn(range))
+                        true
+                    }
+                }
                 // A remote's or keyboard's left and right step it; up and down move on.
                 .focusRing(RoundedCornerShape(SpicyRadii.Sm))
                 .onKeyEvent { event ->

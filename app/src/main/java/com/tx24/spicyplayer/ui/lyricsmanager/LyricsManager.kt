@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.ui.lyricsmanager
 
+import androidx.compose.foundation.selection.selectable
 import com.tx24.spicyplayer.ui.components.screenSlide
 
 import com.tx24.spicyplayer.ui.theme.SpicyMotion
@@ -578,7 +579,7 @@ private fun ModeButton(icon: ImageVector, label: String, selected: Boolean, enab
             .heightIn(min = 34.dp)
             .clip(shape)
             .background(if (selected) SpicyColors.TintBgPressed else Color.Transparent)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = withHaptic(HapticFeedbackType.SegmentTick, onClick))
+            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = withHaptic(HapticFeedbackType.SegmentTick, onClick))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

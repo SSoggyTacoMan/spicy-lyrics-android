@@ -1,5 +1,8 @@
 package com.tx24.spicyplayer.ui.nowplaying
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -306,6 +309,14 @@ private fun Modifier.coverGestures(
     val playPainter = rememberVectorPainter(SpicyIcons.Play)
     val pausePainter = rememberVectorPainter(SpicyIcons.Pause)
     this
+        // The gestures, as actions for a screen reader.
+        .semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(if (latestPlaying) "Pause" else "Play") { latestPlayPause(); true },
+                CustomAccessibilityAction("Next song") { latestSkip(TrackDirection.Forward); true },
+                CustomAccessibilityAction("Previous song") { latestSkip(TrackDirection.Backward); true },
+            )
+        }
         .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
         // The cut-off: while dragged, nothing of the cover shows past its place's sides (its
         // shadow still falls below). At rest nothing is cut, so the shadow spreads sideways too.

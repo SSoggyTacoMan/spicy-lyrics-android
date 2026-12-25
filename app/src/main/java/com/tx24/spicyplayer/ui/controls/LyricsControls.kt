@@ -1,5 +1,9 @@
 package com.tx24.spicyplayer.ui.controls
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import com.tx24.spicyplayer.ui.components.scrollHints
@@ -1207,11 +1211,26 @@ private fun TimelineRow(controls: PlaybackControlsState, shown: () -> Float, mod
     }
     val seekable = controls.canSeek && duration > 0L
 
+    // To the second, so a screen reader's position doesn't recompose the bar every frame.
+    val spokenMs by remember { derivedStateOf { shownMs() / 1_000L * 1_000L } }
+
     @Composable
     fun Bar(barModifier: Modifier) {
+        val at = spokenMs
         Canvas(
             barModifier
                 .height(BAR_TOUCH_HEIGHT)
+                .semantics {
+                    contentDescription = "Song position"
+                    stateDescription = "${formatClock(at)} of ${formatClock(duration)}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        if (duration > 0L) (at.toFloat() / duration).coerceIn(0f, 1f) else 0f, 0f..1f,
+                    )
+                    if (seekable) setProgress { fraction ->
+                        seek((fraction.coerceIn(0f, 1f) * duration).toLong())
+                        true
+                    }
+                }
                 // A remote's or keyboard's left and right skip 10 s; up and down move on.
                 .focusRing(RoundedCornerShape(SpicyRadii.Sm))
                 .onKeyEvent { event ->

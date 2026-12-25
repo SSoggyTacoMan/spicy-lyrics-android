@@ -1,5 +1,8 @@
 package com.tx24.spicyplayer.ui.settings
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import com.tx24.spicyplayer.ui.components.SpicyGlyphs
 import com.tx24.spicyplayer.ui.components.drawBrandRamp
@@ -603,7 +606,10 @@ internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlayback
 }
 
 /** Dark presets that keep the white lyrics readable, black first. */
-private val PresetBackgroundColors = listOf("#000000", "#121212", "#0B1426", "#1E0E24", "#0D1F17", "#2A0B12", "#2B2118")
+private val PresetBackgroundColors = listOf(
+    "#000000" to "Black", "#121212" to "Charcoal", "#0B1426" to "Navy", "#1E0E24" to "Plum",
+    "#0D1F17" to "Forest", "#2A0B12" to "Wine", "#2B2118" to "Brown",
+)
 
 /** Swatches for the presets, and a hex field for any other colour; [onPick] gets `#RRGGBB`. */
 @Composable
@@ -611,21 +617,30 @@ private fun CustomColorPicker(value: String, onPick: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
     val current = parseHexColor(value)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (preset in PresetBackgroundColors) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for ((preset, name) in PresetBackgroundColors) {
                 val argb = parseHexColor(preset)!!
                 val selected = argb == current
+                // The 32dp swatch sits in a larger target.
                 Box(
                     Modifier
-                        .size(32.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else SpicyColors.Hairline, CircleShape)
-                        .clickable(role = Role.RadioButton) {
+                        .selectable(selected, role = Role.RadioButton) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onPick(preset)
-                        },
-                )
+                        }
+                        .semantics { contentDescription = name },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else SpicyColors.Hairline, CircleShape),
+                    )
+                }
             }
         }
         // Only a whole colour is kept, so a half-typed one doesn't flash the background.
