@@ -53,5 +53,8 @@ internal class SpotifyPrefs(context: Context) : SpotifyStore {
     private fun text(key: String): String? = prefs.getString(key, null)
 }
 
-/** Whether [text] has the shape of a Client ID. A client secret has the same one, so it can't be told apart. */
-internal fun isClientId(text: String): Boolean = Regex("[0-9a-f]{32}").matches(text)
+/**
+ * The Client ID in what was typed or pasted; null when it doesn't have the shape of one. A client
+ * secret has the same shape, so it can't be told apart. Keyboards like to start with a capital.
+ */
+internal fun clientIdIn(text: String): String? = text.trim().lowercase().takeIf(Regex("[0-9a-f]{32}")::matches)

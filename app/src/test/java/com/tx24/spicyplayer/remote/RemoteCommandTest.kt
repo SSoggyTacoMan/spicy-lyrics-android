@@ -37,7 +37,7 @@ class RemoteCommandTest {
     }
 
     @Test fun onlyAClientIdsShapePasses() {
-        assertTrue(isClientId(CLIENT_ID))
-        listOf("", "https://developer.spotify.com/da", CLIENT_ID.dropLast(1), CLIENT_ID.uppercase(), "$CLIENT_ID ").forEach { assertFalse(it, isClientId(it)) }
+        listOf(CLIENT_ID, " $CLIENT_ID\n", CLIENT_ID.uppercase()).forEach { assertEquals(CLIENT_ID, clientIdIn(it)) }
+        listOf("", "https://developer.spotify.com/da", CLIENT_ID.dropLast(1), CLIENT_ID + "0").forEach { assertNull(it, clientIdIn(it)) }
     }
 }

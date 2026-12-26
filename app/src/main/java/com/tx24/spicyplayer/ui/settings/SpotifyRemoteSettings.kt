@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,8 +56,8 @@ import com.tx24.spicyplayer.remote.RemoteLink
 import com.tx24.spicyplayer.remote.RemoteState
 import com.tx24.spicyplayer.remote.SPOTIFY_REDIRECT
 import com.tx24.spicyplayer.remote.SpotifyRemote
+import com.tx24.spicyplayer.remote.clientIdIn
 import com.tx24.spicyplayer.remote.clockTime
-import com.tx24.spicyplayer.remote.isClientId
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
 import com.tx24.spicyplayer.ui.components.LocalSettingsQuery
 import com.tx24.spicyplayer.ui.components.Searchable
@@ -127,7 +130,7 @@ private fun SetupSteps(state: RemoteState, remote: SpotifyRemote, connect: () ->
     val context = LocalContext.current
     var typed by remember { mutableStateOf(state.ownClientId) }
     var copied by remember { mutableStateOf(false) }
-    val wrong = typed.isNotBlank() && !isClientId(typed.trim())
+    val clientId = clientIdIn(typed)
     SettingRow(
         label = "1. Open the Spotify dashboard",
         description = "Sign in and tap Create app. Any name works. You need Spotify Premium.",
@@ -154,24 +157,27 @@ private fun SetupSteps(state: RemoteState, remote: SpotifyRemote, connect: () ->
             typed,
             {
                 typed = it
-                remote.useClientId(it.trim().takeIf(::isClientId).orEmpty())
+                remote.useClientId(clientIdIn(it).orEmpty())
             },
             placeholder = "32 numbers and letters",
             modifier = Modifier.fillMaxWidth(),
-            notice = if (!wrong) null else {
+            notice = if (typed.isBlank() || clientId != null) null else {
                 {
+                    // The keyboard is up while it's typed in, and would hide this.
+                    val intoView = remember { BringIntoViewRequester() }
+                    LaunchedEffect(Unit) { intoView.bringIntoView() }
                     StatusText(
                         Status(
                             Icons.Rounded.ErrorOutline, SpicyColors.StatusDanger, "That isn't a Client ID",
                             "It has 32 characters: numbers and the letters a to f. Copy it from your app's page.",
                         ),
-                        Modifier.padding(SpicySpacing.S3),
+                        Modifier.bringIntoViewRequester(intoView).padding(SpicySpacing.S3),
                     )
                 }
             },
         )
     }
-    ConnectRow("4. Connect Spotify", enabled = !wrong && state.clientId.isNotBlank(), connect)
+    ConnectRow("4. Connect Spotify", enabled = clientId != null, connect)
 }
 
 @Composable
