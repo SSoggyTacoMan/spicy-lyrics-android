@@ -491,34 +491,46 @@ docs/wear/*.png                                screenshots
 
 A pass over the phone half (`:app` and `:core`) after read-only audits of the renderer, lookup,
 UI/UX, accessibility, widgets and Wear bridge, and a comparison with Spicy Lyrics on desktop.
-Checked on the JVM and with debug and R8 release builds; nothing here has been seen on a phone.
+Checked on the JVM, with debug and R8 release builds, and partly on an Android 15 emulator (a
+silent test player, and a test accessibility service standing in for TalkBack). Nothing here has
+been seen on a phone.
 
 ### Done
 
 - **Lookup:** response and TTML size limits; old disk picks dropped; a damaged pick is asked
   again; fetch-ahead uses a queued song's saved Spotify ID; romaji, background-vocal and Genius
   settings re-render off the main thread; long mixes from LRCMux keep their times; a queued
-  source (503) is asked again on its own.
+  source (503) is asked again on its own; a song left on "You're offline" is looked up again
+  once a network works; .ttml/.lrc files over 4 MB are skipped.
 - **Renderer:** the upstream syllable-kerning fix; taps on folding background vocals reach the
   line under them; flings from past an end leave at the right speed; credits don't rest
   half-faded.
 - **Watch and widget:** the stored watch clock (an urgent Bluetooth sync) is written only on
-  changes, seeks and once a minute instead of every few seconds; watch pictures are encoded off
-  the main thread; a switched-off bridge ignores the watch; watch seeks are clamped; widget
+  changes, seeks and once a minute instead of every few seconds; the cover pictures are made and
+  encoded off the main thread; a switched-off bridge ignores the watch; watch seeks are clamped; widget
   settings only accept the app's own widgets.
-- **Accessibility:** TalkBack reads the lyrics line by line and seeks from them; seek bar,
-  sliders, swatches, cover gestures and pop-ups work with it; controls stay up and ambient mode
-  stays off while it's on; "Remove animations" stills the UI animations and backgrounds.
+- **Accessibility:** TalkBack reads the lyrics line by line and seeks from them, and reads the
+  song, the credits and the loading state; seek bar, sliders, swatches, cover gestures and
+  pop-ups work with it; controls stay up and ambient mode stays off while it's on; "Remove
+  animations" stills the UI animations and backgrounds, keeps words in place and jumps from line
+  to line.
 - **UX and copy:** notification access can be put off and the page says why it's empty; "no
   sources" opens Sources; Back closes the big cover; restore and clear-all ask first; plainer
   Lyrics Manager and Advanced wording.
+
+### Seen on the emulator
+
+- [x] First-run "Not now", the empty page with its allow button, and allowing access from it.
+- [x] Lyrics from a public source for a test song, and picture-in-picture on leaving.
+- [x] With the test service: each line with "Seek here" and "Singing now", the seek bar's value
+      and setting it, the cover's play and skip actions, the title, artist and credits.
 
 ### Needs a phone
 
 - [ ] TalkBack walkthrough: lyrics navigation, double-tap to seek, scrolling past the screen,
       pop-ups, the seek bar.
-- [ ] "Remove animations" on: backgrounds hold still.
-- [ ] Notification-access "Not now" on a fresh install, then allowing it from the page.
+- [ ] "Remove animations" on: backgrounds hold still, lines jump without words moving.
+- [ ] Airplane mode on a new song, then off: the lyrics arrive without a tap.
 - [ ] Watch battery with the lighter clock writes; the tile still right after ten minutes.
 - [ ] Smoothness on a release build (`dumpsys gfxinfo`); the per-frame allocations in the
       lyrics draw path are untouched until that measures them.
@@ -535,6 +547,4 @@ Builds here had a blank `SPICY_LYRICS_CLIENT_KEY`, so Spicy Lyrics lookups were 
 
 - A setting to leave the lyrics area empty, rather than a notice, for songs with no lyrics.
 - Larger touch targets for the widget's buttons (changes the widget's layout).
-- A still or low-motion lyrics style when the system's animations are removed; the lyrics keep
-  their motion today.
 

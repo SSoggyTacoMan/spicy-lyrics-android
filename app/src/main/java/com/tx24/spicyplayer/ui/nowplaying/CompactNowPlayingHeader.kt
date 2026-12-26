@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.ui.nowplaying
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -435,9 +437,14 @@ internal fun HeaderMetadata(
         delay(80)
         alpha.animateTo(1f, tween(METADATA_FADE_MS, easing = CssEase))
     }
+    // Where the header keeps a second copy faded out, only the one on screen is read.
+    val activeNow by rememberUpdatedState(active)
+    val onScreen by remember { derivedStateOf { activeNow() } }
     Column(
         // Read by a screen reader as one: the name, then the artists.
-        modifier = modifier.semantics(mergeDescendants = true) {}.graphicsLayer { this.alpha = alpha.value },
+        modifier = modifier
+            .then(if (onScreen) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})
+            .graphicsLayer { this.alpha = alpha.value },
         // Centred on the cover, compact or expanded.
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = when {
