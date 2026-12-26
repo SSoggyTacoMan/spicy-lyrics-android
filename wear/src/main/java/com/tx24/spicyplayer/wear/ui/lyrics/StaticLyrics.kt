@@ -33,7 +33,7 @@ import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.Alignment as LyricAlignment
 
 /**
- * Lyrics with no timing, as a plain page of text the crown or a finger scrolls through — the song
+ * Lyrics with no timing, as a plain page of text the crown or a finger scrolls through. The song
  * doesn't move them, so there is nothing to sync. The first and last lines can scroll to the
  * middle of the circle, the duet partner keeps the song's colour, and the romanization or
  * translation sits under its line when the settings ask for it.

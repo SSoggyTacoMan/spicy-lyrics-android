@@ -36,6 +36,8 @@ class AnimWordGeometry(
     /** Where each sung letter sits inside the word's own layout, for the syllables' own pace. */
     val letterX: FloatArray = FloatArray(0),
     val letterW: FloatArray = FloatArray(0),
+    /** The box on the line's one sweep strip: the word's width and the space after it. */
+    val spanWidth: Float = width,
 )
 
 /**
@@ -58,7 +60,14 @@ class AnimLine(
     val geometry: List<AnimWordGeometry> = emptyList(),
     /** Background vocals are quieter than the line they sit under. */
     val background: Boolean = false,
-)
+    /** Per word: true when it is glued to the word before (a syllable of the same word). */
+    val attached: List<Boolean> = emptyList(),
+    /** Per word: its text, to tell hyphens, slashes and unspaced scripts that start a new word. */
+    val text: List<String> = emptyList(),
+) {
+    /** Bloom's fixed working of the line, built the first time it's animated. */
+    internal val bloomPlan by lazy { BloomPlan(this) }
+}
 
 /** One word's pose for a frame. */
 class WordPose(
@@ -117,6 +126,11 @@ class LinePose(
  * Plain Kotlin, so it's tested with `:wearproto:test`.
  */
 class WearAnimator {
+    companion object {
+        /** Still frames after which a paused song has stopped moving, and the screen may sleep. */
+        fun settleFrames(style: AnimStyle): Int = if (style == AnimStyle.Bloom) 8 else 60
+    }
+
     private var lines: List<AnimLine>? = null
     private var style = AnimStyle.Spring
     private val wordSprings = HashMap<Long, WordSprings>()
@@ -252,7 +266,12 @@ class WearAnimator {
             val active = state == ElementState.Active
             val rest = if (line.background) REST_BACKGROUND else REST_OPACITY
             val opacity = when {
-                line.dots.isNotEmpty() -> if (active) 1f else 0f
+                // Bloom's dot group fades itself out after the break's end, so the break row's
+                // collapse doesn't cut off its last 250 ms.
+                line.dots.isNotEmpty() -> {
+                    if (positionMs < line.startMs) 0f
+                    else if (bloomDotGroup(positionMs, line).opacity > 0.001f) 1f else 0f
+                }
                 // A line-synced line lights and dims as a whole, quicker up than down, as the
                 // phone's Bloom tones it.
                 line.lineTimed -> when {
@@ -282,7 +301,7 @@ class WearAnimator {
                 }
             }
             val scale = if (line.dots.isNotEmpty()) {
-                if (active) bloomDotGroup(positionMs, line).scale else 0f
+                if (positionMs < line.startMs) 0f else bloomDotGroup(positionMs, line).scale
             } else {
                 bloomLineScale(positionMs, line, state)
             }
@@ -293,8 +312,8 @@ class WearAnimator {
             when {
                 line.dots.isNotEmpty() -> dots = bloomDots(line, positionMs)
                 line.lineTimed -> {
-                    // Bloom lights a line-synced line whole while it's sung — there are no words
-                    // to wipe by — and gives it no whole-line glow, as the phone's Bloom does.
+                    // Bloom lights a line-synced line whole while it's sung (there are no words
+                    // to wipe by) and gives it no whole-line glow, as the phone's Bloom does.
                     fill = when (state) {
                         ElementState.Active, ElementState.Sung -> 100f
                         ElementState.NotSung -> -50f
@@ -335,36 +354,29 @@ class WearAnimator {
 
     private fun bloomWords(line: AnimLine, positionMs: Long, motion: Motion, fade: Float, textPx: Float): List<WordPose> {
         if (line.words.isEmpty()) return NO_WORDS
-        val spans = arrayOfNulls<BloomMotion.Span>(line.words.size)
-        val starts = LongArray(line.words.size)
-        val ends = LongArray(line.words.size)
-        for (i in line.words.indices) {
-            val span = line.words[i]
-            starts[i] = span.startMs
-            ends[i] = span.endMs
-            val g = line.geometry.getOrNull(i) ?: continue
-            spans[i] = BloomMotion.Span(
-                x = g.x,
-                w = g.width,
-                reach = BloomMotion.reach(g.letters, split = false, rowEnd = g.rowEnd),
-                rowStart = g.rowStart,
-                rowEnd = g.rowEnd,
-            )
-        }
+        val plan = line.bloomPlan
         // A word sung syllable by syllable keeps its letters' own pace across the fill's edge.
-        val edges = BloomMotion.sweepEdges(spans, starts, ends, fade, positionMs.toDouble()) { i ->
-            val letterSpans = line.letters.getOrNull(i).orEmpty()
-            val g = line.geometry.getOrNull(i)
-            if (letterSpans.size >= 2 && g != null && g.letterX.size == letterSpans.size) {
-                BloomMotion.pacedShare(
-                    LongArray(letterSpans.size) { letterSpans[it].startMs },
-                    LongArray(letterSpans.size) { letterSpans[it].endMs },
-                    g.letterX,
-                    g.letterW,
-                    positionMs.toDouble(),
-                )
-            } else null
+        val edges = BloomMotion.sweepEdges(plan.spans, plan.starts, plan.ends, fade, positionMs.toDouble()) { i ->
+            val letters = plan.letterTimes[i] ?: return@sweepEdges null
+            val g = line.geometry[i]
+            BloomMotion.pacedShare(letters.first, letters.second, g.letterX, g.letterW, positionMs.toDouble())
         }
+        val flames = arrayOfNulls<BloomMotion.Flame>(line.words.size)
+        // A word sung in several syllables swells as one: one flame over all the run's letters.
+        fun flameOf(i: Int): BloomMotion.Flame {
+            val run = plan.run[i]!!
+            return flames[run.first] ?: BloomMotion.flame(
+                elapsed = (positionMs - run.startMs).toDouble(),
+                duration = run.durationMs,
+                count = run.letterCount,
+                widthsEm = run.widthsEm(line, textPx),
+            ).also { flames[run.first] = it }
+        }
+        // Once the line ends its words settle back down, even the ones still easing back.
+        val liftLeft = if (positionMs >= line.endMs) {
+            1.0 - BloomMotion.lift((positionMs - line.endMs).toDouble())
+        } else 1.0
+        var floatCap = 1.0
         return line.words.mapIndexed { i, span ->
             val g = line.geometry.getOrNull(i)
             val fill = if (g != null) {
@@ -377,40 +389,41 @@ class WearAnimator {
                 return@mapIndexed WordPose(fill, 1f, 0f, 0f)
             }
             val elapsed = (positionMs - span.startMs).toDouble()
-            val duration = (span.endMs - span.startMs).coerceAtLeast(1L)
-            // A word with its letters' own times swells letter by letter; without them it
-            // swells whole.
-            val letterSpans = line.letters.getOrNull(i).orEmpty()
-            val split = g != null && letterSpans.size >= 2 && g.letterX.size == letterSpans.size
-            val flame = BloomMotion.flame(
-                elapsed = elapsed.coerceAtLeast(0.0),
-                duration = duration,
-                count = if (split) letterSpans.size else 1,
-                widthsEm = if (split) FloatArray(letterSpans.size) { g.letterW[it] / textPx }
-                else g?.let { floatArrayOf(it.width / 17f) },
-            )
-            val lit = elapsed > 0 && positionMs < span.endMs
-            val letters = if (split && lit) {
+            if (plan.run[i] == null) {
+                // The phone's Bloom only lifts a whole word (never above the one before it).
+                floatCap = minOf(floatCap, BloomMotion.lift(elapsed))
+                return@mapIndexed WordPose(
+                    fill = fill,
+                    scale = 1f,
+                    lift = (-BloomMotion.LIFT_EM * floatCap * liftLeft).toFloat(),
+                    glow = 0f,
+                )
+            }
+            val whole = flameOf(i)
+            val flame = whole.slice(plan.offset[i], line.letters[i].size)
+            val letterSpans = line.letters[i]
+            // At rest the word draws whole again; until then its letters carry the swell and settle.
+            val atRest = whole.rest == 0 || (whole.rest == 1 && liftLeft <= 1e-4)
+            val letters = if (atRest) emptyList() else {
                 List(letterSpans.size) { j ->
+                    val letterFill = BloomMotion.gradientPosition(
+                        edges[i], g!!.x + g.letterX[j], g.letterW[j], fade,
+                    )
                     LetterPose(
-                        fill = BloomMotion.gradientPosition(edges[i], g.x + g.letterX[j], g.letterW[j], fade),
+                        fill = letterFill,
                         scale = flame.scale(j),
                         xEm = flame.x(j),
-                        yEm = flame.y(j),
-                        glow = flame.glow(j),
+                        yEm = (flame.y(j) * liftLeft).toFloat(),
+                        glow = flame.glow(j) * BloomMotion.letterTone(letterFill),
                     )
                 }
-            } else emptyList()
+            }
             WordPose(
                 fill = fill,
                 // A split word carries its swell in its letters; the word itself stays put.
-                scale = if (lit && !split) flame.scale(0) else 1f,
-                lift = when {
-                    lit && split -> 0f
-                    lit -> flame.y(0)
-                    else -> -BloomMotion.LIFT_EM * BloomMotion.lift(elapsed).toFloat()
-                },
-                glow = if (lit && !split && motion == Motion.Full) flame.glow(0) else 0f,
+                scale = 1f,
+                lift = 0f,
+                glow = 0f,
                 letters = letters,
             )
         }
@@ -418,7 +431,8 @@ class WearAnimator {
 
     private fun bloomDotGroup(positionMs: Long, line: AnimLine): BloomMotion.DotGroup {
         val duration = (line.endMs - line.startMs).coerceAtLeast(1L)
-        return BloomMotion.dotGroup((positionMs - line.startMs).toDouble(), duration)
+        // The break already ends [WearTimeline.BREAK_LEAD_OUT_MS] before the next line.
+        return BloomMotion.dotGroup((positionMs - line.startMs).toDouble(), duration, closeMs = 0)
     }
 
     private fun bloomDots(line: AnimLine, positionMs: Long): List<DotPose> {
@@ -427,9 +441,9 @@ class WearAnimator {
         val count = line.dots.size
         // The group's own leaving fade multiplies every dot, so the dots close away before the
         // line after them starts, as the phone's do.
-        val group = BloomMotion.dotGroup(elapsed, duration)
+        val group = BloomMotion.dotGroup(elapsed, duration, closeMs = 0)
         return line.dots.mapIndexed { index, _ ->
-            val lit = BloomMotion.dotOpacity(elapsed, duration, index, count) * group.opacity
+            val lit = BloomMotion.dotOpacity(elapsed, duration, index, count, closeMs = 0) * group.opacity
             DotPose(scale = 1f, lift = 0f, lit = lit, glow = lit * 0.4f)
         }
     }
@@ -722,8 +736,8 @@ private const val UNSUNG_FILL = -20f
 private const val SUNG_FILL = 100f
 private const val FILL_RANGE = 120f
 private const val DOT_LIT_REST = 0.35f
-private const val REST_OPACITY = 0.34f
-private const val REST_BACKGROUND = 0.24f
+internal const val REST_OPACITY = 0.34f
+internal const val REST_BACKGROUND = 0.24f
 
 /** A word swells to this and settles back to full size; it rises a sixtieth of its size and back. */
 private val SCALE_SPLINE = Spline(0f to 0.95f, 0.7f to 1.0505f, 1f to 1f)

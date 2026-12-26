@@ -51,15 +51,18 @@ jobs:
             exit 1
           fi
           ./gradlew --no-daemon assembleRelease testDebugUnitTest lintRelease
-      - name: Verify and name APK
+      - name: Verify and name APKs
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
-          test -s "$apk"
           apksigner=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
           test -n "$apksigner"
-          "$apksigner" verify --verbose --print-certs "$apk"
-          cp "$apk" "spicy-lyrics-mobile-${GITHUB_REF_NAME}.apk"
-          sha256sum "spicy-lyrics-mobile-${GITHUB_REF_NAME}.apk" > "spicy-lyrics-mobile-${GITHUB_REF_NAME}.apk.sha256"
+          for app in app:mobile wear:wear; do
+            apk=${app%:*}/build/outputs/apk/release/${app%:*}-release.apk
+            out=spicy-lyrics-${app#*:}-${GITHUB_REF_NAME}.apk
+            test -s "$apk"
+            "$apksigner" verify --verbose --print-certs "$apk"
+            cp "$apk" "$out"
+            sha256sum "$out" > "$out.sha256"
+          done
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,6 +70,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "spicy-lyrics-mobile-${GITHUB_REF_NAME}.apk" \
             "spicy-lyrics-mobile-${GITHUB_REF_NAME}.apk.sha256" \
+            "spicy-lyrics-wear-${GITHUB_REF_NAME}.apk" \
+            "spicy-lyrics-wear-${GITHUB_REF_NAME}.apk.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Spicy Lyrics Mobile $GITHUB_REF_NAME" \
             --generate-notes --prerelease --verify-tag

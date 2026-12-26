@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.wear.ui.theme
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -76,16 +78,16 @@ internal fun appAccent(colors: List<Int>, style: com.tx24.spicyplayer.wear.setti
     }
 }
 
+/** The luminance that gives 4.5:1 against black, with a little to spare. */
+private const val READABLE_LUMINANCE = 0.18f
+
 /** The song's own accent, from the colours the phone read off the cover. */
 internal fun songAccent(colors: List<Int>, fallback: Color = WearColors.Accent): Color {
     val argb = colors.firstOrNull() ?: return fallback
     val color = Color(argb)
     val luminance = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
-    if (luminance >= 0.4f) return color
-    val amount = 0.5f
-    return Color(
-        red = color.red + (1f - color.red) * amount,
-        green = color.green + (1f - color.green) * amount,
-        blue = color.blue + (1f - color.blue) * amount,
-    )
+    var accent = if (luminance >= 0.4f) color else lerp(color, Color.White, 0.5f)
+    // And on until it reads as text on black (WCAG AA), which a mid grey or blue doesn't yet.
+    while (accent.luminance() < READABLE_LUMINANCE) accent = lerp(accent, Color.White, 0.1f)
+    return accent
 }

@@ -2,12 +2,13 @@ package com.tx24.spicyplayer.wear.ui.lyrics
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tx24.spicyplayer.wear.anim.AnimStyle
 import com.tx24.spicyplayer.wear.anim.ElementState
 import com.tx24.spicyplayer.wear.anim.LinePose
 import com.tx24.spicyplayer.wear.anim.ManualScroll
+import com.tx24.spicyplayer.wear.data.Diagnostics
+import com.tx24.spicyplayer.wear.anim.QualityGovernor
 import com.tx24.spicyplayer.wear.anim.Motion
 import com.tx24.spicyplayer.wear.anim.RippleScroll
 import com.tx24.spicyplayer.wear.anim.WearAnimator
@@ -28,11 +29,11 @@ internal class LyricsFrame(val style: AnimStyle) {
     val manual = ManualScroll()
     /** The row the scroll last aimed at, so a new line starts a new move and nothing restarts it. */
     var scrollRow = -1
-    /** Set when frames keep running long: the halos go first, since they cost the most. */
-    var simple by mutableStateOf(false)
+    /** Sheds halos, then background frames, when frames keep running long. */
+    val quality = QualityGovernor()
+    /** [QualityGovernor.level], as state: what the screen draws follows it. */
+    var level by mutableIntStateOf(0)
         private set
-    private var slowFrames = 0
-    private var fastFrames = 0
     private var lastPositionMs = Long.MIN_VALUE
     private var stillFrames = 0
     private var lastFrameMs = 0L
@@ -53,11 +54,11 @@ internal class LyricsFrame(val style: AnimStyle) {
     val browsing: Boolean get() = manual.holding(nowMs)
 
     /** Nothing is moving: the song is paused or between words, the scroll has settled, no finger. */
-    val quiet: Boolean get() = standing && !browsing && stillFrames > QUIET_FRAMES
+    val quiet: Boolean get() = standing && !browsing && stillFrames > WearAnimator.settleFrames(style)
 
     /**
      * One frame with the transport up over the lyrics: the ring's clock ticks (so the ring and
-     * the seconds redraw), but no word is posed — the lyrics are hidden, and posing them would
+     * the seconds redraw), but no word is posed: the lyrics are hidden, and posing them would
      * be most of a watch's frame budget for nothing.
      */
     fun tickChrome(nowMs: Long) {
@@ -103,6 +104,9 @@ internal class LyricsFrame(val style: AnimStyle) {
         lastFrameMs = nowMs
         this.nowMs = nowMs
         posesVersion++
+        // A seek (the song moved by over a second more than the time did) is taken at once, as
+        // the phone does, rather than sliding through the song.
+        val seeked = lastPositionMs != Long.MIN_VALUE && abs(positionMs - lastPositionMs - dtMs) > SEEK_MS
         animator.step(layout.animRows, positionMs, dtMs / 1_000f, motion, style, layout.fontPx, fadePrevious, poses)
         track(dtMs, positionMs)
         var ticked = -1
@@ -117,7 +121,9 @@ internal class LyricsFrame(val style: AnimStyle) {
             if (active >= 0) {
                 // The next line after the song's place, and the room before it: the move into a
                 // line takes longer the more room there is before it, as the phone times it.
-                val next = layout.rows.indexOfFirst { it is LyricsLayout.Vocal && it.startMs > positionMs }
+                // Spring moves as the line starts, as the phone's Spring does.
+                val next = if (style == AnimStyle.Spring) -1
+                else layout.rows.indexOfFirst { it is LyricsLayout.Vocal && it.startMs > positionMs }
                 val goalRow = if (next >= 0) next else active
                 val room = roomBefore(layout, goalRow, positionMs)
                 val duration = RippleScroll.durationFor(room)
@@ -127,15 +133,19 @@ internal class LyricsFrame(val style: AnimStyle) {
                 val goal = if (lead) next else active
                 val target = focusFor(layout, goal)
                 val current = scroll.offset(goal, nowMs)
-                // A seek or a new song: taken at once, so the whole song doesn't slide past.
-                if (abs(target - current) > viewport * JUMP_VIEWPORTS) {
+                // A seek or a new song: taken at once, so the whole song doesn't slide past. With
+                // motion off, every line change is.
+                if (motion == Motion.None || seeked || abs(target - current) > viewport * JUMP_VIEWPORTS) {
                     scroll.jump(target)
                     scrollRow = -1
                 } else if (goal != scrollRow) {
-                    scroll.start(current, target, goal, nowMs, duration)
+                    if (style == AnimStyle.Spring) scroll.glide(current, target, goal, nowMs, layout.fontPx / REFERENCE_TEXT_PX)
+                    else scroll.start(current, target, goal, nowMs, duration)
                     scrollRow = goal
                 }
             }
+            // A crown or finger that takes over starts from where the column is now.
+            manual.follow(scroll.offset(maxOf(scroll.target, 0), nowMs))
         }
         return ticked
     }
@@ -147,35 +157,21 @@ internal class LyricsFrame(val style: AnimStyle) {
             stillFrames = 0
         }
         standing = stillFrames > 0 && scroll.settled(nowMs) && !browsing
-        // A watch that can't keep up loses the halos, then gets them back when it can.
-        if (dtMs > SLOW_FRAME_MS) {
-            slowFrames++
-            fastFrames = 0
-        } else if (dtMs < FAST_FRAME_MS) {
-            fastFrames++
-            slowFrames = (slowFrames - 1).coerceAtLeast(0)
-        }
-        if (!simple && slowFrames > SLOW_FRAMES) {
-            simple = true
-            fastFrames = 0
-        } else if (simple && fastFrames > FAST_FRAMES) {
-            simple = false
-            slowFrames = 0
-        }
+        quality.onFrame(dtMs)
+        level = quality.level
+        Diagnostics.frames.add(dtMs)
+        Diagnostics.qualityLevel = quality.level
     }
 
     companion object {
         const val FRAME_MS = 16L
+        /** A jump in the song this far past the time that went by is a seek. */
+        const val SEEK_MS = 1_000L
+        /** The phone's lyric size, which Spring's scroll distance is measured in. */
+        const val REFERENCE_TEXT_PX = 56f
         const val MAX_FRAME_MS = 100L
         /** Beyond this much screen the scroll jumps rather than gliding. */
         const val JUMP_VIEWPORTS = 1.2f
-        /** How many still frames before the loop sleeps instead of drawing the same picture again. */
-        const val QUIET_FRAMES = 8
-        /** A frame over this long is one the watch couldn't keep up with. */
-        const val SLOW_FRAME_MS = 21L
-        const val FAST_FRAME_MS = 15L
-        const val SLOW_FRAMES = 45
-        const val FAST_FRAMES = 120
     }
 }
 

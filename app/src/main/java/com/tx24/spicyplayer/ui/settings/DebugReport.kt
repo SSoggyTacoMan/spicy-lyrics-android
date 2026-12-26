@@ -22,6 +22,7 @@ import com.tx24.spicyplayer.playback.TranslationTrace
 import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.ui.components.SettingRow
 import com.tx24.spicyplayer.ui.components.SpicyButton
+import com.tx24.spicyplayer.wear.WearBridge
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -46,6 +47,10 @@ internal fun debugReport(context: Context, state: PlayerUiState): String {
         appendLine("Lyrics: ${songSummary(state)}")
         lyricsLines(state)?.forEach { (label, value) -> appendLine("$label: $value") }
         textLines(context, state).forEach { (label, value) -> appendLine("$label: $value") }
+        appendLine()
+        appendLine("Watch:")
+        WatchStatusText.report(WearBridge.state.value, WearBridge.romanization, System.currentTimeMillis())
+            .forEach { (label, value) -> appendLine("  $label: $value") }
         appendLine()
         appendLine("Last lookup:")
         if (state.providerAttempts.isEmpty()) appendLine("  none yet")

@@ -79,8 +79,10 @@ class WearTimeline(lyrics: WearLyrics) {
             for (vocal in vocals) {
                 val gapStart = sungUntil
                 val gapEnd = vocal.startMs - BREAK_LEAD_OUT_MS
+                // The dots' own times run to the next line, as the phone's interlude does; the
+                // break row itself ends [BREAK_LEAD_OUT_MS] earlier.
                 if (vocal.startMs - gapStart >= BREAK_GAP_MS && gapEnd > gapStart) {
-                    rows += Break(gapStart, gapEnd, dotTimes(gapStart, gapEnd))
+                    rows += Break(gapStart, gapEnd, dotTimes(gapStart, vocal.startMs))
                 }
                 rows += vocal
                 sungUntil = maxOf(sungUntil, vocal.endMs)

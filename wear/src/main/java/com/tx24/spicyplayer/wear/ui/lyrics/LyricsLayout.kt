@@ -13,9 +13,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
+import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
 import com.tx24.spicyplayer.wear.anim.AnimLine
 import com.tx24.spicyplayer.wear.anim.AnimSpan
 import com.tx24.spicyplayer.wear.anim.AnimWordGeometry
+import com.tx24.spicyplayer.wear.anim.WordDirection
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.WearTimeline
 import com.tx24.spicyplayer.wear.proto.WearWord
@@ -74,6 +76,8 @@ internal class LyricsLayout(
          * letters keep the positions the whole-word layout gave them.
          */
         val letters: List<Letter> = emptyList(),
+        /** Read right to left: filled from the right, drawn out of the line so its letters join. */
+        val rtl: Boolean = false,
     )
 
     /** One letter of a held word: measured on its own, at its place in the word's layout. */
@@ -221,23 +225,58 @@ internal class LyricsLayout(
         // A line drawn as its translation is timed as a whole, whatever the wire said.
         lineTimed = painted.lineTimed,
         background = line.background,
-        geometry = painted.words.mapIndexed { index, word ->
-            val wordRow = painted.lit.getLineForOffset(word.startOffset)
-            val previousRow = painted.words.getOrNull(index - 1)?.let { painted.lit.getLineForOffset(it.startOffset) }
-            val nextRow = painted.words.getOrNull(index + 1)?.let { painted.lit.getLineForOffset(it.startOffset) }
-            // The letters' own boxes, for the fill to keep their pace and the swell to draw
-            // per letter — only when the word is drawn as its own text, not swapped for its
-            // romanization.
-            AnimWordGeometry(
-                x = word.box.left,
-                width = word.box.width,
-                row = wordRow,
-                rowStart = previousRow == null || previousRow != wordRow,
-                rowEnd = nextRow == null || nextRow != wordRow,
-                letters = word.layout.layoutInput.text.text.count { it.isLetterOrDigit() },
-                letterX = FloatArray(word.letters.size) { word.letters[it].x },
-                letterW = FloatArray(word.letters.size) { word.letters[it].w },
-            )
+        attached = line.words.map { it.attached },
+        text = line.words.map { it.text },
+        geometry = run {
+            val words = painted.words
+            // The space between two words on the same row, as laid out, or the phone's default.
+            var gap = BloomMotion.DEFAULT_GAP_EM * painted.fontSizePx
+            for (i in 1 until words.size) {
+                val before = words[i - 1]
+                val after = words[i]
+                val sameRow = painted.lit.getLineForOffset(before.startOffset) ==
+                    painted.lit.getLineForOffset(after.startOffset)
+                if (!sameRow) continue
+                // To the right of the word before, or to its left in right-to-left text.
+                val between = maxOf(after.box.left - before.box.right, before.box.left - after.box.right)
+                if (between > 0f) {
+                    gap = between
+                    break
+                }
+            }
+            // One strip end to end across wrapped rows, each box holding the space after it, as
+            // the phone's LineSweepGeometry lays it out.
+            var run = 0f
+            val stripX = FloatArray(words.size)
+            val spanWidths = FloatArray(words.size)
+            for (i in words.indices) {
+                val word = words[i]
+                val next = words.getOrNull(i + 1)
+                val glued = next != null && line.words.getOrNull(next.sourceIndex)?.attached == true
+                val span = word.box.width + if (next != null && next.sourceIndex != word.sourceIndex && !glued) gap else 0f
+                stripX[i] = run
+                spanWidths[i] = span
+                run += span
+            }
+            words.mapIndexed { index, word ->
+                val wordRow = painted.lit.getLineForOffset(word.startOffset)
+                val previousRow = words.getOrNull(index - 1)?.let { painted.lit.getLineForOffset(it.startOffset) }
+                val nextRow = words.getOrNull(index + 1)?.let { painted.lit.getLineForOffset(it.startOffset) }
+                // The letters' own boxes, for the fill to keep their pace and the swell to draw
+                // per letter, only when the word is drawn as its own text, not swapped for its
+                // romanization.
+                AnimWordGeometry(
+                    x = stripX[index],
+                    width = word.box.width,
+                    row = wordRow,
+                    rowStart = previousRow == null || previousRow != wordRow,
+                    rowEnd = nextRow == null || nextRow != wordRow,
+                    letters = word.layout.layoutInput.text.text.count { it.isLetterOrDigit() },
+                    letterX = FloatArray(word.letters.size) { word.letters[it].x },
+                    letterW = FloatArray(word.letters.size) { word.letters[it].w },
+                    spanWidth = spanWidths[index],
+                )
+            }
         },
     )
 
@@ -328,12 +367,15 @@ internal class LyricsLayout(
             val box = boxOf(lit, range.first, range.second) ?: return@mapNotNull null
             val part = text.text.substring(range.first, range.second)
             val wordLayout = measurer.measure(AnnotatedString(part), style.copy(color = Color.White))
+            val rtl = WordDirection.isRtl(part, text.text)
             Word(
                 sourceIndex = index,
                 box = box,
                 layout = wordLayout,
                 startOffset = range.first,
-                letters = letterLayouts(line.words.getOrNull(index), part, wordLayout, measurer, style),
+                // Right-to-left words are never split into letters, as on the phone.
+                letters = if (rtl) emptyList() else letterLayouts(line.words.getOrNull(index), part, wordLayout, measurer, style),
+                rtl = rtl,
             )
         }
         val below = ArrayList<TextLayoutResult>()
@@ -409,8 +451,12 @@ internal class LyricsLayout(
                 if (to <= from) continue
                 top = minOf(top, layout.getLineTop(row))
                 bottom = maxOf(bottom, layout.getLineBottom(row))
-                left = minOf(left, if (row == startLine) layout.getBoundingBox(from).left else layout.getLineLeft(row))
-                right = maxOf(right, if (row == endLine) layout.getBoundingBox(to - 1).right else layout.getLineRight(row))
+                // Every letter's own box: right-to-left text runs the other way across the row.
+                for (offset in from until to) {
+                    val letter = layout.getBoundingBox(offset)
+                    left = minOf(left, letter.left)
+                    right = maxOf(right, letter.right)
+                }
             }
             if (right <= left || bottom <= top) return null
             return Rect(left, top, right, bottom)
