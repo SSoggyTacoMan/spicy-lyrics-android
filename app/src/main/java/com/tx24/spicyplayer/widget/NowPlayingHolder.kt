@@ -337,6 +337,13 @@ internal object NowPlayingHolder {
         songKey = null
         pendingOffer = null
         clearSong(WAITING)
+        // The cover's pictures are made again on the next start (the job went with the scope),
+        // and the watch, whose bridge forgot the song, is told it anew.
+        art = null
+        takeCover(null)
+        coverPending = false
+        watchArt = null
+        watchTrackKey = null
     }
 
     /** Whether the lyrics screen is up, picking the lyrics itself; once it isn't, the widget looks songs up. */
