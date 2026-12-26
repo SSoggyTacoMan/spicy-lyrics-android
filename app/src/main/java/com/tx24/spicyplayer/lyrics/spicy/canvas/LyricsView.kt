@@ -799,8 +799,13 @@ fun LyricsView(
             val footerScroll = scrollOffsetFor(lineLayouts.size)
             drawFooterRows(footerLayouts, footerRowTops().map { it + footerScroll }, footerSlot.startPx, footerSlot.startPx + footerSlot.widthPx, footerAlignEnd, avatars, footerDim)
         }
+        // Folded background vocals aren't drawn, so they get no node.
+        val folded by remember(shownId) {
+            derivedStateOf { animStates.indices.filterTo(HashSet()) { animStates[it].presence < 0.5f } }
+        }
         if (screenReader) LyricsAccessibilityLines(
             layouts = lineLayouts,
+            hidden = { it in folded },
             romanized = romanize && romanizationMode == RomanizationMode.Replace,
             activeLine = { spokenLine },
             top = { index ->
@@ -812,10 +817,7 @@ fun LyricsView(
             scrolled = { -scrollManager.animScrollY },
             contentHeight = { contentHeightForDrag[0] },
             onScrollBy = { distance ->
-                // As a finger dragging that far and resting, so it doesn't fling.
-                scrollManager.onDragStart()
-                scrollManager.onDrag(-distance, contentHeightForDrag[0])
-                scrollManager.onDragEnd()
+                scrollManager.scrollBy(-distance, contentHeightForDrag[0])
                 wake.trySend(Unit)
             },
             onSeek = if (isStatic) null else { layout -> seekTo(layout.line) },

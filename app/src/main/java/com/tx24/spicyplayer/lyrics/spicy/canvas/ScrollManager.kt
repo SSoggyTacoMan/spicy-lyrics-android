@@ -219,6 +219,14 @@ internal class ScrollManager(
         animScrollY += moved
     }
 
+    /** Moves the view [dy] as a drag that rests before it lifts: exactly that far, with no fling. */
+    fun scrollBy(dy: Float, totalContentHeight: Float) {
+        onDragStart()
+        onDrag(dy, totalContentHeight)
+        velocity = 0f
+        isUserScrolling = false
+    }
+
     /**
      * The lowest the view scrolls: the content's end, but never above [topY]. Lyrics shorter
      * than a raised top (a single line) just rest at the top.

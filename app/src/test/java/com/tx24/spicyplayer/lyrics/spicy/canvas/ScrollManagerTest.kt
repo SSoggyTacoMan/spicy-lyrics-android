@@ -147,6 +147,15 @@ class ScrollManagerTest {
         assertEquals(within / 2f, coast(-5_100f), 1f)
     }
 
+    @Test fun aScrollByMovesExactlyThatFarHoweverFastItRuns() {
+        val view = ScrollManager(clockMs = { now++ })
+        view.updateScroll(1f / 60f, height, 0, -300f)
+        view.scrollBy(-200f, height)
+        view.updateScroll(1f / 60f, height, 0, -300f)
+        assertEquals(-500f, view.animScrollY, 0.01f)
+        assertFalse(view.isUserScrolling)
+    }
+
     @Test fun smoothScrollingSpringsToTheLineWithoutOvershooting() {
         scroll.smoothScrolling = true
         frames(0.1f, 0, 0f)

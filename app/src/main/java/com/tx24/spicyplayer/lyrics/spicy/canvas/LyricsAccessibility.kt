@@ -29,6 +29,8 @@ import kotlin.math.roundToInt
 @Composable
 internal fun LyricsAccessibilityLines(
     layouts: List<LineLayout>,
+    /** Lines that aren't drawn right now, by index. */
+    hidden: (Int) -> Boolean,
     romanized: Boolean,
     activeLine: () -> Int,
     /** A line's drawn top in the view, read when it is placed, so scrolling moves the nodes. */
@@ -53,7 +55,7 @@ internal fun LyricsAccessibilityLines(
     ) {
         layouts.forEachIndexed { index, layout ->
             val text = if (layout.isInterlude || layout.isSongwriter) "" else spokenText(layout.line.words, romanized)
-            if (text.isBlank()) return@forEachIndexed
+            if (text.isBlank() || hidden(index)) return@forEachIndexed
             key(index) {
                 Box(
                     Modifier
