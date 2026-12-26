@@ -160,6 +160,7 @@ import com.tx24.spicyplayer.playback.PlayerLimit
 import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.playback.SessionAccessService
 import com.tx24.spicyplayer.playback.SpotifyKeepAlive
+import com.tx24.spicyplayer.remote.RemoteLink
 import com.tx24.spicyplayer.remote.SPOTIFY_REDIRECT
 import com.tx24.spicyplayer.remote.SpotifyRemote
 import com.tx24.spicyplayer.translation.TranslationResult
@@ -203,7 +204,10 @@ import com.tx24.spicyplayer.ui.nowplaying.PipDock
 import com.tx24.spicyplayer.ui.settings.PipWithoutLyrics
 import com.tx24.spicyplayer.ui.settings.debugReport
 import com.tx24.spicyplayer.ui.nowplaying.MotionCoverQuery
+import com.tx24.spicyplayer.ui.nowplaying.LocalPlayingOn
 import com.tx24.spicyplayer.ui.nowplaying.NowPlayingInfo
+import com.tx24.spicyplayer.ui.nowplaying.PlayingOn
+import com.tx24.spicyplayer.ui.nowplaying.PlayingOnState
 import com.tx24.spicyplayer.ui.nowplaying.CoverStage
 import com.tx24.spicyplayer.ui.nowplaying.CoverStageDock
 import com.tx24.spicyplayer.ui.nowplaying.SlidingAlignment
@@ -215,6 +219,7 @@ import com.tx24.spicyplayer.ui.nowplaying.rememberMotionCover
 import com.tx24.spicyplayer.ui.nowplaying.ReleaseYear
 import com.tx24.spicyplayer.ui.nowplaying.besideArtists
 import com.tx24.spicyplayer.ui.settings.BackgroundType
+import com.tx24.spicyplayer.ui.settings.PlayingOnPosition
 import com.tx24.spicyplayer.ui.settings.ReleaseYearPosition
 import com.tx24.spicyplayer.playback.TrackExtrasWanted
 import com.tx24.spicyplayer.ui.nowplaying.CanvasLookup
@@ -403,6 +408,7 @@ class LyricsActivity : ComponentActivity() {
                         LocalGroupedControls provides settings.groupedControls,
                         LocalPopupPalette provides settings.popupTheme.palette,
                         LocalAppIcon provides settings.appIcon,
+                        LocalPlayingOn provides remember { PlayingOnState() },
                     ) {
                     LyricsApp(
                         viewModel = playbackViewModel,
@@ -1192,6 +1198,30 @@ private fun LyricsApp(
                 // Once faded out, the controls stop blurring: the shade's progressive blur and each
                 // glass button would otherwise re-blur the whole page every frame, unseen.
                 val controlsGone by remember { derivedStateOf { controlsShown == 0f } }
+                // Where the music plays, when it's followed on another device: by the timeline, or in
+                // the header where that's asked for or the timeline has no room for it (landscape).
+                val remote by remember { SpotifyRemote.get(context) }.state.collectAsState()
+                val playingOnText = (remote.link as? RemoteLink.Connected)
+                    ?.takeIf { it.song != null && state.sourcePackage == context.packageName && settings.playingOn != PlayingOnPosition.Off }
+                    ?.let { if (it.device.isBlank()) "Spotify Connect" else "Spotify Connect · ${it.device}" }
+                val playingOnAlways = settings.playingOn == PlayingOnPosition.Always
+                val playingOnState = LocalPlayingOn.current
+                val playingOn = remember(playingOnText, playingOnAlways, landscape, hideHeader) {
+                    playingOnText?.let { text ->
+                        val headerAlpha: (() -> Float)? = when {
+                            playingOnAlways && (landscape || !hideHeader) -> { { 1f } }
+                            landscape -> { { controlsShown } }
+                            else -> null
+                        }
+                        PlayingOn(text, headerAlpha) {
+                            whenUnlocked {
+                                settingsPages = listOf(SettingsPage.Advanced, SettingsPage.SpotifyRemote)
+                                showSettings = true
+                            }
+                        }
+                    }
+                }
+                SideEffect { playingOnState.current = playingOn }
                 val playbackControls = PlaybackControlsState(
                     credit = lyricsViewState.shownFooter?.miniCredit()?.takeIf { pinnedFooter != PinnedFooterMode.Off },
                     hideSettings = settingsPeeking,

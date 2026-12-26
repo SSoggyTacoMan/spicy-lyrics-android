@@ -30,7 +30,7 @@ internal sealed interface RemoteLink {
     /** A sign-in didn't finish; [offline] when Spotify couldn't be reached. */
     data class Failed(val offline: Boolean) : RemoteLink
     /** [song] is null when nothing is playing, or while [checking] what is. */
-    data class Connected(val song: String?, val device: String, val playing: Boolean, val checking: Boolean = false) : RemoteLink
+    data class Connected(val song: String?, val artist: String, val device: String, val playing: Boolean, val checking: Boolean = false) : RemoteLink
     data object Expired : RemoteLink
     data object Offline : RemoteLink
     /** Over Spotify's request limit until [untilMs] (wall clock). */
@@ -198,7 +198,7 @@ internal class SpotifyRemote private constructor(private val context: Context) {
         last = playback?.let { Seen(it, atMs) }
         mutableFollowing.value = Following(playback?.track?.id)
         if (playback == null) bridge.hide() else bridge.show(playback, atMs)
-        show(RemoteLink.Connected(playback?.track?.title, playback?.deviceName.orEmpty(), playback?.isPlaying == true))
+        show(RemoteLink.Connected(playback?.track?.title, playback?.track?.artist.orEmpty(), playback?.deviceName.orEmpty(), playback?.isPlaying == true))
     }
 
     private fun send(command: RemoteCommand) {
@@ -246,12 +246,12 @@ internal class SpotifyRemote private constructor(private val context: Context) {
     }
 
     private fun show(link: RemoteLink) {
-        if (link::class != mutableState.value.link::class) Log.i(TAG, "link: ${link::class.simpleName}")
+        if (link::class != mutableState.value.link::class) Log.i(TAG, "link: ${link.toString().substringBefore('(')}")
         mutableState.value = mutableState.value.copy(link = link, signInEndsMs = signInEnds())
     }
 
     private fun storedLink(): RemoteLink = when {
-        signedIn -> RemoteLink.Connected(null, "", playing = false, checking = true)
+        signedIn -> RemoteLink.Connected(null, "", "", playing = false, checking = true)
         prefs.pending != null -> RemoteLink.Waiting
         prefs.expired -> RemoteLink.Expired
         else -> RemoteLink.NotSetUp

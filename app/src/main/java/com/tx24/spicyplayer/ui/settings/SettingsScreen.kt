@@ -560,7 +560,7 @@ private fun PageContent(
         SettingsPage.Device -> DeviceContent(settings)
         SettingsPage.FloatingLyrics -> FloatingLyricsContent(settings)
         SettingsPage.Advanced -> AdvancedContent(state, viewModel, updater, settings)
-        SettingsPage.SpotifyRemote -> SpotifyRemoteContent()
+        SettingsPage.SpotifyRemote -> SpotifyRemoteContent(settings)
         SettingsPage.Changelog -> ChangelogContent(updater)
     }
 }
@@ -651,7 +651,7 @@ private fun PageSkeleton(page: SettingsPage) {
         SettingsPage.Device -> SettingsSkeleton(rows = 9)
         SettingsPage.FloatingLyrics -> SettingsSkeleton(rows = 8)
         SettingsPage.Advanced -> SettingsSkeleton(rows = 11)
-        SettingsPage.SpotifyRemote -> SettingsSkeleton(rows = 3)
+        SettingsPage.SpotifyRemote -> SettingsSkeleton(rows = 5)
         SettingsPage.Changelog -> SettingsSkeleton(rows = 6, cards = true)
     }
 }

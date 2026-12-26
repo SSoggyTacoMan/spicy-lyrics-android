@@ -6,6 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Block
@@ -29,9 +38,14 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -41,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,13 +75,16 @@ import com.tx24.spicyplayer.remote.clientIdIn
 import com.tx24.spicyplayer.remote.clockTime
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
 import com.tx24.spicyplayer.ui.components.LocalSettingsQuery
+import com.tx24.spicyplayer.ui.components.LocalUiAnimations
 import com.tx24.spicyplayer.ui.components.Searchable
 import com.tx24.spicyplayer.ui.components.SettingRow
 import com.tx24.spicyplayer.ui.components.SettingsSection
 import com.tx24.spicyplayer.ui.components.SpicyButton
+import com.tx24.spicyplayer.ui.components.SpicySelect
 import com.tx24.spicyplayer.ui.components.SpicyTextField
 import com.tx24.spicyplayer.ui.components.outlinedCard
 import com.tx24.spicyplayer.ui.theme.SpicyColors
+import com.tx24.spicyplayer.ui.theme.SpicyMotion
 import com.tx24.spicyplayer.ui.theme.SpicySpacing
 import com.tx24.spicyplayer.ui.theme.SpicyType
 import java.text.SimpleDateFormat
@@ -89,18 +107,16 @@ internal fun SpotifyRemoteCard() {
 }
 
 @Composable
-internal fun SpotifyRemoteContent() {
+internal fun SpotifyRemoteContent(settings: AppSettings) {
     val context = LocalContext.current
     val remote = remember { SpotifyRemote.get(context) }
     val state by remote.state.collectAsState()
     val connect = { openInBrowser(context, remote.connect()) }
     Searchable("Spotify on other devices", "Computer", "Mac", "Connect", "Status", "Web API") {
-        Text(
-            "Shows lyrics for Spotify playing on your computer or another device. Spotify can stay closed on this phone.",
-            style = DescriptionStyle,
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = SpicySpacing.S2),
-        )
         status(state.link, context)?.let { StatusCard(it, state.link, remote, connect) }
+    }
+    Searchable("How this works", "Spotify Connect", "Privacy", "Computer", "TV", "Speaker") {
+        HowItWorks(folded = state.link != RemoteLink.NotSetUp)
     }
     when (state.link) {
         RemoteLink.NotSetUp -> if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) {
@@ -110,12 +126,64 @@ internal fun SpotifyRemoteContent() {
             OtherApp(state, remote, connect)
         }
         RemoteLink.Waiting, RemoteLink.Declined, is RemoteLink.Failed, RemoteLink.Expired -> OtherApp(state, remote, connect)
-        else -> Account(state, remote, connect)
+        else -> {
+            SettingRow(
+                label = "Show the device",
+                description = "On touch puts it by the timeline, Always under the artist.",
+                icon = Icons.Rounded.Devices,
+            ) {
+                SpicySelect(
+                    value = settings.playingOn.name,
+                    options = PlayingOnPosition.entries.map { it.name },
+                    labels = PlayingOnPosition.entries.map { it.label },
+                    onChange = { settings.playingOn = PlayingOnPosition.valueOf(it) },
+                )
+            }
+            Account(state, remote, connect)
+        }
     }
     // Spotify's own logo, unaltered: white on a dark page and 70 wide, its smallest allowed size.
     if (LocalSettingsQuery.current.isBlank()) {
         Box(Modifier.fillMaxWidth().padding(top = SpicySpacing.S5, bottom = SpicySpacing.S1), contentAlignment = Alignment.Center) {
             Image(painterResource(R.drawable.spotify_full_logo_white), contentDescription = "Spotify", modifier = Modifier.width(70.dp))
+        }
+    }
+}
+
+/** What the page is about, in four short answers; [folded] behind a row once that's known. */
+@Composable
+private fun HowItWorks(folded: Boolean) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val animate = LocalUiAnimations.current
+    Column(Modifier.fillMaxWidth().padding(vertical = SpicySpacing.S2).outlinedCard(tinted = !folded)) {
+        if (folded) {
+            GroupRow(
+                Icons.AutoMirrored.Rounded.HelpOutline, "How this works", "What it does, and what it can see",
+                trailing = if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            ) { open = !open }
+        }
+        AnimatedVisibility(
+            visible = !folded || open,
+            enter = if (animate) expandVertically(tween(SpicyMotion.MODAL_MS, easing = SpicyMotion.Modal)) + fadeIn(tween(SpicyMotion.FAST_MS)) else EnterTransition.None,
+            exit = if (animate) shrinkVertically(tween(SpicyMotion.FAST_MS, easing = SpicyMotion.Standard)) + fadeOut(tween(SpicyMotion.FAST_MS)) else ExitTransition.None,
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(SpicySpacing.S3)) {
+                val tint = SpicyColors.TextSecondary
+                StatusText(Status(Icons.Rounded.Devices, tint, "What it does", "Lyrics follow Spotify Connect: music playing on your computer, TV or speaker."))
+                StatusText(
+                    Status(
+                        Icons.Rounded.Smartphone, tint, "Why it's needed",
+                        "Spicy normally reads the Spotify app on this phone, but that can stop updating when the music plays elsewhere.",
+                    ),
+                )
+                StatusText(Status(Icons.Rounded.Sync, tint, "How it works", "While lyrics are on screen, Spicy asks Spotify every few seconds what your account is playing."))
+                StatusText(
+                    Status(
+                        Icons.Rounded.Lock, tint, "What it can do",
+                        "See the song, its position and the device, and play, pause, skip or seek. It never sees your password.",
+                    ),
+                )
+            }
         }
     }
 }
@@ -225,11 +293,12 @@ private fun status(link: RemoteLink, context: Context): Status? = when (link) {
         if (link.offline) "Spotify couldn't be reached to finish the sign-in. Check your internet." else "Spotify didn't finish the sign-in. Nothing was saved.",
     )
     is RemoteLink.Connected -> Status(
-        Icons.Rounded.CheckCircle, SpicyColors.StatusSuccess, "Connected",
+        Icons.Rounded.CheckCircle, SpicyColors.StatusSuccess,
+        if (link.song == null || link.device.isBlank()) "Connected" else "${if (link.playing) "Following" else "Paused on"} ${link.device}",
         when {
             link.checking -> "Checking what's playing…"
-            link.song == null -> "Nothing is playing. Start a song on your computer."
-            else -> "${link.song} · ${if (link.playing) "playing" else "paused"}" + if (link.device.isBlank()) "" else " on ${link.device}"
+            link.song == null -> "Nothing is playing. Start a song in Spotify on any device."
+            else -> "Spotify Connect · ${link.song}" + if (link.artist.isBlank()) "" else " by ${link.artist}"
         },
     )
     RemoteLink.Expired -> Status(
