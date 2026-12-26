@@ -295,7 +295,7 @@ notification listener, there only for the grant) lets `WatchPlayback` read the w
   watch's player and the watch's own volume.
 
 Without the grant nothing of this runs and the watch follows the phone exactly as before.
-`Settings → Now` says which is being followed ("This watch" / "Phone"), which player and lyric
+`Settings → About` says which is being followed ("This watch" / "Phone"), which player and lyric
 source, the lyrics' credit line (provider, who uploaded or made it) and its songwriters, and
 shows the grant command when it isn't given.
 

@@ -117,6 +117,7 @@ import com.tx24.spicyplayer.wear.anim.AnimStyle
 import com.tx24.spicyplayer.wear.anim.Motion
 import com.tx24.spicyplayer.wear.anim.RingEase
 import com.tx24.spicyplayer.wear.anim.RotaryDetent
+import com.tx24.spicyplayer.wear.anim.RingScrub
 import com.tx24.spicyplayer.wear.data.Diagnostics
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.proto.WatchSource
@@ -733,6 +734,8 @@ private fun LyricsPage(
     ) {
         ScreenBackdrop(state, repository, settings, backdropNs)
         when {
+            // Still being measured: nothing yet, rather than a notice for a moment.
+            showsLyrics && layout == null -> Unit
             showsLyrics && timeline != null && layout != null -> LyricsCanvas(
                 layout = layout,
                 timeline = timeline,
@@ -1159,12 +1162,8 @@ private fun Player(
                             // A finger that has travelled is scrubbing; one that hasn't is a tap.
                             if (moved < SCRUB_SLOP.toPx()) continue
                             onInteract()
-                            scrubbing = at
-                            val raw = angleAt(change.position)
-                            // Crossing the top: follow the short way round.
-                            if (raw - at > 0.5f) at -= 1f else if (at - raw > 0.5f) at += 1f
-                            at = raw + (at - raw)
-                            scrubbing = at
+                            at = RingScrub.follow(at, angleAt(change.position))
+                            scrubbing = at.coerceIn(0f, 1f)
                         }
                         val target = scrubbing
                         scrubbing = null

@@ -228,7 +228,7 @@ internal class WatchPlayback private constructor(private val context: Context) {
 
         private val BUFFERING_STATES = setOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)
 
-        /** The grant, for the docs and Settings → Now. */
+        /** The grant, for the docs and Settings → About. */
         fun grantCommand(context: Context): String =
             "adb shell cmd notification allow_listener ${context.packageName}/${WatchPlayerListener::class.java.name}"
 
