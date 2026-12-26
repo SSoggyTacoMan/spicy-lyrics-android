@@ -17,6 +17,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.tx24.spicyplayer.wear.R
 import com.tx24.spicyplayer.wear.WearActivity
 import com.tx24.spicyplayer.wear.data.WatchRepository
+import com.tx24.spicyplayer.wear.proto.WearNotices
+import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearTimeline
 import com.tx24.spicyplayer.wear.proto.displayText
 import com.tx24.spicyplayer.wear.settings.RomanizationMode
@@ -44,7 +46,7 @@ class LyricsTileService : TileService() {
                             TimelineBuilders.TimelineEntry.Builder()
                                 .setLayout(
                                     LayoutElementBuilders.Layout.Builder()
-                                        .setRoot(layout(line, track?.title, track?.artist, playing))
+                                        .setRoot(layout(line, track?.title, track?.artist, playing, quietSince(repository), waiting(repository)))
                                         .build(),
                                 )
                                 .build(),
@@ -58,25 +60,35 @@ class LyricsTileService : TileService() {
 
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         CallbackToFutureAdapter.getFuture { completer ->
-            completer.set(
-                ResourceBuilders.Resources.Builder()
-                    .addIdToImageMapping(
-                        "icon",
-                        ResourceBuilders.ImageResource.Builder()
-                            .setAndroidResourceByResId(
-                                ResourceBuilders.AndroidImageResourceByResId.Builder()
-                                    .setResourceId(R.drawable.tile_icon)
-                                    .build(),
-                            )
-                            .build(),
-                    )
-                    .setVersion(RESOURCES)
-                    .build(),
-            )
+            completer.set(tileResources())
             "spicy-resources"
         }
 
-    private fun layout(line: String?, title: String?, artist: String?, playing: Boolean): LayoutElementBuilders.LayoutElement {
+    /** "Last synced 2 h ago" once the phone hasn't said anything about this song for a while. */
+    private fun quietSince(repository: WatchRepository): String? {
+        val clock = repository.cachedClock()?.takeIf { it.key == repository.cachedTrack()?.key } ?: return null
+        val age = System.currentTimeMillis() - clock.phoneWallMs
+        return if (age > STALE_MS) "Last synced ${WearNotices.ago(age)}" else null
+    }
+
+    /** Why there's no line for the song yet, when the phone has said. */
+    private fun waiting(repository: WatchRepository): String? {
+        val lyrics = repository.cachedLyrics()?.takeIf { it.key == repository.cachedTrack()?.key }
+        return when (lyrics?.status) {
+            WearStatus.LOOKING -> "Looking for lyrics\u2026"
+            WearStatus.NO_LYRICS -> "No lyrics for this one"
+            else -> null
+        }
+    }
+
+    private fun layout(
+        line: String?,
+        title: String?,
+        artist: String?,
+        playing: Boolean,
+        quiet: String?,
+        waiting: String?,
+    ): LayoutElementBuilders.LayoutElement {
         fun openClickable(toggle: Boolean = false) = ModifiersBuilders.Clickable.Builder()
             .setOnClick(
                 ActionBuilders.LaunchAction.Builder()
@@ -92,7 +104,7 @@ class LyricsTileService : TileService() {
             )
             .build()
         val main = LayoutElementBuilders.Text.Builder()
-            .setText(line ?: if (title != null) "Tap for the lyrics" else "Play something")
+            .setText(line ?: waiting ?: if (title != null) "Tap for the lyrics" else "Play something")
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder()
                     .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
@@ -103,7 +115,7 @@ class LyricsTileService : TileService() {
             .setMaxLines(3)
             .build()
         val sub = LayoutElementBuilders.Text.Builder()
-            .setText(listOfNotNull(title, artist).joinToString(" · "))
+            .setText(quiet ?: listOfNotNull(title, artist).joinToString(" · "))
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder()
                     .setSize(DimensionBuilders.sp(11f))
@@ -178,7 +190,7 @@ class LyricsTileService : TileService() {
             )
             .addContent(
                 LayoutElementBuilders.Image.Builder()
-                    .setResourceId(if (playing) "action_pause" else "action_play")
+                    .setResourceId(if (playing) ICON_PAUSE else ICON_PLAY)
                     .setWidth(DimensionBuilders.dp(16f))
                     .setHeight(DimensionBuilders.dp(16f))
                     .build(),
@@ -210,7 +222,24 @@ class LyricsTileService : TileService() {
     }
 
     companion object {
-        private const val RESOURCES = "1"
+        /** Bumped whenever [tileResources] changes: the system keeps the pictures of a version. */
+        private const val RESOURCES = "2"
+        internal const val ICON_PLAY = "action_play"
+        internal const val ICON_PAUSE = "action_pause"
+
+        /** Every picture the layout names; one it names and this leaves out is drawn as nothing. */
+        internal fun tileResources(): ResourceBuilders.Resources {
+            val builder = ResourceBuilders.Resources.Builder().setVersion(RESOURCES)
+            listOf(ICON_PLAY to R.drawable.action_play, ICON_PAUSE to R.drawable.action_pause).forEach { (id, drawable) ->
+                builder.addIdToImageMapping(
+                    id,
+                    ResourceBuilders.ImageResource.Builder()
+                        .setAndroidResourceByResId(ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(drawable).build())
+                        .build(),
+                )
+            }
+            return builder.build()
+        }
         /** The activity-alias the tile's play/pause button launches; WearActivity toggles on it. */
         private const val TOGGLE_ALIAS = "com.tx24.spicyplayer.wear.TileToggle"
         /** Older than this and the tile won't claim to know where the song is. */

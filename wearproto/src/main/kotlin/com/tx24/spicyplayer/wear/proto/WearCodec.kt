@@ -91,6 +91,11 @@ object WearCodec {
                 out.writeVarLong(credit.songwriters.size.toLong())
                 credit.songwriters.forEach(out::writeUTF)
             }
+            // Appended after the credit: an older reader stops before it.
+            lyrics.failure?.let { failure ->
+                out.writeByte(failure.reason.ordinal)
+                out.writeBoolean(failure.retryable)
+            }
         }
         val packed = ByteArrayOutputStream()
         packed.write(VERSION)
@@ -101,27 +106,27 @@ object WearCodec {
     fun decodeLyrics(bytes: ByteArray): WearLyrics? {
         if (bytes.isEmpty() || bytes[0].toInt() != VERSION) return null
         return runCatching {
-            val body = GZIPInputStream(ByteArrayInputStream(bytes, 1, bytes.size - 1)).readBytes()
+            val body = GZIPInputStream(ByteArrayInputStream(bytes, 1, bytes.size - 1)).readBounded()
             DataInputStream(ByteArrayInputStream(body)).use { input ->
                 val key = input.readUTF()
-                val status = WearStatus.entries[input.readUnsignedByte()]
-                val type = WearSyncType.entries[input.readUnsignedByte()]
+                val status = WearStatus.entries.getOrNull(input.readUnsignedByte()) ?: WearStatus.FAILED
+                val type = WearSyncType.entries.getOrNull(input.readUnsignedByte()) ?: WearSyncType.SYLLABLE
                 var lastStart = 0L
-                val lines = List(input.readVarLong().toInt()) {
+                val lines = List(input.readCount()) {
                     val start = lastStart + input.readSignedVarLong()
                     lastStart = start
                     val end = start + input.readVarLong()
                     val flags = input.readUnsignedByte()
                     val group = input.readSignedVarLong().toInt()
                     val translation = if (flags and 8 != 0) input.readUTF() else null
-                    val words = List(input.readVarLong().toInt()) {
+                    val words = List(input.readCount()) {
                         val text = input.readUTF()
                         val wordStart = start + input.readSignedVarLong()
                         val wordEnd = wordStart + input.readVarLong()
                         val wordFlags = input.readUnsignedByte()
                         val romanized = if (wordFlags and 2 != 0) input.readUTF() else null
                         val letters = if (wordFlags and 4 != 0) {
-                            List(input.readVarLong().toInt()) {
+                            List(input.readCount()) {
                                 val char = input.readUTF()
                                 val letterStart = wordStart + input.readSignedVarLong()
                                 WearLetter(char, letterStart, letterStart + input.readVarLong())
@@ -137,10 +142,19 @@ object WearCodec {
                         source = input.readNullable(),
                         maker = input.readNullable(),
                         uploader = input.readNullable(),
-                        songwriters = List(input.readVarLong().toInt()) { input.readUTF() },
+                        songwriters = List(input.readCount()) { input.readUTF() },
                     )
                 } else null
-                WearLyrics(key, status, type, lines, credit)
+                // Anything after the credit is appended by a newer build: a reason this build
+                // doesn't know reads as unknown, and a field it can't parse is dropped rather
+                // than losing the lyrics.
+                val failure = if (input.available() > 0) runCatching {
+                    WearFailure(
+                        reason = WearFailureReason.entries.getOrElse(input.readUnsignedByte()) { WearFailureReason.UNKNOWN },
+                        retryable = input.readBoolean(),
+                    )
+                }.getOrNull() else null
+                WearLyrics(key, status, type, lines, credit, failure)
             }
         }.getOrNull()
     }
@@ -173,11 +187,57 @@ object WearCodec {
         out.writeByte(command.type.ordinal)
         out.writeLong(command.arg)
         out.writeInt(command.flags)
+        // Appended after the original three fields: an older reader stops before them.
+        val title = command.title
+        val artist = command.artist
+        if (title != null || artist != null) {
+            out.writeUTF(title.orEmpty())
+            out.writeUTF(artist.orEmpty())
+        }
     }
 
     fun decodeCommand(bytes: ByteArray): WearCommand? = read(bytes) { input ->
-        WearCommand(WearCommandType.entries[input.readUnsignedByte()], input.readLong(), input.readInt())
+        val type = WearCommandType.entries[input.readUnsignedByte()]
+        val arg = input.readLong()
+        val flags = input.readInt()
+        val named = input.available() > 0
+        WearCommand(
+            type, arg, flags,
+            title = if (named) input.readUTF() else null,
+            artist = if (named) input.readUTF() else null,
+        )
     }
+
+    /**
+     * A lookup, laid out as a LOOKUP command with the album after its names. A phone from before
+     * `/spicy/lookup` reads every Message as a command whatever its path, so anything else in that
+     * place could come out as a transport command.
+     */
+    fun encodeLookup(request: WearLookupRequest): ByteArray = write { out ->
+        out.writeByte(WearCommandType.LOOKUP.ordinal)
+        out.writeLong(request.durationMs.coerceAtLeast(0L))
+        out.writeInt((if (request.romanize) LOOKUP_ROMANIZE else 0) or (if (request.retry) LOOKUP_RETRY else 0))
+        out.writeUTF(request.title)
+        out.writeUTF(request.artist)
+        out.writeUTF(request.album)
+    }
+
+    fun decodeLookup(bytes: ByteArray): WearLookupRequest? = read(bytes) { input ->
+        require(input.readUnsignedByte() == WearCommandType.LOOKUP.ordinal) { "not a lookup" }
+        val durationMs = input.readLong()
+        val flags = input.readInt()
+        WearLookupRequest(
+            title = input.readUTF(),
+            artist = input.readUTF(),
+            durationMs = durationMs,
+            album = input.readUTF(),
+            romanize = flags and LOOKUP_ROMANIZE != 0,
+            retry = flags and LOOKUP_RETRY != 0,
+        )
+    }
+
+    private const val LOOKUP_ROMANIZE = 1
+    private const val LOOKUP_RETRY = 2
 
     private inline fun write(block: (DataOutputStream) -> Unit): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -191,6 +251,26 @@ object WearCodec {
     private inline fun <T> read(bytes: ByteArray, block: (DataInputStream) -> T): T? {
         if (bytes.isEmpty() || bytes[0].toInt() != VERSION) return null
         return runCatching { DataInputStream(ByteArrayInputStream(bytes, 1, bytes.size - 1)).use(block) }.getOrNull()
+    }
+
+    /** A list count, bounded by the bytes left so a corrupt payload can't ask for a huge list. */
+    private fun DataInputStream.readCount(): Int {
+        val count = readVarLong()
+        require(count in 0..Int.MAX_VALUE.toLong() && count <= available()) { "bad count $count" }
+        return count.toInt()
+    }
+
+    /** Lyrics are a few kB; a corrupt stream must not be able to expand for ever. */
+    private fun GZIPInputStream.readBounded(limit: Int = 16 * 1024 * 1024): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            require(out.size() + read <= limit) { "lyrics too large" }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun DataOutputStream.writeNullable(value: String?) {

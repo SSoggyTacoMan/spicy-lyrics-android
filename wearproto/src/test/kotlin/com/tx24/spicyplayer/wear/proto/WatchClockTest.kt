@@ -47,4 +47,28 @@ class WatchClockTest {
         watch.update(clock(5_000, atPhone = 20_000, playing = false), offset = 10_000, nowMs = 10_000)
         assertEquals(5_000L, watch.positionAt(30_000))
     }
+
+    @Test fun anOlderStampDoesNotSupersede() {
+        fun stamped(at: Long, seq: Long, boot: Long = 1_000_000L, key: String = "k") = WearClock(key, 0L, at, boot + at, 1f, true, true, seq)
+        val current = stamped(50_000, seq = 9)
+        assertTrue(current.supersedes(null))
+        assertTrue(stamped(54_000, seq = 10).supersedes(current))
+        assertTrue(!stamped(46_000, seq = 8).supersedes(current))
+        // The same clock by its other road, and one stamped in the same millisecond.
+        assertTrue(!current.supersedes(current))
+        assertTrue(stamped(50_000, seq = 10).supersedes(current))
+        // The phone app restarted: its count starts over, its boot clock doesn't.
+        assertTrue(stamped(60_000, seq = 1).supersedes(current))
+        // The last song's clock, late.
+        assertTrue(!stamped(49_000, seq = 8, key = "old").supersedes(current))
+        // The phone rebooted: a small boot clock, but a later wall clock.
+        assertTrue(stamped(5_000, seq = 1, boot = 9_000_000L).supersedes(current))
+        assertTrue(!current.supersedes(stamped(5_000, seq = 1, boot = 9_000_000L)))
+    }
+
+    @Test fun anOpenWatchOutlivesAMissedHeartbeat() {
+        assertTrue(WearProtocol.OPEN_FOR_MS > 2 * WearProtocol.HEARTBEAT_MS)
+        // And a watch from before the shorter heartbeat, which pings every 30 s.
+        assertTrue(WearProtocol.OPEN_FOR_MS > 30_000L)
+    }
 }

@@ -28,8 +28,6 @@ internal class WatchMetrics(
     val ringInsetDp: Float = diameterDp * 0.075f
     /** The play button's diameter. */
     val playButtonDp: Float = diameterDp * 0.26f
-    /** The transport's cover. */
-    val coverDp: Float = diameterDp * 0.24f
     /** The smallest touch target, whatever the screen. */
     val touchDp: Float = maxOf(48f, diameterDp * 0.21f)
     /** The ambient line's text. */

@@ -5,21 +5,26 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.ambient.AmbientLifecycleObserver.AmbientLifecycleCallback
+import com.tx24.spicyplayer.wear.anim.AmbientShift
 import com.tx24.spicyplayer.wear.data.OngoingSong
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.settings.WearSettings
+import com.tx24.spicyplayer.wear.ui.LocalAmbientShift
 import com.tx24.spicyplayer.wear.ui.WearApp
 import com.tx24.spicyplayer.wear.ui.theme.SpicyWearTheme
 import com.tx24.spicyplayer.wear.ui.theme.appAccent
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -38,8 +43,47 @@ const val ACTION_TOGGLE_PLAY = "com.tx24.spicyplayer.wear.TOGGLE_PLAY"
 /** The activity-alias the tile's play/pause button launches (see the manifest). */
 const val TILE_TOGGLE_ALIAS = "com.tx24.spicyplayer.wear.TileToggle"
 
+/**
+ * Debug/profile builds only: the demo intent can set the settings a measurement needs and open a
+ * screen, so a watch can be measured and captured over adb without a hand on it.
+ * Extras: `motion` (boolean), `background` (a [com.tx24.spicyplayer.wear.settings.BackgroundStyle]
+ * name), `open` (`transport` or `settings`), `probe` (boolean: the frame probe over the lyrics,
+ * also logged under SpicyWear every ten seconds).
+ */
+internal object DemoHooks {
+    const val EXTRA_MOTION = "motion"
+    const val EXTRA_BACKGROUND = "background"
+    const val EXTRA_OPEN = "open"
+    const val OPEN_TRANSPORT = "transport"
+    const val OPEN_SETTINGS = "settings"
+    const val EXTRA_PROBE = "probe"
+
+    /** The frame probe is up. */
+    val probe = MutableStateFlow(false)
+
+    /** A screen to open, taken once by whoever shows it. */
+    val open = MutableStateFlow<String?>(null)
+
+    fun apply(intent: Intent, settings: WearSettings) {
+        if (!BuildConfig.DEMO) return
+        if (intent.hasExtra(EXTRA_MOTION)) settings.motion = intent.getBooleanExtra(EXTRA_MOTION, true)
+        intent.getStringExtra(EXTRA_BACKGROUND)?.let { name ->
+            com.tx24.spicyplayer.wear.settings.BackgroundStyle.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?.let { settings.background = it }
+        }
+        open.value = intent.getStringExtra(EXTRA_OPEN)
+        probe.value = intent.getBooleanExtra(EXTRA_PROBE, false)
+    }
+}
+
 class WearActivity : ComponentActivity() {
     private val ambient = MutableStateFlow(false)
+    /** How far ambient text is moved, on screens that ask for burn-in protection. */
+    private val ambientShift = MutableStateFlow(0 to 0)
+    private var burnIn = false
+    private var ambientUpdates = 0
+    /** "Remove animations" or the battery saver, followed as they change. */
+    private val lessMotion = LessMotion(this) { WearSettings.of(this).reducedMotion = it }
     private var ambientObserver: AmbientLifecycleObserver? = null
     private var repository: WatchRepository? = null
 
@@ -54,6 +98,7 @@ class WearActivity : ComponentActivity() {
         // (read asynchronously) can't land on top of the made-up one.
         if (intent?.action == ACTION_DEMO) repo.startDemo()
         if (intent?.action == ACTION_DEMO_STATIC) repo.startDemo(static = true)
+        if (intent?.action == ACTION_DEMO || intent?.action == ACTION_DEMO_STATIC) DemoHooks.apply(intent, settings)
         repo.start()
         // The tile's play/pause button: toggle the phone's player (or the demo) and show the app.
         if (intent?.action == ACTION_TOGGLE_PLAY || intent?.component?.className == TILE_TOGGLE_ALIAS) {
@@ -64,6 +109,8 @@ class WearActivity : ComponentActivity() {
             this,
             object : AmbientLifecycleCallback {
                 override fun onEnterAmbient(ambientDetails: androidx.wear.ambient.AmbientLifecycleObserver.AmbientDetails) {
+                    burnIn = ambientDetails.burnInProtectionRequired
+                    ambientShift.value = 0 to 0
                     ambient.value = true
                 }
 
@@ -73,11 +120,12 @@ class WearActivity : ComponentActivity() {
 
                 override fun onUpdateAmbient() {
                     // The clock and the line follow from the position, which the loop re-reads.
+                    if (burnIn) ambientShift.value = AmbientShift.offsetDp(++ambientUpdates)
                 }
             },
         ).also { lifecycle.addObserver(it) }
 
-        lifecycleScope.launch {
+        if (BuildConfig.DEMO) lifecycleScope.launch {
             while (true) {
                 repo.tickDemo()
                 delay(120)
@@ -88,40 +136,48 @@ class WearActivity : ComponentActivity() {
         // one tap brings the lyrics back. It needs the notification grant on Android 13+.
         OngoingSong.ask(this)
         lifecycleScope.launch {
-            repo.state.collect { s ->
-                val track = s.track
-                if (track != null) {
-                    OngoingSong.show(this@WearActivity, track.title, track.artist, s.clock?.playing == true)
-                } else {
-                    OngoingSong.hide(this@WearActivity)
+            // Only what the chip says: the clock ticking would post it again every time.
+            repo.state.map { s -> s.track?.let { Triple(it.title, it.artist, s.clock?.playing == true) } }
+                .distinctUntilChanged()
+                .collect { song ->
+                    if (song != null) OngoingSong.show(this@WearActivity, song.first, song.second, song.third)
+                    else OngoingSong.hide(this@WearActivity)
                 }
-            }
         }
 
         setContent {
-            val state by repo.state.collectAsStateWithLifecycle()
+            // Only the slices the app shell reads are collected here: the clock ticks every 120 ms
+            // and must not recompose the shell (or the settings list) with it.
+            val accentColors by remember(repo) {
+                repo.state.map { it.track?.colors.orEmpty() }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(emptyList())
+            val playing by remember(repo) {
+                repo.state.map { it.clock?.playing == true }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(false)
             // A change in Settings may need the phone to look the lyrics up again with
             // romanization. The first run only repeats what onCreate already set, so it asks
-            // for nothing — onStart has already said hello.
+            // for nothing: onStart has already said hello.
             val initialRomanization = remember(settings) { settings.romanizationMode }
             LaunchedEffect(settings.romanizationMode) {
                 repo.romanizationWanted = settings.romanizationMode != com.tx24.spicyplayer.wear.settings.RomanizationMode.Off
                 if (settings.romanizationMode != initialRomanization) repo.askForState()
             }
             val isAmbient by ambient.collectAsStateWithLifecycle()
-            val accent = appAccent(state.track?.colors.orEmpty(), settings.accent)
+            val accent = appAccent(accentColors, settings.accent)
+            val shift by ambientShift.collectAsStateWithLifecycle()
             SpicyWearTheme(accent) {
-                WearApp(
-                    state = state,
-                    repository = repo,
-                    settings = settings,
-                    ambient = isAmbient,
-                    onDismiss = { finish() },
-                )
+                CompositionLocalProvider(LocalAmbientShift provides shift) {
+                    WearApp(
+                        repository = repo,
+                        settings = settings,
+                        ambient = isAmbient,
+                        onDismiss = { finish() },
+                    )
+                }
             }
             // The screen stays up while the lyrics are read, unless the watch is told otherwise.
-            LaunchedEffect(state.clock?.playing, settings.keepScreenOn, isAmbient) {
-                val keep = settings.keepScreenOn && state.clock?.playing == true && !isAmbient
+            LaunchedEffect(playing, settings.keepScreenOn, isAmbient) {
+                val keep = settings.keepScreenOn && playing && !isAmbient
                 if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
@@ -130,6 +186,7 @@ class WearActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        lessMotion.start()
         repository?.start()
         repository?.askForState()
     }
@@ -140,6 +197,7 @@ class WearActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.action == ACTION_DEMO) repository?.startDemo()
         if (intent.action == ACTION_DEMO_STATIC) repository?.startDemo(static = true)
+        if (intent.action == ACTION_DEMO || intent.action == ACTION_DEMO_STATIC) DemoHooks.apply(intent, WearSettings.of(this))
         if (intent.action == ACTION_TOGGLE_PLAY || intent.component?.className == TILE_TOGGLE_ALIAS) {
             repository?.command(com.tx24.spicyplayer.wear.proto.WearCommandType.PLAY_PAUSE)
         }
@@ -150,5 +208,6 @@ class WearActivity : ComponentActivity() {
         repository?.stop()
         repository?.command(com.tx24.spicyplayer.wear.proto.WearCommandType.BYE)
         OngoingSong.hide(this)
+        lessMotion.stop()
     }
 }

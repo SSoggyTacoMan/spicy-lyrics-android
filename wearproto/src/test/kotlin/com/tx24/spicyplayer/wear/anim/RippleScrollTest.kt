@@ -47,4 +47,31 @@ class RippleScrollTest {
         val mid = RippleScroll.durationFor(475)
         assertTrue("mid=$mid", mid > RippleScroll.MIN_MS && mid < RippleScroll.MAX_MS)
     }
+
+    @Test fun `spring glides the whole column at once, longer the further it goes`() {
+        val ripple = RippleScroll()
+        ripple.jump(0f)
+        // 144 px of a 56 px line's lyrics: 12 frames of 60, 200 ms.
+        ripple.glide(0f, 144f, targetRow = 1, nowMs = 0, scale = 1f)
+        assertEquals(ripple.offset(1, 100), ripple.offset(6, 100), 0.01f)
+        // Front-loaded: most of the way by half time.
+        assertTrue("${ripple.offset(1, 100)}", ripple.offset(1, 100) > 0.75f * 144f)
+        assertFalse(ripple.settled(150))
+        assertTrue(ripple.settled(200))
+        assertEquals(144f, ripple.offset(3, 200), 0.01f)
+    }
+
+    @Test fun `spring's glide is measured in the lyrics' own size and capped at a second and a half`() {
+        val half = RippleScroll().apply { jump(0f); glide(0f, 72f, 1, 0, scale = 0.5f) }
+        assertTrue(!half.settled(199) && half.settled(200))
+        val far = RippleScroll().apply { jump(0f); glide(0f, 100_000f, 1, 0, scale = 1f) }
+        assertTrue(!far.settled(1_499) && far.settled(1_500))
+    }
+
+    @Test fun `a ripple after a glide ripples again`() {
+        val ripple = RippleScroll()
+        ripple.glide(0f, 100f, 1, 0, 1f)
+        ripple.start(100f, 200f, targetRow = 2, nowMs = 2_000, durationMs = 500f)
+        assertTrue(ripple.offset(2, 2_100) > ripple.offset(5, 2_100))
+    }
 }

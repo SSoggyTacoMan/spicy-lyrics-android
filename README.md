@@ -77,10 +77,12 @@ Spicy Lyrics Mobile is free and open source. If it's useful to you:
 </p>
 
 The watch app shows the same word-synced lyrics on a Galaxy Watch or Pixel Watch, with the
-transport on the wrist — held words swell letter by letter, a tap on a line seeks there, and a
+transport on the wrist. Held words swell letter by letter, a tap on a line seeks there, and a
 small −/+ nudge in the transport fixes the sync on the spot. Lyrics with no timing open as a
 scrollable page. It follows the phone's player, so Spotify on the phone (including Spotify
-Connect) works; music played offline on the watch itself does not reach the phone. Bloom and
+Connect) works; music played on the watch itself (Spotify for Wear OS) is followed too once the
+watch is granted notification access over adb, with its lyrics still looked up by the phone (built and unit-tested, not yet tried on a real
+watch). Bloom and
 Spring motion, the phone's Kawarp background run on the watch, a one-line focus mode, the tile with
 its play/pause button, the watch-face complication and the phone's core display options are all
 there; the watch never needs a source key of its own.

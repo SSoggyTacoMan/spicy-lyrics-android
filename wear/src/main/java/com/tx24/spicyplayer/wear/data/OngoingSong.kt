@@ -18,7 +18,7 @@ import com.tx24.spicyplayer.wear.WearActivity
 /**
  * The now-playing ongoing activity: while the watch app is open and a song is playing, the watch
  * face lists the app, so one tap brings the lyrics back after the screen times out. It lives and
- * dies with the app — the phone stops sending once the watch goes quiet, so a stale chip would
+ * dies with the app. The phone stops sending once the watch goes quiet, so a stale chip would
  * lie about a song that has moved on.
  */
 internal object OngoingSong {

@@ -163,6 +163,7 @@ import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -215,6 +216,7 @@ import com.tx24.spicyplayer.ui.theme.SpicyColors
 import com.tx24.spicyplayer.ui.theme.SpicySpacing
 import com.tx24.spicyplayer.ui.theme.SpicyType
 import com.tx24.spicyplayer.update.UpdateViewModel
+import com.tx24.spicyplayer.wear.WearBridge
 import com.tx24.spicyplayer.analytics.UsageCounter
 import com.tx24.spicyplayer.network.data.SpicyLyricsKey
 import com.tx24.spicyplayer.analytics.UsageStats
@@ -1183,14 +1185,14 @@ internal fun DeviceContent(settings: AppSettings) {
             onChange = { settings.ambientDelay = AmbientDelay.valueOf(it) },
         )
     }
+    val watch by WearBridge.state.collectAsState()
+    // Which watches there are isn't told, only asked.
+    LaunchedEffect(Unit) { WearBridge.refresh() }
     SubPageCard {
         SubPageRow(
             SettingsPage.Watch,
             Icons.Rounded.DevicesOther,
-            if (!com.tx24.spicyplayer.wear.WearBridge.enabled) "Off"
-            else if (com.tx24.spicyplayer.wear.WearBridge.watchOpen) "Lyrics on your wrist now"
-            else if (com.tx24.spicyplayer.wear.WearBridge.paired) "Found on your watch"
-            else "The watch app, word by word",
+            WatchStatusText.summary(watch),
         )
         val supported = PictureInPicture.supported(LocalContext.current)
         SubPageRow(

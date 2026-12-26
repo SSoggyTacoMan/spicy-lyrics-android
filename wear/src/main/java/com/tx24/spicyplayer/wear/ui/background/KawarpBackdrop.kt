@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -44,15 +45,15 @@ import kotlin.math.sin
  *
  * The phone sends a blurred still of the cover with every song, and the watch runs the phone's own
  * Kawarp shader on it where the GPU can (Android 13+): the same domain warp and grading the phone
- * draws, at a watch's size. The warp is drawn into a layer a third of the screen and scaled up:
- * the shader's cost follows its pixels, and at a watch's size the finest warp detail doesn't
- * survive the upscale anyway. A new song crossfades through the shader's own `uBlend`, so the
+ * draws, at a watch's size. The warp is rendered into an offscreen buffer a third of the screen
+ * and scaled up: the shader's cost follows its pixels, and at a watch's size the finest warp
+ * detail doesn't survive the upscale anyway. A new song crossfades through the shader's own `uBlend`, so the
  * change is a melt rather than a cut. Older watches get the blurred still itself, drifting
  * slowly rather than a grid of cells pretending to be a shader. With no still at all, the song's
  * colour is built into a few soft fields instead.
  *
- * The shade over the picture — the dim, the vignette and the bed under the words — is a layer of
- * its own that only repaints when the screen changes, not with the warp. The warp's clock comes
+ * The shade over the picture (the dim, the vignette and the bed under the words) is a buffer of
+ * its own too, painted once and composited from then on. The warp's clock comes
  * from the page's single frame loop ([timeNs]), throttled to 24 fps there.
  */
 /** How dark the bed under the words goes, and where it is centred, as a share of the height. */
@@ -105,8 +106,9 @@ internal fun SongBackdrop(
     // Two layers: the picture, which moves, and the shade over it, which doesn't. Drawn in one
     // canvas the shade would be four full-screen passes every background frame for nothing.
     Box(modifier) {
-        // The warp renders into a third-size layer and is scaled up: a third of the pixels, all of
-        // the motion. (A graphicsLayer's buffer is the composable's own size, scaled on draw.)
+        // The warp renders into a third-size buffer and is scaled up: a ninth of the pixels, all
+        // of the motion. Without Offscreen the layer would only scale the drawing, and the shader
+        // would still run for every pixel of the screen.
         Canvas(
             Modifier
                 .fillMaxSize(WARP_LAYER)
@@ -114,6 +116,7 @@ internal fun SongBackdrop(
                     scaleX = 1f / WARP_LAYER
                     scaleY = 1f / WARP_LAYER
                     transformOrigin = TransformOrigin(0f, 0f)
+                    compositingStrategy = CompositingStrategy.Offscreen
                 },
         ) {
             drawRect(WearColors.Background)
@@ -143,7 +146,7 @@ internal fun SongBackdrop(
             }
         }
         if (style == BackgroundStyle.Black) return@Box
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
             // The lyrics are the brightest thing on the screen, so the background steps back.
             drawRect(Color.Black.copy(alpha = dim))
             drawVignette()

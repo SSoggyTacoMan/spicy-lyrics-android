@@ -58,7 +58,7 @@ Requires JDK 17+ and Android SDK 37 (`sdk.dir` in git-ignored `local.properties`
 
 ## Releases
 
-- GitHub Releases are the changelog. Bump `versionCode` and `versionName` in `app/build.gradle.kts`, run `python3 tools/validate_release_version.py --tag vX.Y.Z`, commit, then push tag `vX.Y.Z` on that exact commit. Never reuse a version code or tag.
+- GitHub Releases are the changelog. Bump `versionCode` and `versionName` in `app/build.gradle.kts` (and the same in `wear/build.gradle.kts`), run `python3 tools/validate_release_version.py --tag vX.Y.Z`, commit, then push tag `vX.Y.Z` on that exact commit. Never reuse a version code or tag.
 - Release notes are parsed by the app (`ReleaseNotes` in `:core`): keep `## New` / `## Changed` / `## Fixed` sections and `- ` bullets. See `docs/releases.md`.
 - After publishing, give the Discord announcement unasked in the format in `CLAUDE.md` → Release announcements.
 

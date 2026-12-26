@@ -36,3 +36,7 @@ The languages come from `TranslationLanguages.common` in `translation/Translatio
 Moving a row changes only where it appears. Keep its label, callback and storage key. Romanize and Romanize button remain `ui.romanize` and `ui.romanizeButton`, and Translate button is `ui.translateButton`; the display choices remain `ui.romanizationMode` and `ui.translationMode`. Human romanizations remains `lyrics_sources.humanRomanizations`; translation preferences stay in `translation`, and per-song language overrides in `song_languages`.
 
 Settings backups include the `ui`, `lyrics_sources`, `translation` and `song_languages` stores through `SettingsBackup.STORES`. `SettingsBackupStore` validates types when restoring. DeepL and AI API keys stay in their separate device-only store (the AI address and models are backed up with `translation`); translation disclosure consent is also kept on the device. Do not migrate preferences or change backup schemas for a row move.
+
+## Watch
+
+Settings → Device → Watch (`WatchPage.kt`) opens on a status card instead of a row, wrapped in `Searchable` with the words people look for. It draws `WearBridge.state`; its wording is in `WatchStatusText.kt`, plain Kotlin with tests, and the row on Device and the debug info take theirs from there too. A new state needs a `WatchStatus`, its words there, and its colour and action in the card. On or off and Romanize live in the `wear_bridge` store, which stays on the device and out of settings backups, as does the last watch seen.

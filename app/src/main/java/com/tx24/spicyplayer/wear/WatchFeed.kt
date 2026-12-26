@@ -1,8 +1,11 @@
 package com.tx24.spicyplayer.wear
 
 import android.graphics.Bitmap
-import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.LyricsState
+import com.tx24.spicyplayer.wear.proto.WearCommandType
+import com.tx24.spicyplayer.wear.proto.WearFailure
+import com.tx24.spicyplayer.wear.proto.WearRefusal
+import com.tx24.spicyplayer.wear.proto.WearStatus
 
 /**
  * What the phone hands the watch, and what the watch can ask of it:
@@ -14,16 +17,16 @@ internal interface WatchFeed {
     fun onTrack(track: WatchTrack)
 
     /**
-     * The lyrics for [key] (a [WatchTrack.key], or null before a song), or why there are none:
-     * [notice] names a state that isn't in [lyrics], such as missing notification access.
+     * The lyrics for [key] (a [WatchTrack.key], or null before a song). With none, [notice] says
+     * what the watch shows in their place, and [failure] why a lookup failed.
      */
-    fun onLyrics(key: String?, lyrics: LyricsState?, lines: List<TimedLine>?, notice: com.tx24.spicyplayer.wear.proto.WearStatus? = null)
+    fun onLyrics(key: String?, lyrics: LyricsState.Ready?, notice: WearStatus?, failure: WearFailure?)
 
-    /** Where [key] is in lyric time at [atPhoneMs] on the phone's clock. [playable]: it's not a notice. */
+    /** Where [key] is in lyric time at [atPhoneMs] on the phone's clock. */
     fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean)
 
-    /** "playPause", "next", "previous", "seek" ([arg] ms of lyric time). */
-    fun onCommand(type: String, arg: Long)
+    /** The transport ([arg]: a SEEK's target in ms of lyric time); why it wasn't carried out, or null. */
+    fun onCommand(type: WearCommandType, arg: Long): WearRefusal?
 }
 
 internal data class WatchTrack(

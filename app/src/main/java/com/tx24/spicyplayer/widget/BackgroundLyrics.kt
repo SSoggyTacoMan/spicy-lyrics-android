@@ -5,15 +5,19 @@ import android.os.SystemClock
 import com.tx24.spicyplayer.BuildConfig
 import com.tx24.spicyplayer.lyrics.LocalLyricsStore
 import com.tx24.spicyplayer.lyrics.LyricsFolder
+import com.tx24.spicyplayer.lyrics.LyricsNotices
 import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.lyrics.NextLyricsBackend
+import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.RemoteLyricsAdapter
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.ProviderResult
 import com.tx24.spicyplayer.network.data.RemoteLyricsResolution
 import com.tx24.spicyplayer.network.data.RemoteLyricsSelection
 import com.tx24.spicyplayer.playback.RapidSwitchGate
+import com.tx24.spicyplayer.playback.deviceOffline
 import com.tx24.spicyplayer.playback.savedLyricsFor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -30,8 +34,10 @@ import java.util.concurrent.ConcurrentHashMap
 internal class BackgroundLyrics(context: Context) {
     sealed interface Result {
         data class Found(val lyrics: LyricsState.Ready) : Result
+        /** The sources answered, and none has the song. */
         data object None : Result
-        data object Failed : Result
+        /** No answer, with the notice the lyrics screen would show for it. */
+        data class Failed(val notice: LyricsState.Error) : Result
     }
 
     private val context = context.applicationContext
@@ -42,8 +48,17 @@ internal class BackgroundLyrics(context: Context) {
     /**
      * [romanize]: romanize on the device too (only when a widget shows it: it loads a large dictionary for Japanese).
      * [manualSpotifyId]: the Spotify ID the user set for the song, whose picks are stored apart.
+     * [force]: drop the song's cached pick first, so the sources are asked again.
      */
-    suspend fun lookUp(request: LyricsLookupRequest, romanize: Boolean, manualSpotifyId: String? = null): Result = withContext(Dispatchers.IO) {
+    suspend fun lookUp(request: LyricsLookupRequest, romanize: Boolean, manualSpotifyId: String? = null, force: Boolean = false): Result = try {
+        find(request, romanize, manualSpotifyId, force)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.Failed(if (context.deviceOffline()) LyricsState.Error(NoticeKind.Offline) else LyricsNotices.lookupFailed(error))
+    }
+
+    private suspend fun find(request: LyricsLookupRequest, romanize: Boolean, manualSpotifyId: String?, force: Boolean): Result = withContext(Dispatchers.IO) {
         val folder = LyricsFolder(context, File(context.filesDir, "lyrics-folder-index.json"))
         val store = LocalLyricsStore(File(context.filesDir, "local-lyrics"))
         val writtenRomaji = context.getSharedPreferences("lyrics_sources", 0).getBoolean("writtenRomaji", true)
@@ -56,6 +71,7 @@ internal class BackgroundLyrics(context: Context) {
                 val found = backend.resolveFrom(request, chosen, known) as? RemoteLyricsResolution.Found
                 if (found?.selection?.source?.id == chosen) return@withContext rendered(found.selection, request, backend.splitBackgroundVocals, romanize, writtenRomaji)
             }
+        if (force) backend.forget(request, manualSpotifyId)
         backend.cachedResolution(request, manualSpotifyId)?.takeIf { it.settled }?.let { cached ->
             val selection = (cached.resolution as? RemoteLyricsResolution.Found)?.selection ?: return@withContext Result.None
             return@withContext rendered(selection, request, backend.splitBackgroundVocals, romanize, writtenRomaji)
@@ -63,14 +79,21 @@ internal class BackgroundLyrics(context: Context) {
         delay(gate.waitBeforeNetwork(SystemClock.elapsedRealtime()))
         val resolution = backend.resolve(request, known)
         backend.store(request, resolution, manualSpotifyId)
-        val selection = (resolution as? RemoteLyricsResolution.Found)?.selection
-            ?: return@withContext if (resolution is RemoteLyricsResolution.NotFound) Result.None else Result.Failed
+        val selection = (resolution as? RemoteLyricsResolution.Found)?.selection ?: return@withContext nothing(resolution, backend)
         rendered(selection, request, backend.splitBackgroundVocals, romanize, writtenRomaji)
+    }
+
+    /** A lookup that picked nothing, read from what each source said, as the lyrics screen does. */
+    private fun nothing(resolution: RemoteLyricsResolution, backend: NextLyricsBackend): Result {
+        val notice = LyricsNotices.noLyrics(resolution.attempts, offline = context.deviceOffline()) { id ->
+            backend.descriptors.firstOrNull { it.id == id }?.displayName ?: id
+        }
+        return if (notice.kind == NoticeKind.NoLyrics) Result.None else Result.Failed(notice)
     }
 
     private fun rendered(selection: RemoteLyricsSelection, request: LyricsLookupRequest, splitBackgroundVocals: Boolean, romanize: Boolean, writtenRomaji: Boolean): Result =
         runCatching<Result> { Result.Found(RemoteLyricsAdapter.render(selection, request.durationSeconds * 1_000L, splitBackgroundVocals, romanize, writtenRomaji)) }
-            .getOrElse { Result.Failed }
+            .getOrElse { Result.Failed(LyricsNotices.renderFailed(selection.source.displayName, it)) }
 
     private fun backend(): NextLyricsBackend {
         val key = context.getSharedPreferences("spicy_lyrics_key", 0).getString("key", null).orEmpty()

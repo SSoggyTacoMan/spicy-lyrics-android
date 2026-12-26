@@ -27,6 +27,11 @@ def main() -> int:
     if int(code.group(1)) < 1:
         print("versionCode must be positive", file=sys.stderr)
         return 1
+    wear = (build_file.parents[1] / "wear" / "build.gradle.kts").read_text(encoding="utf-8")
+    for match in (name, code):
+        if not re.search(rf"^\s*{re.escape(match.group(0).strip())}\s*$", wear, re.MULTILINE):
+            print(f"wear/build.gradle.kts must have the same {match.group(0).strip()}", file=sys.stderr)
+            return 1
     print(f"Validated {args.tag} (versionCode {code.group(1)})")
     return 0
 

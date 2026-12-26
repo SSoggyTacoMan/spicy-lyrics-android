@@ -7,12 +7,28 @@ import org.junit.Test
 class ManualScrollTest {
     private val focus = { row: Int -> row * 100f }
 
-    @Test fun clampsToTheLimits() {
+    @Test fun `pulling past an end resists, stops, and springs back`() {
         val scroll = ManualScroll(50f).also { it.min = 0f; it.max = 200f }
-        scroll.onScroll(-500f, 0)
+        // 50 px to the end, then 40 px more at half speed.
+        scroll.onScroll(-90f, 0)
+        assertEquals(-20f, scroll.value, 0.01f)
+        scroll.onScroll(-500f, 16)
+        assertEquals(-ManualScroll.OVERSCROLL_PX, scroll.value, 0.01f)
+        scroll.release()
+        for (frame in 0 until 60) scroll.tick(16 + frame * 16L, 3, focus)
         assertEquals(0f, scroll.value, 0.01f)
-        scroll.onScroll(500f, 16)
-        assertEquals(200f, scroll.value, 0.01f)
+        scroll.onScroll(500f, 2_000)
+        assertEquals(200f + ManualScroll.OVERSCROLL_PX, scroll.value, 0.01f)
+        // Back inside, the move is whole again up to the end.
+        scroll.onScroll(-100f, 2_016)
+        assertEquals(160f, scroll.value, 0.01f)
+    }
+
+    @Test fun `a scroll by hand starts where the song left the column`() {
+        val scroll = ManualScroll(0f).also { it.min = 0f; it.max = 900f }
+        scroll.follow(500f)
+        scroll.onScroll(10f, 0)
+        assertEquals(510f, scroll.value, 0.01f)
     }
 
     @Test fun coastsThenSnapsToTheNearestRow() {

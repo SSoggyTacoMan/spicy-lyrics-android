@@ -156,10 +156,14 @@ class BloomAnimatorTest {
         val mid = animator.step(listOf(dots), 12_500, 0.016f, Motion.Full, AnimStyle.Bloom, 40f)[0]
         val midLit = mid.dots.maxOf { it.lit }
         assertEquals(0.94f, midLit, 0.02f)
-        // Half a second before the line ends the group is on its way out.
-        val late = animator.step(listOf(dots), 14_600, 0.016f, Motion.Full, AnimStyle.Bloom, 40f)[0]
+        // The break already ends at the next line minus the lead-out; it stays whole until then.
+        val before = animator.step(listOf(dots), 14_600, 0.016f, Motion.Full, AnimStyle.Bloom, 40f)[0]
+        assertEquals(0.94f, before.dots.maxOf { it.lit }, 0.02f)
+        val late = animator.step(listOf(dots), 15_100, 0.016f, Motion.Full, AnimStyle.Bloom, 40f)[0]
         val lateLit = late.dots.maxOf { it.lit }
         assertTrue("fading: mid $midLit, late $lateLit", lateLit < midLit && lateLit > 0.05f)
+        val gone = animator.step(listOf(dots), 15_400, 0.016f, Motion.Full, AnimStyle.Bloom, 40f)[0]
+        assertEquals(0f, gone.dots.maxOf { it.lit }, 0.01f)
     }
 
     @Test fun `a word sung in syllables fills at its letters' own pace`() {
@@ -223,9 +227,13 @@ class BloomAnimatorTest {
         // The word itself stays put; its letters carry the swell.
         assertEquals(1f, pose.scale, 0.001f)
         assertEquals(0f, pose.lift, 0.001f)
-        // Once sung, the letters are done and the word draws whole again.
-        val sung = step(animator, rows, 4_500).words[0]
-        assertTrue("letters gone when sung: ${sung.letters.size}", sung.letters.isEmpty())
+        // The letters ease back after the word, then the word draws whole again.
+        val settling = step(animator, rows, 4_500).words[0]
+        assertTrue("letters still easing back: ${settling.letters.size}", settling.letters.size == 2)
+        assertTrue("settling lift ${settling.letters[0].yEm}", settling.letters[0].yEm < 0f && settling.letters[0].yEm > -BloomMotion.LIFT_EM)
+        assertEquals(100f, settling.fill, 0.01f)
+        val sung = step(animator, rows, 9_000).words[0]
+        assertTrue("letters gone when settled: ${sung.letters.size}", sung.letters.isEmpty())
         assertEquals(100f, sung.fill, 0.01f)
     }
 

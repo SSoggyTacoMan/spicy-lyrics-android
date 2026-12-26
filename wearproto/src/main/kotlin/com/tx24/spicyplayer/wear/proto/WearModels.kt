@@ -1,5 +1,8 @@
 package com.tx24.spicyplayer.wear.proto
 
+import com.tx24.spicyplayer.lyrics.NoticeKind
+import kotlin.math.abs
+
 /** Data Layer paths shared by the phone and the watch. */
 object WearPaths {
     /** DataItem: the song being played (and its cover as assets). */
@@ -8,8 +11,10 @@ object WearPaths {
     const val LYRICS = "/spicy/lyrics"
     /** DataItem: where the song is, stamped on the phone's clock. */
     const val CLOCK = "/spicy/clock"
-    /** Message, watch → phone: a [WearCommand]. */
+    /** Message, watch → phone: a [WearCommand]; the phone's answers come back on it too. */
     const val COMMAND = "/spicy/cmd"
+    /** Message, watch → phone: a [WearLookupRequest] for a song playing on the watch itself. */
+    const val LOOKUP = "/spicy/lookup"
     /** Capability the watch app advertises (res/values/wear.xml). */
     const val WATCH_CAPABILITY = "spicy_lyrics_watch"
     /** Capability the phone app advertises. */
@@ -18,6 +23,26 @@ object WearPaths {
     const val KEY_PAYLOAD = "payload"
     const val KEY_COVER = "cover"
     const val KEY_BACKDROP = "backdrop"
+    /** Changes when the phone sends the same payload again on purpose, so the watch hears of it. */
+    const val KEY_STAMP = "stamp"
+}
+
+/**
+ * How the two halves keep in touch. [VERSION] travels in a HELLO's [WearCommand.arg] and in the
+ * phone's answer to it; 0 is a build from before it was sent.
+ */
+object WearProtocol {
+    /** 1: HELLO is answered, commands are acknowledged, failures carry a [WearFailure], and `/spicy/lookup`. */
+    const val VERSION = 1
+
+    /** The open watch app is heard from this often. */
+    const val HEARTBEAT_MS = 18_000L
+    /** Silent for this long, the watch app counts as closed: three heartbeats, or one of an older watch's. */
+    const val OPEN_FOR_MS = 55_000L
+    /** A HELLO nothing has answered goes again after each of these. */
+    val HELLO_RETRY_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L)
+    /** A command a [VERSION] 1 phone hasn't acknowledged in this long didn't arrive. */
+    const val ACK_TIMEOUT_MS = 4_000L
 }
 
 /** The song the phone follows. [colors]: three shades of the cover's main colour (ARGB), darkest last. */
@@ -36,6 +61,33 @@ enum class WearSyncType { SYLLABLE, LINE, STATIC }
 
 /** Why the watch shows what it does in place of lyrics, or [READY]. */
 enum class WearStatus { WAITING, NO_ACCESS, NO_SONG_INFO, LOOKING, READY, NO_LYRICS, FAILED }
+
+/**
+ * Why a lookup failed ([WearStatus.FAILED]), or why the song can't be looked up. [notice] is the
+ * phone's own notice for it, so both screens give it the same headline. Appended only: the
+ * ordinal travels.
+ */
+enum class WearFailureReason(val notice: NoticeKind) {
+    NO_SOURCES(NoticeKind.NoSources),
+    OFFLINE(NoticeKind.Offline),
+    RATE_LIMITED(NoticeKind.RateLimited),
+    SERVER_ERROR(NoticeKind.ServerError),
+    UNAVAILABLE(NoticeKind.Unavailable),
+    UNKNOWN_TRACK(NoticeKind.UnknownTrack),
+    RENDER_FAILED(NoticeKind.RenderFailed),
+    UNKNOWN(NoticeKind.Unknown),
+}
+
+/** [retryable]: asking again could help. */
+data class WearFailure(val reason: WearFailureReason, val retryable: Boolean = reason.notice.retry) {
+    companion object {
+        /**
+         * The failure for a phone notice; null for [NoticeKind.NoLyrics], which is an answer, and
+         * [NoticeKind.Queued], which is still looking.
+         */
+        fun of(kind: NoticeKind): WearFailure? = WearFailureReason.entries.firstOrNull { it.notice == kind }?.let(::WearFailure)
+    }
+}
 
 /** One letter of a word sung in syllables: its own text and its own time. */
 data class WearLetter(
@@ -91,6 +143,8 @@ data class WearLyrics(
     val type: WearSyncType = WearSyncType.SYLLABLE,
     val lines: List<WearLine> = emptyList(),
     val credit: WearCredit? = null,
+    /** Why there are none, from a phone that says ([WearProtocol.VERSION] 1). */
+    val failure: WearFailure? = null,
 )
 
 /**
@@ -113,11 +167,32 @@ data class WearClock(
         val elapsed = if (playing) (phoneNowMs - atPhoneMs).coerceAtLeast(0L) else 0L
         return (positionMs + elapsed * speed).toLong().coerceAtLeast(0L)
     }
+
+    /**
+     * Whether this was stamped after [before]. The clock comes as a Message and as a DataItem,
+     * which can overtake each other or wait for a reconnect; an older one would pull the song back.
+     */
+    fun supersedes(before: WearClock?): Boolean {
+        if (before == null) return true
+        // The phone's time since boot orders the stamps of one boot; its wall clock tells boots apart.
+        val sameBoot = abs((phoneWallMs - atPhoneMs) - (before.phoneWallMs - before.atPhoneMs)) < SAME_BOOT_MS
+        if (!sameBoot) return phoneWallMs > before.phoneWallMs
+        return if (atPhoneMs != before.atPhoneMs) atPhoneMs > before.atPhoneMs else seq > before.seq
+    }
+
+    private companion object {
+        /** The wall clock may be set right while the phone runs; a reboot takes longer than this. */
+        const val SAME_BOOT_MS = 10_000L
+    }
 }
 
 enum class WearCommandType {
     PLAY_PAUSE, NEXT, PREVIOUS, SEEK, VOLUME_UP, VOLUME_DOWN,
-    /** The watch app is in view: send everything, keep the clock fresh. [WearCommand.flags] carries its wants. */
+    /**
+     * The watch app is in view: send everything, keep the clock fresh. [WearCommand.flags] carries
+     * its wants and [WearCommand.arg] its [WearProtocol.VERSION]. The phone answers with a HELLO
+     * carrying its own version, or a NACK when the watch is switched off there.
+     */
     HELLO,
     /** The watch app left view. */
     BYE,
@@ -126,16 +201,71 @@ enum class WearCommandType {
     OPEN_ON_PHONE,
     /** Phone → watch, answering a PING: [WearCommand.arg] is the phone's elapsedRealtime, for ClockSync. Appended last so older builds' ordinals don't shift. */
     PONG,
+    /**
+     * Watch → phone: look up the song playing on the watch itself. [WearCommand.title],
+     * [WearCommand.artist], and [WearCommand.arg] its length in ms. The phone answers with a
+     * [WearLyrics] Message on [WearPaths.LYRICS] keyed [WearLookup.key].
+     */
+    LOOKUP,
+    /** Phone → watch: the command of type ordinal [WearCommand.arg] was carried out. */
+    ACK,
+    /** Phone → watch: it wasn't; [WearCommand.flags] is the [WearRefusal]'s ordinal. */
+    NACK,
+    /** Watch → phone: look the phone's song up again, past what's cached. */
+    RETRY,
 }
 
-/** [arg]: the seek target (lyric ms). [flags]: what the watch shows (HELLO). */
+/** Why the phone didn't carry out a command. Appended only: the ordinal travels. */
+enum class WearRefusal { UNKNOWN, DISABLED, NO_ACCESS, NO_PLAYER, CANT_SEEK }
+
+/** [arg]: the seek target (lyric ms), or the song's length (LOOKUP). [flags]: what the watch shows (HELLO). */
 data class WearCommand(
     val type: WearCommandType,
     val arg: Long = 0L,
     val flags: Int = 0,
+    /** LOOKUP only: the song playing on the watch. */
+    val title: String? = null,
+    val artist: String? = null,
 ) {
     companion object {
         /** HELLO flag: romanize lyrics on the phone. */
         const val WANTS_ROMANIZATION = 1
+
+        fun lookup(title: String, artist: String, durationMs: Long) =
+            WearCommand(WearCommandType.LOOKUP, arg = durationMs.coerceAtLeast(0L), title = title, artist = artist)
+
+        fun ack(type: WearCommandType) = WearCommand(WearCommandType.ACK, arg = type.ordinal.toLong())
+
+        fun nack(type: WearCommandType, why: WearRefusal) =
+            WearCommand(WearCommandType.NACK, arg = type.ordinal.toLong(), flags = why.ordinal)
     }
+
+    /** The command an ACK or NACK is about; null for one this build doesn't know. */
+    val answered: WearCommandType? get() = WearCommandType.entries.getOrNull(arg.toInt())
+
+    /** Why, for a NACK. */
+    val refusal: WearRefusal get() = WearRefusal.entries.getOrElse(flags) { WearRefusal.UNKNOWN }
+}
+
+/** A song playing on the watch itself, for the phone to look up. */
+data class WearLookupRequest(
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val album: String = "",
+    /** Romanize it on the phone. */
+    val romanize: Boolean = true,
+    /** Ask the sources again rather than taking a kept answer. */
+    val retry: Boolean = false,
+) {
+    val key: String get() = WearLookup.key(title, artist)
+}
+
+/** Lyrics the phone looks up for a song playing on the watch are keyed apart from the phone's own songs. */
+object WearLookup {
+    private const val PREFIX = "watch:"
+
+    fun key(title: String, artist: String): String = "$PREFIX$title\u001f$artist"
+
+    fun isWatchKey(key: String?): Boolean = key?.startsWith(PREFIX) == true
 }

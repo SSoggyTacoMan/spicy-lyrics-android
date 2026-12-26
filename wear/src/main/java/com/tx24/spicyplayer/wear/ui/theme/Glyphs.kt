@@ -31,6 +31,15 @@ internal object Glyphs {
 
     val Previous: ImageVector by lazy { icon("Previous", "M6,6h2v12H6zM9.5,12l8.5,6V6l-8.5,6z") }
 
+    val Phone: ImageVector by lazy { icon("Phone", "M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19H7V5h10v14z") }
+
+    val Minus: ImageVector by lazy { icon("Minus", "M19,13H5v-2h14v2z") }
+
+    val Plus: ImageVector by lazy { icon("Plus", "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
+
+    /** The select menus' down chevron. */
+    val Chevron: ImageVector by lazy { icon("Chevron", "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6l-6,-6z") }
+
     /** A music note, for the screens that have nothing to show yet. */
     val Note: ImageVector by lazy {
         icon("Note", "M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55c-2.21,0 -4,1.79 -4,4s1.79,4 4,4s4,-1.79 4,-4V7h4V3h-6z")
