@@ -1024,10 +1024,10 @@ been seen on a phone.
 - **Renderer:** the upstream syllable-kerning fix; taps on folding background vocals reach the
   line under them; flings from past an end leave at the right speed; credits don't rest
   half-faded.
-- **Watch and widget:** the stored watch clock (an urgent Bluetooth sync) is written only on
-  changes, seeks and once a minute instead of every few seconds; the cover pictures are made and
-  encoded off the main thread; a switched-off bridge ignores the watch; watch seeks are clamped; widget
-  settings only accept the app's own widgets.
+- **Watch and widget:** watch seeks are clamped, the widget's cover pictures are made off the
+  main thread, a queued song reads as still being looked for, and widget settings only accept the
+  app's own widgets. The pass's own lighter clock writes and off-thread sending were replaced by
+  the bridge rework in 3.18, merged into this branch.
 - **Accessibility:** TalkBack reads the lyrics line by line and seeks from them, and reads the
   song, the credits and the loading state; seek bar, sliders, swatches, cover gestures and
   pop-ups work with it; controls stay up and ambient mode stays off while it's on; "Remove
