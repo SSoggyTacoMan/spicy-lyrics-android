@@ -81,6 +81,7 @@ class WatchLookupAnswerTest {
             val status = when (kind) {
                 NoticeKind.NoLyrics -> WearStatus.NO_LYRICS
                 NoticeKind.UnknownTrack -> WearStatus.NO_SONG_INFO
+                NoticeKind.Queued -> WearStatus.LOOKING
                 else -> WearStatus.FAILED
             }
             assertEquals(kind.name, status, answer.status)

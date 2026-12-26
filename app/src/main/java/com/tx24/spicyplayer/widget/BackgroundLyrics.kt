@@ -9,6 +9,7 @@ import com.tx24.spicyplayer.lyrics.LyricsNotices
 import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.lyrics.NextLyricsBackend
 import com.tx24.spicyplayer.lyrics.NoticeKind
+import com.tx24.spicyplayer.playback.AutomaticTranslation
 import com.tx24.spicyplayer.lyrics.RemoteLyricsAdapter
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.ProviderResult
@@ -33,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class BackgroundLyrics(context: Context) {
     sealed interface Result {
-        data class Found(val lyrics: LyricsState.Ready) : Result
+        data class Found(val lyrics: LyricsState.Ready, val sourceId: String = "") : Result
         /** The sources answered, and none has the song. */
         data object None : Result
         /** No answer, with the notice the lyrics screen would show for it. */
@@ -41,6 +42,7 @@ internal class BackgroundLyrics(context: Context) {
     }
 
     private val context = context.applicationContext
+    private val translation by lazy { AutomaticTranslation.of(this.context) }
     private val gate = RapidSwitchGate(windowMs = 1_000L, backoffMs = 400L)
     /** The backend, with the Spicy Lyrics key it was built for: rebuilt when the key changes. */
     private var backend: Pair<String, NextLyricsBackend>? = null
@@ -91,8 +93,21 @@ internal class BackgroundLyrics(context: Context) {
         return if (notice.kind == NoticeKind.NoLyrics) Result.None else Result.Failed(notice)
     }
 
+    /**
+     * [found] with the phone's automatic translation, for the watch; null when there's none to
+     * add. [title] and [artist] as the player gives them, which is how the screen asks for a
+     * human translation, so both share its cache.
+     */
+    suspend fun translated(request: LyricsLookupRequest, found: Result.Found, title: String, artist: String): LyricsState.Ready? =
+        translation.translate(LocalLyricsStore.keyOf(request.title, request.artist), found.sourceId, found.lyrics) { target ->
+            backend().humanTranslation(title, artist, target)
+        }
+
     private fun rendered(selection: RemoteLyricsSelection, request: LyricsLookupRequest, splitBackgroundVocals: Boolean, romanize: Boolean, writtenRomaji: Boolean): Result =
-        runCatching<Result> { Result.Found(RemoteLyricsAdapter.render(selection, request.durationSeconds * 1_000L, splitBackgroundVocals, romanize, writtenRomaji)) }
+        runCatching<Result> {
+            val lyrics = RemoteLyricsAdapter.render(selection, request.durationSeconds * 1_000L, splitBackgroundVocals, romanize, writtenRomaji)
+            Result.Found(lyrics, selection.source.id)
+        }
             .getOrElse { Result.Failed(LyricsNotices.renderFailed(selection.source.displayName, it)) }
 
     private fun backend(): NextLyricsBackend {

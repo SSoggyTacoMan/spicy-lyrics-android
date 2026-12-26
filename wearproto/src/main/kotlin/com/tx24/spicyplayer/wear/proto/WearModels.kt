@@ -81,7 +81,10 @@ enum class WearFailureReason(val notice: NoticeKind) {
 /** [retryable]: asking again could help. */
 data class WearFailure(val reason: WearFailureReason, val retryable: Boolean = reason.notice.retry) {
     companion object {
-        /** The failure for a phone notice; null for [NoticeKind.NoLyrics], which is an answer. */
+        /**
+         * The failure for a phone notice; null for [NoticeKind.NoLyrics], which is an answer, and
+         * [NoticeKind.Queued], which is still looking.
+         */
         fun of(kind: NoticeKind): WearFailure? = WearFailureReason.entries.firstOrNull { it.notice == kind }?.let(::WearFailure)
     }
 }

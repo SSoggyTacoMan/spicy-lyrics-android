@@ -1,5 +1,11 @@
 package com.tx24.spicyplayer.playback
 
+import android.net.Network
+import android.net.NetworkRequest
+import java.time.Instant
+import com.tx24.spicyplayer.network.data.QueuedRetry
+import android.net.NetworkCapabilities
+import android.net.ConnectivityManager
 import com.tx24.spicyplayer.analytics.UsageCounter
 import com.tx24.spicyplayer.analytics.UsageStats
 import android.net.Uri
@@ -151,7 +157,7 @@ private const val END_BUFFERING_MS = 2_000L
 /** How long the followed session may stay stopped before another playing one takes over ([SessionStickiness]). */
 private const val SESSION_SWITCH_GRACE_MS = 2_000L
 /** Lyrics saved in the Lyrics Manager, and lyrics uploaded for one song "just once". */
-internal val LOCAL_SOURCE = LyricsSourceDescriptor("local", "Local Lyrics DB", 0, setOf(LyricsCapability.WORD_SYNC))
+internal val LOCAL_SOURCE = LyricsSourceDescriptor("local", "Saved lyrics", 0, setOf(LyricsCapability.WORD_SYNC))
 internal val UPLOADED_SOURCE = LyricsSourceDescriptor("uploaded", "Uploaded TTML", 0, setOf(LyricsCapability.WORD_SYNC))
 internal val FOLDER_SOURCE = LyricsSourceDescriptor("folder", "Lyrics folder", 0, setOf(LyricsCapability.WORD_SYNC, LyricsCapability.LINE_SYNC))
 /** How long after one the folder is listed again on its own, when the app comes back. */
@@ -314,9 +320,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     private val translationSession = TranslationSession()
     // An AI service sends nothing until the whole answer is written, so the read timeout (10 s
     // by default) can't be shorter than the call's.
-    private val translationClient = okhttp3.OkHttpClient.Builder().counted().callTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).build()
+    private val translationClient = translationClient()
     private var translationJob: Job? = null
     private var translatedDocument: String? = null
     private var guessedDocument: String? = null
@@ -343,7 +347,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     ))
     val state: StateFlow<PlayerUiState> = mutableState.asStateFlow()
     private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    /** Short notes on what an action did ("Removed from Local DB."), shown as toasts. */
+    /** Short notes on what an action did ("Removed from saved lyrics."), shown as toasts. */
     val messages: SharedFlow<String> = mutableMessages
 
     fun toggleTranslation() {
@@ -446,9 +450,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val preferences = mutableState.value.translationPreferences
         val provider = preferences.provider
         val service = if (provider == TranslationProvider.OpenAi) openAiEndpoint(translationStore.ai().baseUrl)?.host else null
-        if (translationStore.disclosed(provider, preferences.humanTranslations, service)) return false
-        // On the phone with no Genius lookup, nothing leaves it: nothing to consent to.
-        if (provider.onDevice && !preferences.humanTranslations) return false
+        if (translationStore.agreed(preferences)) return false
         pendingTranslationAction = action
         // A source notice already on screen finishes first; its answer resumes this action.
         if (mutableState.value.sourceDisclosure != null) return true
@@ -564,20 +566,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                     return@launch
                 }
                 if (translationConsent("resume")) return@launch
-                val translator = when (preferences.provider) {
-                    TranslationProvider.Google -> GoogleTranslator(translationClient)
-                    TranslationProvider.DeepL -> DeepLTranslator(translationClient, translationStore.key())
-                    TranslationProvider.OpenAi -> translationStore.ai().let {
-                        OpenAiTranslator(translationClient, it.baseUrl, translationStore.key(TranslationProvider.OpenAi), it.model)
-                    }
-                    TranslationProvider.Gemini ->
-                        GeminiTranslator(translationClient, translationStore.key(TranslationProvider.Gemini), translationStore.ai().geminiModel)
-                    TranslationProvider.GeminiNano -> GeminiNanoTranslator()
-                }
-                // Google stands in for a slow or busy translator, only once it's been agreed to.
-                val fallback = GoogleTranslator(translationClient).takeIf {
-                    preferences.provider != TranslationProvider.Google && translationStore.disclosed(TranslationProvider.Google, false)
-                }
+                val translator = translationStore.translator(translationClient, preferences.provider)
+                val fallback = translationStore.fallbackTranslator(translationClient, preferences.provider)
                 mutableState.value = mutableState.value.copy(translating = true)
                 val result = try {
                     withContext(Dispatchers.IO) {
@@ -669,6 +659,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     /** What the last lookup asked for, to notice the player filling in the song's length later. */
     private var lookedUp: LyricsLookupRequest? = null
     private var humanJob: Job? = null
+    private var rerenderJob: Job? = null
     // Lyrics with Genius's romanization laid over, per pick, so a replay doesn't wait for it again.
     private val humanCache = object : LinkedHashMap<RemoteLyricsSelection, LyricsState.Ready>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RemoteLyricsSelection, LyricsState.Ready>) = size > 12
@@ -760,7 +751,10 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         }
         // The widget shows the screen's own pick while the screen is up.
         viewModelScope.launch {
-            state.map { it.lyrics }.distinctUntilChanged().collect { NowPlayingHolder.offer(currentLyricsKey, it) }
+            state.map { it.lyrics to it.translation }.distinctUntilChanged().collect { (lyrics, translation) ->
+                // The watch gets the translation on screen; the widget keeps to the lyrics' own.
+                NowPlayingHolder.offer(currentLyricsKey, lyrics, (lyrics as? LyricsState.Ready)?.withTranslation(translation))
+            }
         }
     }
 
@@ -1039,7 +1033,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         forgetShown(request)
         lyricsBackend.forgetRomanization(request.title, request.artist)
         loadLyrics(force = true)
-        mutableMessages.tryEmit("Lyrics for the current song have been removed from all caches.")
+        mutableMessages.tryEmit("Cleared this song's cached lyrics and asking again.")
     }
 
     /**
@@ -1062,7 +1056,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 forgetShown(request)
                 loadLyrics(force = true)
             }
-            mutableMessages.tryEmit("The lyrics and translation caches have been cleared.")
+            mutableMessages.tryEmit("All cached lyrics and translations are cleared.")
         }
     }
 
@@ -1072,7 +1066,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         clearTranslation()
         forgetShown(request)
         loadLyrics()
-        mutableMessages.tryEmit("Lyrics for the current song have been removed from memory.")
+        mutableMessages.tryEmit("Reloaded this song's lyrics.")
     }
 
     /** Shows [message] as a toast. */
@@ -1080,7 +1074,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         mutableMessages.tryEmit(message)
     }
 
-    private fun noTrack() = showMessage("No track is currently playing.")
+    private fun noTrack() = showMessage("Nothing is playing.")
 
     /**
      * Drops a just-once upload and makes the next load pick this song's lyrics afresh.
@@ -1142,10 +1136,10 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 artwork?.let { saveCover(it, localLyrics.coverFile(entry.key)) }
             }
             refreshLocalLyrics()
-            mutableMessages.tryEmit("TTML saved to Local DB!")
+            mutableMessages.tryEmit("Saved. These lyrics show every time the song plays.")
         } else {
             temporaryLyrics = key.orEmpty() to selection
-            mutableMessages.tryEmit("Lyrics parsed and applied!")
+            mutableMessages.tryEmit("Showing your lyrics for now.")
         }
         loadLyrics()
         return true
@@ -1202,7 +1196,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch {
             withContext(Dispatchers.IO) { localLyrics.remove(key) }
             refreshLocalLyrics()
-            mutableMessages.tryEmit("Removed from Local DB.")
+            mutableMessages.tryEmit("Removed from saved lyrics.")
             val request = currentRequest() ?: return@launch
             if (LocalLyricsStore.keyOf(request.title, request.artist) == key) {
                 forgetShown(request, dropResults = false)
@@ -1230,12 +1224,12 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val inFolder = !saved && lyricsFolder.has(request.title, request.artist)
         showMessage(
             when {
-                uploaded && saved -> "TTML has been reset. This song's saved lyrics are showing; delete them to use the online ones."
-                saved -> "This song's lyrics are saved in the Local DB. Delete them there to go back to the online ones."
-                uploaded && inFolder -> "TTML has been reset. This song's lyrics from your lyrics folder are showing."
+                uploaded && saved -> "Upload removed. This song's saved lyrics are showing; delete them to use the online ones."
+                saved -> "This song's lyrics are saved. Delete them from the list to go back to the online ones."
+                uploaded && inFolder -> "Upload removed. Lyrics from your lyrics folder are showing."
                 inFolder -> "This song's lyrics come from your lyrics folder. Remove the file there to go back to the online ones."
-                uploaded -> "TTML has been reset."
-                else -> "No uploaded TTML to reset."
+                uploaded -> "Upload removed."
+                else -> "There's no upload to remove for this song."
             },
         )
     }
@@ -1636,25 +1630,33 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             }
             if (skipping && freshLookup) delay(TRACK_SETTLE_MS)
             delay(networkGate.waitBeforeNetwork(SystemClock.elapsedRealtime(), force))
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    lyricsBackend.resolve(request, known) { update ->
-                        withContext(Dispatchers.Main) { publish(update, identity, request, final = false) }
+            // A source that queued the song is asked again on its own for a while ([QueuedRetry]).
+            var tries = 0
+            while (true) {
+                val resolution = runCatching {
+                    withContext(Dispatchers.IO) {
+                        lyricsBackend.resolve(request, known) { update ->
+                            withContext(Dispatchers.Main) { publish(update, identity, request, final = false) }
+                        }
                     }
-                }
-            }
-                .onSuccess { resolution ->
-                    withContext(Dispatchers.IO) { lyricsBackend.store(request, resolution, manual) }
-                    publish(resolution, identity, request, final = true)
-                    warmAhead()
-                }
-                .onFailure { error ->
+                }.getOrElse { error ->
                     if (error is CancellationException) throw error
                     mutableState.value = mutableState.value.copy(
                         lyrics = if (deviceOffline()) LyricsState.Error(NoticeKind.Offline) else LyricsNotices.lookupFailed(error),
                         lookupStatus = "Lyric lookup failed",
                     )
+                    return@launch
                 }
+                val pick = (resolution as? RemoteLyricsResolution.Found)?.selection?.source?.id
+                val wait = QueuedRetry.delayMs(resolution.attempts, pick, tries, Instant.now())
+                withContext(Dispatchers.IO) { lyricsBackend.store(request, resolution, manual) }
+                publish(resolution, identity, request, final = true, retrying = wait != null)
+                if (tries == 0) warmAhead()
+                if (wait == null || currentLyricsKey != identity) break
+                delay(wait)
+                tries++
+                known.values.removeAll { it is ProviderResult.Queued }
+            }
         }
     }
 
@@ -1689,26 +1691,32 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val queue = session.queue.orEmpty()
         val at = queue.indexOfFirst { it.queueId == session.playbackState?.activeQueueItemId }
         if (at < 0) return
+        // Each with its saved manual Spotify ID, which has cache entries of its own.
         val upcoming = queue.drop(at + 1).take(FETCH_AHEAD).mapNotNull { item ->
             val d = item.description
-            val names = TrackNameCleaner.clean(d.title?.toString().orEmpty(), d.subtitle?.toString().orEmpty())
+            val title = d.title?.toString().orEmpty()
+            val artist = d.subtitle?.toString().orEmpty()
+            val names = TrackNameCleaner.clean(title, artist)
             if (names.title.isBlank() || names.artist.isBlank()) return@mapNotNull null
+            val durationMs = d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val manual = savedOverride(title, artist, durationMs) { overrideStore.getString(it, null) }?.id
             LyricsLookupRequest(
                 artist = names.artist,
                 title = names.title,
                 album = "",
-                durationSeconds = ((d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L) / 1_000L).toInt(),
-            )
+                durationSeconds = (durationMs / 1_000L).toInt(),
+                spotifyTrackId = manual,
+            ) to manual
         }
         val backend = lyricsBackend
         warmJob = viewModelScope.launch(Dispatchers.IO) {
-            for (request in upcoming) {
+            for ((request, manual) in upcoming) {
                 if (localLyrics.contains(request.title, request.artist) || lyricsFolder.has(request.title, request.artist)) continue
-                val resolution = backend.cachedResolution(request)?.resolution
+                val resolution = backend.cachedResolution(request, manual)?.resolution
                     // Failures are not reported: nobody is looking at this song yet.
                     ?: runCatching {
                         delay(networkGate.waitBeforeNetwork(SystemClock.elapsedRealtime()))
-                        backend.resolve(request, ConcurrentHashMap()).also { backend.store(request, it) }
+                        backend.resolve(request, ConcurrentHashMap()).also { backend.store(request, it, manual) }
                     }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
@@ -1726,13 +1734,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         identity: String?,
         request: LyricsLookupRequest,
         final: Boolean,
+        retrying: Boolean = false,
     ) {
         if (currentLyricsKey != identity) return
         val selection = (resolution as? RemoteLyricsResolution.Found)?.selection
         val lyrics = when {
             // Nothing picked yet: whatever is up stays up until the lookup ends.
             selection == null && !final -> mutableState.value.lyrics
-            selection == null -> LyricsNotices.noLyrics(resolution.attempts, offline = deviceOffline()) { id ->
+            selection == null -> LyricsNotices.noLyrics(resolution.attempts, offline = deviceOffline(), retrying = retrying) { id ->
                 lyricsBackend.descriptors.firstOrNull { it.id == id }?.displayName ?: id
             }
             selection == shownSelection -> mutableState.value.lyrics
@@ -1764,6 +1773,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 selection != null && pending.isNotEmpty() -> "Showing ${selection.source.displayName} · still checking $names…"
                 selection != null -> "Showing lyrics from ${selection.source.displayName}"
                 pending.isNotEmpty() -> "Checking $names…"
+                retrying -> "Waiting for the lyrics server…"
                 resolution is RemoteLyricsResolution.NotFound -> "No enabled source found lyrics"
                 else -> "Lookup finished; some sources were unavailable"
             },
@@ -1777,15 +1787,35 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val payload = selection.payload
         // Only LRC depends on the length (its last line ends with the song).
         val usesDuration = payload.ttmlLyrics.isNullOrBlank() && !payload.syncedLyrics.isNullOrBlank()
+        val split = lyricsBackend.splitBackgroundVocals
+        val written = lyricsBackend.writtenRomaji
         synchronized(renderedCache) { renderedCache[selection] }
-            ?.takeIf { !usesDuration || it.durationMs == durationMs }
+            // Rendered off main, so a setting can change while one is being made.
+            ?.takeIf { (!usesDuration || it.durationMs == durationMs) && it.split == split && it.written == written }
             ?.let { return it.lyrics }
-        val lyrics = RemoteLyricsAdapter.render(selection, durationMs, lyricsBackend.splitBackgroundVocals, writtenJapanese = lyricsBackend.writtenRomaji)
-        synchronized(renderedCache) { renderedCache[selection] = RenderedLyrics(durationMs, lyrics) }
+        val lyrics = RemoteLyricsAdapter.render(selection, durationMs, split, writtenJapanese = written)
+        synchronized(renderedCache) { renderedCache[selection] = RenderedLyrics(durationMs, split, written, lyrics) }
         return lyrics
     }
 
-    private class RenderedLyrics(val durationMs: Long, val lyrics: LyricsState.Ready)
+    private class RenderedLyrics(val durationMs: Long, val split: Boolean, val written: Boolean, val lyrics: LyricsState.Ready)
+
+    /**
+     * Renders the pick on screen again after a setting that changes how it's cut or spelled,
+     * off main (it romanizes). [onShown] gets the new lyrics once they're up.
+     */
+    private fun rerender(onShown: (RemoteLyricsSelection, LyricsState.Ready, LyricsLookupRequest) -> Unit) {
+        val selection = shownSelection ?: return
+        val request = shownRequest ?: return
+        rerenderJob?.cancel()
+        rerenderJob = viewModelScope.launch {
+            val lyrics = withContext(Dispatchers.Default) { runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() }
+                ?: return@launch
+            if (shownSelection != selection) return@launch
+            mutableState.value = mutableState.value.copy(lyrics = lyrics)
+            onShown(selection, lyrics, request)
+        }
+    }
 
     /**
      * Looks up Genius's human romanization for the lyrics on screen and swaps it in when it
@@ -1817,11 +1847,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         // Every rendered copy was spelled the other way.
         synchronized(renderedCache) { renderedCache.clear() }
         synchronized(humanCache) { humanCache.clear() }
-        val selection = shownSelection ?: return
-        val request = shownRequest ?: return
-        val lyrics = runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() ?: return
-        mutableState.value = mutableState.value.copy(lyrics = lyrics)
-        if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        rerender { selection, lyrics, request ->
+            if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        }
     }
 
     fun setSplitBackgroundVocals(enabled: Boolean) {
@@ -1830,11 +1858,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         // Every rendered copy was cut (or not) the old way.
         synchronized(renderedCache) { renderedCache.clear() }
         synchronized(humanCache) { humanCache.clear() }
-        val selection = shownSelection ?: return
-        val request = shownRequest ?: return
-        val lyrics = runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() ?: return
-        mutableState.value = mutableState.value.copy(lyrics = lyrics)
-        if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        rerender { selection, lyrics, request ->
+            if (lyricsBackend.humanRomanizations) humanize(selection, lyrics, currentLyricsKey, request)
+        }
     }
 
     fun setKeepLyricsLonger(enabled: Boolean) {
@@ -1846,11 +1872,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         if (enabled && askFirst(SourceDisclosures.forId(SourceDisclosures.GENIUS_ROMANIZATION_ID))) return
         lyricsBackend.humanRomanizations = enabled
         mutableState.value = mutableState.value.copy(humanRomanizations = enabled)
-        val selection = shownSelection ?: return
-        val request = shownRequest ?: return
-        val machine = runCatching { rendered(selection, request.durationSeconds * 1_000L) }.getOrNull() ?: return
-        mutableState.value = mutableState.value.copy(lyrics = machine)
-        humanize(selection, machine, currentLyricsKey, request)
+        rerender { selection, machine, request -> humanize(selection, machine, currentLyricsKey, request) }
     }
 
     /** A custom action's icon, which lives in the player's own resources. */
@@ -1926,6 +1948,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         pendingCommand = null
         pendingSkip = null
         lyricsJob?.cancel()
+        rerenderJob?.cancel()
         extrasJob?.cancel()
         clock.reset(SystemClock.elapsedRealtime())
         awaitingTrackReport = false
@@ -2339,6 +2362,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         } else if (canvasWanted && mutableState.value.canvasPending && canvasJob?.isActive != true) {
             loadCanvas()
         }
+        if (started && !deviceOffline()) retryIfOffline()
     }
 
     private fun startTicker() = viewModelScope.launch {
@@ -2456,7 +2480,34 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         return mutableState.value.durationMs.takeIf { it > 0L }?.let(position::coerceAtMost) ?: position
     }
 
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+
+    private val networks = ValidatedNetworks<Network>()
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            // A VPN stays up with everything under it off ([deviceOffline]).
+            val works = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            mainHandler.post { if (networks.update(network, works)) retryIfOffline() }
+        }
+
+        override fun onLost(network: Network) {
+            mainHandler.post { networks.lost(network) }
+        }
+    }
+
+    init {
+        val internet = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        runCatching { connectivity?.registerNetworkCallback(internet, networkCallback) }
+    }
+
+    /** Back online with the screen up: a song left on the offline notice is looked up again. */
+    private fun retryIfOffline() {
+        if (uiStarted.value && (mutableState.value.lyrics as? LyricsState.Error)?.kind == NoticeKind.Offline) loadLyrics(force = true)
+    }
+
     override fun onCleared() {
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         runCatching { sessionManager.removeOnActiveSessionsChangedListener(activeSessionsListener) }
         mainHandler.removeCallbacks(sessionRecheck)
         stopObservingSessions()

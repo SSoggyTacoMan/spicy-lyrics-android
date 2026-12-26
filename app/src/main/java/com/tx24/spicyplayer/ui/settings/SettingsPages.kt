@@ -1,5 +1,9 @@
 package com.tx24.spicyplayer.ui.settings
 
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import com.tx24.spicyplayer.ui.components.SpicyGlyphs
 import com.tx24.spicyplayer.ui.components.drawBrandRamp
@@ -605,7 +609,10 @@ internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlayback
 }
 
 /** Dark presets that keep the white lyrics readable, black first. */
-private val PresetBackgroundColors = listOf("#000000", "#121212", "#0B1426", "#1E0E24", "#0D1F17", "#2A0B12", "#2B2118")
+private val PresetBackgroundColors = listOf(
+    "#000000" to "Black", "#121212" to "Charcoal", "#0B1426" to "Navy", "#1E0E24" to "Plum",
+    "#0D1F17" to "Forest", "#2A0B12" to "Wine", "#2B2118" to "Brown",
+)
 
 /** Swatches for the presets, and a hex field for any other colour; [onPick] gets `#RRGGBB`. */
 @Composable
@@ -613,21 +620,30 @@ private fun CustomColorPicker(value: String, onPick: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
     val current = parseHexColor(value)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (preset in PresetBackgroundColors) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for ((preset, name) in PresetBackgroundColors) {
                 val argb = parseHexColor(preset)!!
                 val selected = argb == current
+                // The 32dp swatch sits in a larger target.
                 Box(
                     Modifier
-                        .size(32.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else SpicyColors.Hairline, CircleShape)
-                        .clickable(role = Role.RadioButton) {
+                        .selectable(selected, role = Role.RadioButton) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onPick(preset)
-                        },
-                )
+                        }
+                        .semantics { contentDescription = name },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else SpicyColors.Hairline, CircleShape),
+                    )
+                }
             }
         }
         // Only a whole colour is kept, so a half-typed one doesn't flash the background.
@@ -1741,25 +1757,28 @@ private fun providerNote(origin: LyricsOrigin, provider: String): String? = when
 @Composable
 internal fun AdvancedContent(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, updater: UpdateViewModel, settings: AppSettings) {
     SettingRow(
-        label = "Clear All Caches for Current Song",
-        description = "Remove all cached lyrics data for the currently playing track.",
+        label = "Refetch this song",
+        description = "Drop this song's cached lyrics and ask the sources again.",
+        searchDescription = "Clear all caches for current song, remove all cached lyrics data.",
         icon = Icons.Rounded.DeleteSweep,
     ) {
-        SpicyButton("Clear", onClick = viewModel::clearCurrentSongCaches)
+        SpicyButton("Refetch", onClick = viewModel::clearCurrentSongCaches)
     }
     SettingRow(
-        label = "Clear Stored Lyrics Cache",
-        description = "Delete every cached lyric and translation, then reload the current song.",
+        label = "Clear all cached lyrics",
+        description = "Delete every cached lyric and translation. Saved lyrics are kept.",
+        searchDescription = "Clear stored lyrics cache.",
         icon = Icons.Rounded.DeleteForever,
     ) {
-        SpicyButton("Clear Cache", onClick = viewModel::clearStoredLyricsCache)
+        ConfirmButton("Clear", onConfirm = viewModel::clearStoredLyricsCache)
     }
     SettingRow(
-        label = "Clear Current Song from Internal State",
-        description = "Remove the current song's lyrics from the in-memory state only.",
+        label = "Reload this song",
+        description = "Read this song's lyrics again, from the cache if they're there.",
+        searchDescription = "Clear current song from internal state, in memory.",
         icon = Icons.Rounded.Memory,
     ) {
-        SpicyButton("Clear State", onClick = viewModel::clearCurrentSongFromMemory)
+        SpicyButton("Reload", onClick = viewModel::clearCurrentSongFromMemory)
     }
     SettingsSection("Backup") {
         SettingsBackupRows(viewModel, settings)
@@ -2081,6 +2100,22 @@ private fun SettingsBackupRows(viewModel: ExternalPlaybackViewModel, settings: A
         icon = Icons.Rounded.SettingsBackupRestore,
     ) {
         // Some file managers label .json as plain text or as nothing in particular.
-        SpicyButton("Restore", onClick = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
+        ConfirmButton("Restore", onConfirm = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
     }
+}
+
+/** A button for something that can't be taken back: the first tap asks, for 3 s. */
+@Composable
+private fun ConfirmButton(label: String, onConfirm: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(asking) {
+        if (asking) {
+            delay(3_000)
+            asking = false
+        }
+    }
+    SpicyButton(if (asking) "Confirm" else label, onClick = {
+        if (asking) onConfirm()
+        asking = !asking
+    })
 }

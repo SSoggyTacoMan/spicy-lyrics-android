@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
@@ -68,6 +69,7 @@ internal object WearBridge : WatchFeed {
     private const val SEEN_AT = "seenAt"
     /** A call to Play services that hasn't come back in this long has failed: the next send goes. */
     private const val CALL_TIMEOUT_S = 15L
+    private const val TRANSLATION_WAIT_MS = 4_000L
     private const val COVER_PX = 300
     private const val BACKDROP_PX = 180
 
@@ -338,7 +340,12 @@ internal object WearBridge : WatchFeed {
                 album = request.album,
                 durationSeconds = (request.durationMs / 1_000L).toInt(),
             )
-            WatchPayloads.answer(request.key, lookup.lookUp(asked, request.romanize, force = request.retry), request.romanize)
+            var result = lookup.lookUp(asked, request.romanize, force = request.retry)
+            (result as? BackgroundLyrics.Result.Found)?.let { found ->
+                // The lyrics aren't held up for a slow translator.
+                withTimeoutOrNull(TRANSLATION_WAIT_MS) { lookup.translated(asked, found, request.title, request.artist) }?.let { result = found.copy(lyrics = it) }
+            }
+            WatchPayloads.answer(request.key, result, request.romanize)
         },
         reply = { nodeId, answer ->
             // One slot per watch: it follows one song, so an answer overtaken by a newer one is stale.

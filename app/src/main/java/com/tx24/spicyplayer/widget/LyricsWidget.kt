@@ -50,7 +50,10 @@ class LyricsWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) = NowPlayingHolder.start(context)
 
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) = WidgetSettingsStore(context).forget(appWidgetIds)
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        WidgetSettingsStore(context).forget(appWidgetIds)
+        appWidgetIds.forEach(painted::remove)
+    }
 
     /** Resized: laid out again for its new height. */
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) =

@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.ui.settings
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -87,7 +88,7 @@ private fun SourceRow(
             .clip(shape)
             .background(if (selected) SpicyColors.TintBg else Color.Transparent)
             .border(1.dp, if (selected) SpicyColors.HairlineStrong else Color.Transparent, shape)
-            .clickable(enabled = enabled && !selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected, enabled = enabled, role = Role.RadioButton) { if (!selected) onClick() }
             .alpha(if (enabled || selected) 1f else 0.5f)
             .padding(horizontal = SpicySpacing.S3, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,5 +1,10 @@
 package com.tx24.spicyplayer.ui.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -82,11 +87,13 @@ private fun TapPad(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, o
     val taps = remember { mutableStateListOf<Long>() }
     LaunchedEffect(state.title, state.artist) { taps.clear() }
     // The beats arrive a moment after the song is looked up on Spotify.
-    val beats by produceState<LongArray?>(null, state.title, state.artist) {
-        value = null
+    var beats by remember(state.title, state.artist) { mutableStateOf<LongArray?>(null) }
+    // Asked only while playing: there's nothing to tap along to while paused.
+    LaunchedEffect(state.title, state.artist, state.isPlaying) {
+        if (!state.isPlaying) return@LaunchedEffect
         while (true) {
-            value = viewModel.calibrationBeatsMs()
-            delay(if (value == null) 250L else 2_000L)
+            beats = viewModel.calibrationBeatsMs()
+            delay(if (beats == null) 250L else 2_000L)
         }
     }
     val beatsLate by produceState(false, state.title, state.artist) {
@@ -122,6 +129,14 @@ private fun TapPad(state: PlayerUiState, viewModel: ExternalPlaybackViewModel, o
                 .clip(shape)
                 .background(lerp(SpicyColors.TintBg, SpicyColors.TintBgPressed, flash.value))
                 .border(1.dp, SpicyColors.Hairline, shape)
+                // A screen reader's double-tap counts as a tap on the beat.
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    if (ready) onClick(label = "Tap to the beat") {
+                        taps.add(viewModel.playerPositionAt(SystemClock.elapsedRealtime()))
+                        true
+                    } else disabled()
+                }
                 .pointerInput(ready) {
                     if (!ready) return@pointerInput
                     awaitEachGesture {

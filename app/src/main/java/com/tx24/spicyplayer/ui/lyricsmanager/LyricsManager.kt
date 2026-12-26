@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.ui.lyricsmanager
 
+import com.tx24.spicyplayer.lyrics.readTextCapped
+import androidx.compose.foundation.selection.selectable
 import com.tx24.spicyplayer.ui.components.screenSlide
 
 import com.tx24.spicyplayer.ui.theme.SpicyMotion
@@ -122,7 +124,7 @@ import kotlinx.coroutines.withContext
 
 /*
  * The Lyrics Manager: the songs you've given your own TTML, and the upload that adds one.
- * Opens on the list ("Local Lyrics DB"); Upload moves the same pop-up to the upload screen, and
+ * Opens on the list; Upload moves the same pop-up to the upload screen, and
  * back (or Back) returns to the list.
  */
 
@@ -148,7 +150,7 @@ fun LyricsManagerModal(
         onDismissRequest = onDismissRequest,
         backdrop = backdrop,
         modifier = modifier,
-        title = if (uploading) "Upload TTML" else "Local Lyrics DB",
+        title = if (uploading) "Upload lyrics" else "Lyrics Manager",
         onBack = if (uploading) ({ uploading = false }) else null,
         // The list decodes a cover per saved song: it comes in once the pop-up is open.
         skeleton = {
@@ -184,7 +186,7 @@ fun LyricsManagerContent(
         Column(verticalArrangement = Arrangement.spacedBy(SpicySpacing.S3)) {
             if (upload) {
                 UploadScreen(
-                    songName = state.title,
+                    songName = state.title.takeIf { state.localLyricsKey != null },
                     settings = settings,
                     viewModel = viewModel,
                     // Once saved, back to the list with it; a just-once upload is done.
@@ -214,7 +216,7 @@ private fun LibraryScreen(state: PlayerUiState, viewModel: ExternalPlaybackViewM
                 runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(ttml.toByteArray()) } != null }
                     .getOrDefault(false)
             }
-            if (!written) viewModel.showMessage("Could not retrieve TTML for this track.")
+            if (!written) viewModel.showMessage("Couldn't save that file.")
         }
     }
 
@@ -232,8 +234,8 @@ private fun LibraryScreen(state: PlayerUiState, viewModel: ExternalPlaybackViewM
         leading = { Icon(Icons.Rounded.Search, null, tint = SpicyColors.TextTertiary, modifier = Modifier.size(18.dp)) },
     )
     Row(horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S2)) {
-        ToolbarButton(Icons.Rounded.RestartAlt, "Reset TTML", ToolbarStyle.Danger, viewModel::resetTtml, Modifier.weight(1f))
-        ToolbarButton(Icons.Rounded.FileUpload, "Upload TTML", ToolbarStyle.Primary, onUpload, Modifier.weight(1f))
+        ToolbarButton(Icons.Rounded.RestartAlt, "Remove upload", ToolbarStyle.Quiet, viewModel::resetTtml, Modifier.weight(1f))
+        ToolbarButton(Icons.Rounded.FileUpload, "Upload lyrics", ToolbarStyle.Primary, onUpload, Modifier.weight(1f))
     }
     FolderCard(state, viewModel)
     if (shown.isEmpty()) {
@@ -422,7 +424,8 @@ private fun Cover(file: java.io.File, version: Long) {
 
 @Composable
 private fun UploadScreen(
-    songName: String,
+    /** The playing song's title; null with no song to give lyrics to. */
+    songName: String?,
     settings: AppSettings,
     viewModel: ExternalPlaybackViewModel,
     onDone: (saved: Boolean) -> Unit,
@@ -438,13 +441,14 @@ private fun UploadScreen(
         scope.launch {
             val name = withContext(Dispatchers.IO) { displayName(context, uri) }
             val extension = name?.substringAfterLast('.', "")?.lowercase()
-            val ttml = if (extension != null && extension != "ttml" && extension != "lrc") {
+            // A file without a telling extension is read and judged by what's in it.
+            val ttml = if (extension != null && extension !in READABLE_EXTENSIONS) {
                 viewModel.showMessage("Only .ttml and .lrc files are supported.")
                 null
             } else withContext(Dispatchers.IO) {
-                val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString().removePrefix("\uFEFF") } }.getOrNull()
+                val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readTextCapped() } }.getOrNull()
                 when {
-                    text == null -> null.also { viewModel.showMessage("Error reading the file.") }
+                    text == null -> null.also { viewModel.showMessage("Couldn't read that file.") }
                     extension == "lrc" || LrcConverter.isLrc(text) ->
                         LrcConverter.toTtml(text).also { if (it == null) viewModel.showMessage("That LRC file has no timed lines.") }
                     else -> text
@@ -471,19 +475,24 @@ private fun UploadScreen(
         ModeButton(Icons.Rounded.Schedule, "Just once", selected = !save, enabled = !busy, Modifier.weight(1f)) { settings.ttmlUploadSaves = false }
     }
     Text(
-        if (save) "Store in the local DB — survives restarts" else "Apply to the current song only, until refresh",
+        if (save) "Shows every time this song plays." else "Shows until the song changes.",
         style = SpicyType.Footnote.copy(color = SpicyColors.TextTertiary),
     )
     DropZone(
         busy = busy,
-        subtitle = (if (save) "Saves to Local DB for " else "Applies once to ") + songName,
+        enabled = songName != null,
+        subtitle = when {
+            songName == null -> "Play a song first, so the lyrics have somewhere to go."
+            save -> "Saves them for $songName"
+            else -> "Shows them once for $songName"
+        },
         onClick = { pick.launch(PICKABLE_TYPES) },
     )
 }
 
 /** The dashed box a tap on which opens the file picker. */
 @Composable
-private fun DropZone(busy: Boolean, subtitle: String, onClick: () -> Unit) {
+private fun DropZone(busy: Boolean, enabled: Boolean, subtitle: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val radius = SpicyRadii.Lg
@@ -505,7 +514,7 @@ private fun DropZone(busy: Boolean, subtitle: String, onClick: () -> Unit) {
                 )
             }
             .focusRing(RoundedCornerShape(SpicyRadii.Md))
-            .clickable(interaction, indication = null, enabled = !busy, role = Role.Button, onClick = withHaptic(HapticFeedbackType.ContextClick, onClick))
+            .clickable(interaction, indication = null, enabled = enabled && !busy, role = Role.Button, onClick = withHaptic(HapticFeedbackType.ContextClick, onClick))
             .padding(SpicySpacing.S6),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(SpicySpacing.S2, Alignment.CenterVertically),
@@ -531,7 +540,9 @@ private fun DropZone(busy: Boolean, subtitle: String, onClick: () -> Unit) {
     }
 }
 
-private enum class ToolbarStyle { Primary, Danger }
+private val READABLE_EXTENSIONS = setOf("", "ttml", "lrc", "txt", "xml")
+
+private enum class ToolbarStyle { Primary, Quiet }
 
 @Composable
 private fun ToolbarButton(icon: ImageVector, label: String, style: ToolbarStyle, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -550,7 +561,7 @@ private fun ToolbarButton(icon: ImageVector, label: String, style: ToolbarStyle,
     val shape = RoundedCornerShape(SpicyRadii.Sm)
     val (fill, content) = when (style) {
         ToolbarStyle.Primary -> lerp(SpicyColors.Accent, Color.White.copy(alpha = 0.7f), press) to SpicyColors.TextOnFill
-        ToolbarStyle.Danger -> SpicyColors.StatusDanger.copy(alpha = 0.16f + 0.22f * press) to SpicyColors.StatusDanger.copy(alpha = 1f)
+        ToolbarStyle.Quiet -> lerp(SpicyColors.TintBg, SpicyColors.TintBgPressed, press) to SpicyColors.TextPrimary
     }
     Row(
         modifier
@@ -578,7 +589,7 @@ private fun ModeButton(icon: ImageVector, label: String, selected: Boolean, enab
             .heightIn(min = 34.dp)
             .clip(shape)
             .background(if (selected) SpicyColors.TintBgPressed else Color.Transparent)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = withHaptic(HapticFeedbackType.SegmentTick, onClick))
+            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = withHaptic(HapticFeedbackType.SegmentTick, onClick))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

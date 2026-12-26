@@ -129,6 +129,35 @@ class ScrollManagerTest {
         assertNotEquals(start, scroll.animScrollY)
     }
 
+    @Test fun aFlingFromPastTheEndLeavesAtTheSpeedTheViewMoved() {
+        fun coast(start: Float, nudge: Float = 0f): Float {
+            val view = ScrollManager(clockMs = { now })
+            view.updateScroll(1f / 60f, height, 0, start)
+            view.scrollBy(nudge, height)
+            view.onDragStart()
+            now += 16
+            view.onDrag(-40f, height)
+            view.onDragEnd()
+            val released = view.animScrollY
+            now += 16
+            view.updateScroll(1f / 60f, height, 0, start)
+            return view.animScrollY - released
+        }
+        val within = coast(-300f)
+        // Just past the end the finger's 40px moves the view 20, and the fling starts at that pace,
+        // well short of where the edge would pull it back.
+        assertEquals(within / 2f, coast(-height, nudge = -4f), 0.01f)
+    }
+
+    @Test fun aScrollByMovesExactlyThatFarHoweverFastItRuns() {
+        val view = ScrollManager(clockMs = { now++ })
+        view.updateScroll(1f / 60f, height, 0, -300f)
+        view.scrollBy(-200f, height)
+        view.updateScroll(1f / 60f, height, 0, -300f)
+        assertEquals(-500f, view.animScrollY, 0.01f)
+        assertFalse(view.isUserScrolling)
+    }
+
     @Test fun smoothScrollingSpringsToTheLineWithoutOvershooting() {
         scroll.smoothScrolling = true
         frames(0.1f, 0, 0f)

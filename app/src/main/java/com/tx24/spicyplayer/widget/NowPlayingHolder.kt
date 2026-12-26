@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.widget
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.app.Activity
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -91,6 +93,8 @@ internal object NowPlayingHolder {
     private const val COVER_RADIUS_PX = 14f
     /** How long the followed session may stay stopped before another playing one takes over, as on the lyrics screen. */
     private const val SESSION_SWITCH_GRACE_MS = 2_000L
+    /** The furthest the watch may seek in a song of unknown length. */
+    private const val MAX_SEEK_MS = 24 * 60 * 60_000L
 
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
@@ -129,6 +133,9 @@ internal object NowPlayingHolder {
     private var watchBackdrop: Bitmap? = null
     private var cover: Bitmap? = null
     private var colors: CoverColors? = null
+    private var coverJob: Job? = null
+    /** The cover's pictures are still being made: the watch waits for them. */
+    private var coverPending = false
     /** Whether any placed widget shows romanization, and any the progress bar ([LyricsWidget.wants]). */
     private var wantsRomanization = true
     private var wantsProgress = true
@@ -141,7 +148,10 @@ internal object NowPlayingHolder {
     /** The lyrics screen is up and picks the lyrics itself. */
     private var appShowing = false
     /** Lyrics the screen offered for a song this holder hasn't seen yet. */
-    private var pendingOffer: Pair<String, LyricsState>? = null
+    private var pendingOffer: Offer? = null
+    /** This holder's own lookup, while its lyrics are the ones shown: the watch may want it translated. */
+    private var lookedUp: BackgroundLyrics.Result.Found? = null
+    private var translationJob: Job? = null
     /** Nothing is sent with the screen off or under the full-size lyrics screen. */
     private val visibility = WidgetVisibility()
     /** No lookups for songs that change with the screen off: the current one is looked up once it's on. */
@@ -164,7 +174,7 @@ internal object NowPlayingHolder {
                 WearCommandType.VOLUME_DOWN -> adjustVolume(android.media.AudioManager.ADJUST_LOWER)
                 // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
                 WearCommandType.OPEN_ON_PHONE -> context?.let { app ->
-                    app.startActivity(Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    runCatching { app.startActivity(Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
                 else -> {
                     if (sessionManager == null) return WearRefusal.NO_ACCESS
@@ -341,6 +351,13 @@ internal object NowPlayingHolder {
         watchArt = null
         pendingOffer = null
         clearSong(WAITING)
+        // The cover's pictures are made again on the next start (the job went with the scope),
+        // and the watch, whose bridge forgot the song, is told it anew.
+        art = null
+        takeCover(null)
+        coverPending = false
+        watchArt = null
+        watchTrackKey = null
     }
 
     /** Whether the lyrics screen is up, picking the lyrics itself; once it isn't, the widget looks songs up. */
@@ -349,15 +366,43 @@ internal object NowPlayingHolder {
         if (!showing && running && leads.isEmpty() && lookupJob?.isActive != true) lookUpSong()
     }
 
-    /** The lyrics screen's own [lyrics] for song [key] (by [lyricsKey]), over the widget's lookup. */
-    fun offer(key: String?, lyrics: LyricsState) {
+    /**
+     * The lyrics screen's own [lyrics] for song [key] (by [lyricsKey]), over the widget's lookup.
+     * [forWatch] are the same lyrics with the screen's translation.
+     */
+    fun offer(key: String?, lyrics: LyricsState, forWatch: LyricsState.Ready? = null) {
         if (key == null || (lyrics !is LyricsState.Ready && lyrics !is LyricsState.Error)) return
+        val offer = Offer(key, lyrics, forWatch)
         if (!running || key != songKey) {
-            pendingOffer = key to lyrics
+            pendingOffer = offer
             return
         }
-        take(lyrics)
+        take(offer)
         show()
+    }
+
+    private class Offer(val key: String, val lyrics: LyricsState, val forWatch: LyricsState.Ready?)
+
+    private fun take(offer: Offer) {
+        take(offer.lyrics)
+        if (offer.lyrics !is LyricsState.Ready) return
+        lookedUp = null
+        translationJob?.cancel()
+        watchLyrics = offer.forWatch ?: offer.lyrics
+    }
+
+    /** "Translate automatically" for the watch, on lyrics the screen never had. */
+    private fun translateForWatch() {
+        val found = lookedUp ?: return
+        val asked = request ?: return
+        val lookup = lookup ?: return
+        if (!WearBridge.wanted || watchLyrics !== found.lyrics || translationJob?.isActive == true) return
+        translationJob = scope?.launch {
+            val translated = lookup.translated(asked, found, title, artist) ?: return@launch
+            if (lookedUp !== found) return@launch
+            watchLyrics = translated
+            show()
+        }
     }
 
     /** The watch is open: it takes the song, the lyrics and the clock as they change. */
@@ -389,6 +434,7 @@ internal object NowPlayingHolder {
      * that failed, or was never made, is made now; one that's running or has lyrics is left alone.
      */
     private fun lookUpAgain(force: Boolean) {
+        translateForWatch()
         if (songKey == null || leads.isNotEmpty() || request?.let { it.title.isNotBlank() && it.artist.isNotBlank() } != true) return
         val running = lookupJob?.isActive == true
         // No lookup of its own yet: the lyrics screen is up and making it, or the phone's screen was off.
@@ -464,7 +510,7 @@ internal object NowPlayingHolder {
             .onFailure { lostAccess() }
     }
 
-    /** Access was taken away: stop following, and connect again when it's back ([start]). */
+    /** Access was taken away: stop following, and connect again when it's back ([start], which the listener calls). */
     private fun lostAccess() {
         main.removeCallbacks(tick)
         main.removeCallbacks(sessionRecheck)
@@ -561,9 +607,9 @@ internal object NowPlayingHolder {
             noLyrics(NoticeKind.UnknownTrack)
             return
         }
-        pendingOffer?.takeIf { it.first == key }?.let { (_, lyrics) ->
+        pendingOffer?.takeIf { it.key == key }?.let { offer ->
             pendingOffer = null
-            take(lyrics)
+            take(offer)
             return
         }
         // While the lyrics screen is up it offers its own lyrics, kept even from before a widget
@@ -588,6 +634,10 @@ internal object NowPlayingHolder {
         if (!screenOffLookup.request(visibility.screenOn || WearBridge.watchOpen)) return
         val romanize = wantsRomanization || WearBridge.wanted && WearBridge.romanization
         val manual = manualSpotifyId
+        // A translation of the lyrics being looked up again would only come back over them.
+        lookedUp = null
+        translationJob?.cancel()
+        // An older lookup of the same song (before its Spotify ID was known, say) mustn't land over this one.
         lookupJob?.cancel()
         lookupJob = scope?.launch {
             val result = lookup.lookUp(request, romanize, manual, force)
@@ -596,6 +646,8 @@ internal object NowPlayingHolder {
                 is BackgroundLyrics.Result.Found -> {
                     take(result.lyrics)
                     lookedUpPlain = !romanize
+                    lookedUp = result
+                    translateForWatch()
                 }
                 BackgroundLyrics.Result.None -> noLyrics(NoticeKind.NoLyrics)
                 is BackgroundLyrics.Result.Failed -> noLyrics(result.notice.kind)
@@ -632,6 +684,8 @@ internal object NowPlayingHolder {
         notice = when (kind) {
             NoticeKind.NoLyrics -> NO_LYRICS
             NoticeKind.UnknownTrack -> NO_SONG_INFO
+            // Still on its way: a source queued it, and it's asked again on its own.
+            NoticeKind.Queued -> LOOKING
             else -> LOOKUP_FAILED
         }
         failure = WearFailure.of(kind)
@@ -649,6 +703,8 @@ internal object NowPlayingHolder {
         leads = emptyList()
         synced = false
         watchLyrics = null
+        lookedUp = null
+        translationJob?.cancel()
         this.notice = notice
         failure = null
         shown = null
@@ -678,7 +734,11 @@ internal object NowPlayingHolder {
         awaitingReport = false
     }
 
-    /** Rebuilds the cover's pictures and colours when the player's cover changes; true when it did. */
+    /**
+     * Takes up the player's cover when it changes, and makes its pictures and colours off the
+     * main thread (they're drawn and blurred); the last song's stay until they're ready. True when
+     * the cover is gone and there's nothing to wait for.
+     */
     private fun refreshCover(metadata: MediaMetadata): Boolean {
         val picture = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -687,24 +747,39 @@ internal object NowPlayingHolder {
         // redoing the pictures each time would redraw the whole widget on every wake.
         if (picture === art || (picture != null && art?.let { runCatching { picture.sameAs(it) }.getOrDefault(false) } == true)) return false
         art = picture
-        backdrop = null
-        watchBackdrop = null
-        cover = null
-        colors = null
-        if (picture != null) runCatching { readCover(picture) }
-        return true
+        coverJob?.cancel()
+        coverPending = false
+        if (picture == null) {
+            takeCover(null)
+            return true
+        }
+        coverPending = true
+        coverJob = scope?.launch {
+            val pictures = withContext(Dispatchers.Default) { runCatching { coverPictures(picture) }.getOrNull() }
+            if (art !== picture) return@launch
+            takeCover(pictures)
+            coverPending = false
+            show(full = true)
+        }
+        return false
+    }
+
+    private class CoverPictures(val colors: CoverColors, val backdrop: Bitmap?, val watchBackdrop: Bitmap?, val thumb: Bitmap)
+
+    private fun takeCover(pictures: CoverPictures?) {
+        colors = pictures?.colors
+        backdrop = pictures?.backdrop
+        watchBackdrop = pictures?.watchBackdrop
+        cover = pictures?.thumb
     }
 
     /** The cover's colours (from it shrunk to [SAMPLE_PX]), a still of the background, and a rounded thumbnail. */
-    private fun readCover(picture: Bitmap) {
+    private fun coverPictures(picture: Bitmap): CoverPictures {
         val hardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && picture.config == Bitmap.Config.HARDWARE
         val readable = if (hardware) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
         val small = Bitmap.createScaledBitmap(readable, SAMPLE_PX, SAMPLE_PX, true)
         val pixels = IntArray(SAMPLE_PX * SAMPLE_PX)
         small.getPixels(pixels, 0, SAMPLE_PX, 0, 0, SAMPLE_PX, SAMPLE_PX)
-        colors = CoverColors.of(pixels)
-        backdrop = runCatching { KawarpSnapshot.render(readable) }.getOrNull()
-        watchBackdrop = runCatching { KawarpSnapshot.watchTexture(readable) }.getOrNull()
         val thumb = Bitmap.createBitmap(COVER_PX, COVER_PX, Bitmap.Config.ARGB_8888)
         Canvas(thumb).apply {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -715,7 +790,12 @@ internal object NowPlayingHolder {
             )
             drawRoundRect(RectF(0f, 0f, COVER_PX.toFloat(), COVER_PX.toFloat()), COVER_RADIUS_PX, COVER_RADIUS_PX, paint)
         }
-        cover = thumb
+        return CoverPictures(
+            CoverColors.of(pixels),
+            runCatching { KawarpSnapshot.render(readable) }.getOrNull(),
+            runCatching { KawarpSnapshot.watchTexture(readable) }.getOrNull(),
+            thumb,
+        )
     }
 
     /** Hands the watch the song, its lyrics and where it is, if it's listening. */
@@ -724,7 +804,7 @@ internal object NowPlayingHolder {
         if (!WearBridge.wanted) return
         val key = songKey
         // The length counts too: players may publish it after the title.
-        if (key != null && (key to durationMs != watchTrackKey || !sameArt(art))) {
+        if (key != null && !coverPending && (key to durationMs != watchTrackKey || !sameArt(art))) {
             watchTrackKey = key to durationMs
             watchArt = art
             val session = controller
@@ -782,8 +862,9 @@ internal object NowPlayingHolder {
     }
 
     /** A seek to [targetMs] of lyric time: the player's own time has the delays back on it. */
-    private fun seekToLyric(targetMs: Long) {
+    private fun seekToLyric(requestedMs: Long) {
         val session = controller ?: return
+        val targetMs = requestedMs.coerceIn(0L, durationMs.takeIf { it > 0L } ?: MAX_SEEK_MS)
         val outputDelay = outputProfiles?.let { it.delayMs(it.currentRoute()) } ?: 0
         val songDelay = songDelays?.delayMs(request?.let { LocalLyricsStore.keyOf(it.title, it.artist) }) ?: 0
         val playerDelay = playerDelays?.delayMs(session.packageName) ?: 0

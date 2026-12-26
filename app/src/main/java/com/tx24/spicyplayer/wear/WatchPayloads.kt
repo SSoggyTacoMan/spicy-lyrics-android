@@ -34,6 +34,7 @@ internal object WatchPayloads {
     fun statusOf(kind: NoticeKind): WearStatus = when (kind) {
         NoticeKind.NoLyrics -> WearStatus.NO_LYRICS
         NoticeKind.UnknownTrack -> WearStatus.NO_SONG_INFO
+        NoticeKind.Queued -> WearStatus.LOOKING
         else -> WearStatus.FAILED
     }
 

@@ -3,6 +3,7 @@ package com.tx24.spicyplayer.lyrics.spicy.parser
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -139,6 +140,13 @@ class TtmlLyricsParserTest {
         val body = """<div><p begin="1s" end="3s" itunes:key="L1">こんにちは世界</p><p begin="3s" end="4s" itunes:key="L2">平文</p></div>"""
         val lines = parse(doc(body, timing = "Line", head = head)).lines
         assertEquals(listOf("konnichiwa sekai", "plain text"), lines.map { it.words.single().romanizedText })
+    }
+
+    @Test fun aSpanPyramidOrAnEndlessDocumentShowsNothingInsteadOfCrashing() {
+        val deep = "<span begin=\"1\" end=\"2\">".repeat(20_000) + "x" + "</span>".repeat(20_000)
+        assertTrue(parse(doc("<div><p begin=\"1\" end=\"2\">$deep</p></div>")).lines.isEmpty())
+        val line = "<p begin=\"1\" end=\"2\">${"la ".repeat(1_000)}</p>"
+        assertTrue(parse(doc("<div>${line.repeat(2_000)}</div>", timing = "Line")).lines.isEmpty())
     }
 
     @Test fun aLineWithOnlyItsRomanizationIsKept() {

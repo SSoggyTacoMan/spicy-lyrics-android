@@ -112,6 +112,7 @@ fun IntroScreen(
     accessGranted: Boolean,
     askUsageStats: Boolean,
     openNotificationAccess: () -> Unit,
+    onAccessLater: () -> Unit,
     onUsageStats: (keepOn: Boolean) -> Unit,
     onDone: () -> Unit,
 ) {
@@ -193,7 +194,7 @@ fun IntroScreen(
                     Column(Modifier.fillMaxSize()) {
                         when (shown) {
                             IntroStep.Welcome -> WelcomeStep(next)
-                            IntroStep.Access -> AccessStep(accessGranted, openNotificationAccess, next)
+                            IntroStep.Access -> AccessStep(accessGranted, openNotificationAccess, next) { onAccessLater(); next() }
                             IntroStep.UsageStats -> UsageStatsStep { keep -> onUsageStats(keep); next() }
                             IntroStep.Setup -> SetupStep(settings, next)
                             IntroStep.Gestures -> GesturesStep(next)
@@ -288,7 +289,7 @@ private fun ColumnScope.WelcomeStep(next: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.AccessStep(granted: Boolean, openNotificationAccess: () -> Unit, next: () -> Unit) {
+private fun ColumnScope.AccessStep(granted: Boolean, openNotificationAccess: () -> Unit, next: () -> Unit, later: () -> Unit) {
     StepFrame(
         buttons = {
             if (granted) {
@@ -305,6 +306,7 @@ private fun ColumnScope.AccessStep(granted: Boolean, openNotificationAccess: () 
                         }
                     }, style = SpicyButtonStyle.Quiet, fill = true)
                 }
+                SpicyModalButton("Not now", later, style = SpicyButtonStyle.Quiet, fill = true)
             }
         },
     ) {

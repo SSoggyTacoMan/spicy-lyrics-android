@@ -1,5 +1,11 @@
 package com.tx24.spicyplayer.ui.nowplaying
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -306,6 +312,14 @@ private fun Modifier.coverGestures(
     val playPainter = rememberVectorPainter(SpicyIcons.Play)
     val pausePainter = rememberVectorPainter(SpicyIcons.Pause)
     this
+        // The gestures, as actions for a screen reader.
+        .semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(if (latestPlaying) "Pause" else "Play") { latestPlayPause(); true },
+                CustomAccessibilityAction("Next song") { latestSkip(TrackDirection.Forward); true },
+                CustomAccessibilityAction("Previous song") { latestSkip(TrackDirection.Backward); true },
+            )
+        }
         .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
         // The cut-off: while dragged, nothing of the cover shows past its place's sides (its
         // shadow still falls below). At rest nothing is cut, so the shadow spreads sideways too.
@@ -423,8 +437,14 @@ internal fun HeaderMetadata(
         delay(80)
         alpha.animateTo(1f, tween(METADATA_FADE_MS, easing = CssEase))
     }
+    // Where the header keeps a second copy faded out, only the one on screen is read.
+    val activeNow by rememberUpdatedState(active)
+    val onScreen by remember { derivedStateOf { activeNow() } }
     Column(
-        modifier = modifier.graphicsLayer { this.alpha = alpha.value },
+        // Read by a screen reader as one: the name, then the artists.
+        modifier = modifier
+            .then(if (onScreen) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {})
+            .graphicsLayer { this.alpha = alpha.value },
         // Centred on the cover, compact or expanded.
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = when {
@@ -487,6 +507,7 @@ private fun ArtistsRow(artists: String, year: YearLabel?, style: TextStyle, colo
             Modifier
                 .width(with(density) { yearWidth.toDp() })
                 .height(with(density) { height.toDp() })
+                .semantics { if (year.shown) contentDescription = year.text }
                 .graphicsLayer { alpha = if (year.shown) 1f else 0f },
         ) {
             val dotTop = (size.height - dotLayout.size.height) / 2f
@@ -562,7 +583,9 @@ internal fun MarqueeLine(
     Canvas(
         Modifier
             .width(with(density) { elementWidth.toDp() })
-            .height(with(density) { layout.size.height.toDp() }),
+            .height(with(density) { layout.size.height.toDp() })
+            // Drawn, so said for a screen reader.
+            .semantics { contentDescription = text },
     ) {
         val textLeft = padStart + HeaderMarquee.offsetPx(phase, containerWidthPx, spanWidth)
         // Cut off at the sides only: glyphs from a fallback font (CJK, emoji) can reach past the

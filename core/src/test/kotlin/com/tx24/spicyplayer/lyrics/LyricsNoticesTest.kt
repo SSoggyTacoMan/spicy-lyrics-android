@@ -123,6 +123,9 @@ class LyricsNoticesTest {
 
     @Test fun lookupAndRenderFailuresHaveTheirOwnKinds() {
         assertEquals(NoticeKind.UnknownTrack, LyricsNotices.missingMetadata.kind)
+        val queued = listOf(ProviderAttempt("spicy_lyrics", ProviderAttemptOutcome.QUEUED), ProviderAttempt("lrclib", ProviderAttemptOutcome.MISS))
+        assertEquals(NoticeKind.Queued, LyricsNotices.noLyrics(queued, retrying = true) { it }.kind)
+        assertEquals(NoticeKind.NoLyrics, LyricsNotices.noLyrics(queued) { it }.kind)
         val lookup = LyricsNotices.lookupFailed(IllegalStateException("boom"))
         assertEquals(NoticeKind.Unknown, lookup.kind)
         assertEquals("IllegalStateException", lookup.code)

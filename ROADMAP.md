@@ -8,8 +8,8 @@ matching, parsing and the lyric clock are the ones the phone already uses.
 **Repository:** <https://github.com/SSoggyTacoMan/spicy-lyrics-wearos>
 **App id:** `com.tx24.spicyplayer.next` (debug: `.debug`, profile: `.profile`)
 **Watch:** Compose for Wear OS, min SDK 30, target SDK 36
-**Phone:** the existing app plus a Wear bridge; nothing about the phone's own behaviour changed
-except the session picker and the Watch settings page.
+**Phone:** the existing app plus a Wear bridge, the session picker fix, the Watch settings page,
+and the phone polish pass in section 9.
 
 ---
 
@@ -472,8 +472,10 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
 
 ### P0 — prove it on the real watch (next)
 
-- [ ] Pair the debug phone build with the debug watch build; play Spotify on the phone and open
-      the watch app. *Watch half done (2026-12-19): `./gradlew :wear:assembleDebug` then
+- [x] Pair the debug phone build with the debug watch build; play Spotify on the phone and open
+      the watch app. *Done 2026-12-26 (Pixel 9 and Galaxy Watch 6): the watch showed the lyrics of
+      the song playing on the phone. The transport, seeking and Spotify Connect still need trying
+      by hand. Earlier: watch half done (2026-12-19): `./gradlew :wear:assembleDebug` then
       `adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk`; the package shows
       `WatchPlayerListener`, `LyricsTileService` and `NowPlayingComplicationService` registered
       (`dumpsys package com.tx24.spicyplayer.next.debug`). No phone appears in `adb devices -l`.
@@ -489,15 +491,16 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
       background costs 1–3 ms.** This is over the 4 ms line, though the screen still holds
       60 fps with 0.33% janky frames. The backdrop already redraws at 24 fps, so 20 fps alone
       saves little. The half-resolution warp is the open follow-up below.
-- [ ] Kawarp over budget *(3.19: the warp now really renders at a third size, offscreen;
-      re-measure)*: try a half-resolution warp (render at 216×216 and scale up) and
+- [x] Kawarp over budget *(3.19: the warp now really renders at a third size, offscreen.
+      Re-measured 2026-12-26: within budget, see below)*: try a half-resolution warp (render at 216×216 and scale up) and
       re-measure with `tools/wear_measure.sh`.
 - [ ] Check ambient: wrist down shows one line, wrist up resumes; check burn-in shift
       *(implemented 3.19; one line and wake seen on the emulator, the wrist gesture and burn-in shift
       not)*.
       *Needs the user (see below).*
 - [ ] Check the tile and complication on a real watch face; confirm they refresh on song change.
-      *Tile rendered over adb (see below); the complication and refresh on song change need the user.*
+      *Tile with the phone's song, refreshed after a song change, seen 2026-12-26; its button and
+      the complication still need a hand. Earlier: tile rendered over adb (see below); the complication and refresh on song change need the user.*
 - [ ] Battery: an hour of lyrics with the screen on, and an hour with the app closed.
       *Needs the user.*
 - [x] Settings page redraws at the demo tick *(Fixed, 3.19: the page follows the state without the
@@ -506,6 +509,23 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
       (96–98% janky, GPU p50 5 ms). Find what invalidates the list each tick (state, the
       `Preview`, or `TimeText`) and make it redraw only on change. Stripping the clock from the
       state passed in did not help (measured, reverted).
+
+#### Re-measured (Galaxy Watch 6, 2026-12-26)
+
+Profile build from `mobile/phone-polish`, `tools/wear_measure.sh`, 20 s a run, on a wireless
+charger.
+
+| Run | Frames | Janky | Frame p50 / p99 | GPU p50 |
+| --- | --- | --- | --- | --- |
+| Lyrics, Kawarp moving | 1221 | 0.16% | 25 / 38 ms | 13 ms |
+| Lyrics, Kawarp still | 1248 | 0.00% | 34 / 38 ms | 14 ms |
+| Lyrics, black background | 1220 | 0.08% | 25 / 38 ms | 14 ms |
+| Transport | 1270 | 0.08% | 32 / 38 ms | 14 ms |
+| Settings | 0 | - | - | - |
+
+The moving background now costs no more GPU time than black, and the idle settings page draws
+nothing. RenderThread time per frame reads higher than on 2026-12-19 (about 15 ms against 5 ms)
+with the frame rate unchanged; the cause hasn't been looked into.
 
 #### P0 measurements (Galaxy Watch 6, 2026-12-19)
 
@@ -887,7 +907,7 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
 - [ ] **Custom font as an asset.** *(Needs phone-side work: #18)* Send the phone's chosen lyric font file over the Data Layer
       (`/spicy/font`, size-capped, falls back to Bundled) so the watch can render the phone's custom
       font; list it in the font setting as "From phone".
-- [ ] **Translation as the phone shows it.** *(Needs phone-side work: #18)* Phone computes and sends per-line translations and
+- [x] **Translation as the phone shows it.** *(Phone side on `mobile/phone-polish`: the screen's translation goes to the watch, and "Translate automatically" covers background and watch-song lookups; unseen on a watch)* Phone computes and sends per-line translations and
       romanizations in the lyrics payload when the watch's mode needs them, so Under/Replace work
       for every provider the phone supports without any network call from the watch; cached on disk
       with the existing lyrics cache (bump `CACHE_VERSION` if the payload form changes).
@@ -1003,3 +1023,83 @@ docs/wear/*.png                                screenshots
 - **The ticker is the phone's session**: if the phone's player reports a stale position, the watch
   follows the phone's corrections, not the audio.
 - **Untested battery** on a real watch; the shader is the main unknown.
+
+---
+
+## 9. Phone polish (branch `mobile/phone-polish`)
+
+A pass over the phone half (`:app` and `:core`) after read-only audits of the renderer, lookup,
+UI/UX, accessibility, widgets and Wear bridge, and a comparison with Spicy Lyrics on desktop.
+Checked on the JVM, with debug and R8 release builds, on an Android 15 emulator (a silent test
+player, and a test accessibility service standing in for TalkBack), and for smoothness and the
+watch bridge on a Pixel 9 and a Galaxy Watch 6.
+
+### Done
+
+- **Lookup:** response and TTML size limits; old disk picks dropped; a damaged pick is asked
+  again; fetch-ahead uses a queued song's saved Spotify ID; romaji, background-vocal and Genius
+  settings re-render off the main thread; long mixes from LRCMux keep their times; a queued
+  source (503) is asked again on its own; a song left on "You're offline" is looked up again
+  once a network works; .ttml/.lrc files over 4 MB are skipped.
+- **Renderer:** the upstream syllable-kerning fix; taps on folding background vocals reach the
+  line under them; flings from past an end leave at the right speed; credits don't rest
+  half-faded.
+- **Watch and widget:** watch seeks are clamped, the widget's cover pictures are made off the
+  main thread, a queued song reads as still being looked for, and widget settings only accept the
+  app's own widgets. The pass's own lighter clock writes and off-thread sending were replaced by
+  the bridge rework in 3.18, merged into this branch.
+- **Accessibility:** TalkBack reads the lyrics line by line and seeks from them, and reads the
+  song, the credits and the loading state; seek bar, sliders, swatches, cover gestures and
+  pop-ups work with it; controls stay up and ambient mode stays off while it's on; "Remove
+  animations" stills the UI animations and backgrounds, keeps words in place and jumps from line
+  to line.
+- **UX and copy:** notification access can be put off and the page says why it's empty; "no
+  sources" opens Sources; Back closes the big cover; restore and clear-all ask first; plainer
+  Lyrics Manager and Advanced wording.
+
+### Seen on the emulator
+
+- [x] First-run "Not now", the empty page with its allow button, and allowing access from it.
+- [x] Lyrics from a public source for a test song, and picture-in-picture on leaving.
+- [x] With the test service: each line with "Seek here" and "Singing now", the seek bar's value
+      and setting it, the cover's play and skip actions, the title, artist and credits.
+- [x] A new song in airplane mode shows "You're offline"; turning it off brings the lyrics in
+      without a tap.
+- [x] The lyrics with animations removed (still backdrop, duet lines, break dots), and the
+      Advanced page's new rows with their two-tap confirm.
+
+### Needs a phone
+
+- [ ] TalkBack walkthrough: lyrics navigation, double-tap to seek, scrolling past the screen,
+      pop-ups, the seek bar.
+- [ ] "Remove animations" on: that lines jump and words stay put, by eye.
+- [ ] With "Translate automatically" on and the phone's screen off, the watch shows the next
+      song's translation.
+- [x] Smoothness on a minified build (Pixel 9, 2026-12-26): 27105 frames, 61 missed their
+      deadline (0.23%), frame p50 11 ms and p99 29 ms, GPU p50 3 ms. Paused with the moving
+      background and an animated cover it keeps drawing at 60 fps, as designed.
+- [ ] Startup time on a release build. A debug build started in the background right after an
+      update missed Android's deadline once, while still loading its code.
+- [ ] With lyrics up and playing, one background thread held about 20% of a core besides the
+      render and main threads. Worth profiling for battery.
+
+### Needs the Spicy Lyrics client key
+
+Builds here had a blank `SPICY_LYRICS_CLIENT_KEY`, so Spicy Lyrics lookups were off.
+
+- [ ] Run `RUN_SPICY_LYRICS_PROVIDER_TEST=1` with the key exported.
+- [ ] See the queued (503) retry and "Lyrics are on the way" against the real API.
+- [ ] A release APK for daily use (the release workflow requires the key).
+
+### Waiting on a yes to change the watch app
+
+The items in P7 to P9 still marked #18 (settings sync and smart defaults, the phone's font,
+volume level, buffering state, loudness envelope, queue, progress steps, and the phone-side watch
+preview) each need the watch to read something new, and this pass keeps to `:app` and `:core`.
+
+### Ideas not taken up (owner's call)
+
+- A setting to leave the lyrics area empty, rather than a notice, for songs with no lyrics.
+- Larger touch targets for the widget's buttons (changes the widget's layout).
+- A romanization choice per script (section 6's backlog) is a new feature, not polish.
+

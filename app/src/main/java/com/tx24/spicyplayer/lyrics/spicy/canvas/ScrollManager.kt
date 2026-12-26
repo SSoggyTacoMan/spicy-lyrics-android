@@ -210,12 +210,21 @@ internal class ScrollManager(
     fun onDrag(dy: Float, totalContentHeight: Float) {
         val now = monotonicNowMs()
         val dtSec = (now - lastDragTimeMs) / 1000f
-        if (dtSec > 0) velocity = velocity * 0.4f + (dy / dtSec) * 0.6f
+        val outside = animScrollY > topY || animScrollY < bottomY(totalContentHeight)
+        // Past either end the view gives half way, and a fling leaves at the speed it moved.
+        val moved = if (outside) dy * 0.5f else dy
+        if (dtSec > 0) velocity = velocity * 0.4f + (moved / dtSec) * 0.6f
         lastDragTimeMs = now
         lastUserMoveMs = now
-        val bottom = bottomY(totalContentHeight)
-        val outside = animScrollY > topY || animScrollY < bottom
-        animScrollY += if (outside) dy * 0.5f else dy
+        animScrollY += moved
+    }
+
+    /** Moves the view [dy] as a drag that rests before it lifts: exactly that far, with no fling. */
+    fun scrollBy(dy: Float, totalContentHeight: Float) {
+        onDragStart()
+        onDrag(dy, totalContentHeight)
+        velocity = 0f
+        isUserScrolling = false
     }
 
     /**

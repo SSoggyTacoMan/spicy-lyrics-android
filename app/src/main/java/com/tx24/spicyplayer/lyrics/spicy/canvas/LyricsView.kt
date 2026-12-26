@@ -57,6 +57,7 @@ import com.tx24.spicyplayer.lyrics.spicy.animation.LineSweepGeometry
 import com.tx24.spicyplayer.lyrics.spicy.animation.LyricsAnimator
 import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
 import com.tx24.spicyplayer.lyrics.spicy.models.Line
+import com.tx24.spicyplayer.ui.components.rememberTouchExploration
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import com.tx24.spicyplayer.lyrics.spicy.models.FooterLine
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsFooter
@@ -185,7 +186,8 @@ fun LyricsView(
     val density = LocalDensity.current
     val scrollManager = remember(shownId) { ScrollManager().also { it.reset() } }
     scrollManager.smoothScrolling = config.scroll.smooth
-    scrollManager.rowsScroll = config.isBloom
+    // Rows that move on their own, and a view that jumps, both take the goal as it is.
+    scrollManager.rowsScroll = config.isBloom || config.scroll.jump
     val bloomUpdated by rememberUpdatedState(config.isBloom)
     // Bloom times its scroll, except while sung lines fade away, where the rows ripple on a spring.
     val timedScrollUpdated by rememberUpdatedState(config.isBloom && !config.isMinimal)
@@ -201,6 +203,9 @@ fun LyricsView(
     }
     val context = LocalContext.current
     val haptics by rememberUpdatedState(LocalHapticFeedback.current)
+    val screenReader = rememberTouchExploration()
+    // The line the scroll is on, for a screen reader; -1 before the first.
+    var spokenLine by remember(shownId) { mutableIntStateOf(-1) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
         val canvasWidth = constraints.maxWidth.toFloat()
@@ -353,6 +358,7 @@ fun LyricsView(
                     val previousStates = animStates
                     val previousOffsets = dynamicYOffsets
                     val previousScroll = scrollManager.animScrollY
+                    val previousDim = footerDim
                     onFrameTickUpdated?.invoke(frameTimeNanos)
 
                     val currentLayouts = lineLayoutsUpdated
@@ -392,6 +398,7 @@ fun LyricsView(
                         val bloomEarly = bloomScroll != null && scrollConfigUpdated.bloomEarly
                         val leadMs = if (bloomEarly) bloomScroll!!.leadMs else scrollConfigUpdated.leadMs
                         val decision = scrollPolicy.decide(currentLines, currentTime, leadMs = leadMs)
+                        (decision.targetIndex ?: -1).let { if (spokenLine != it) spokenLine = it }
                         animStates = animator.animate(currentLines, currentTime, deltaTime, scrollManager.hideLineBlur, lyricsType, romanizationLinesUpdated,
                             scrollTarget = decision.targetIndex,
                             earlySungBefore = if (bloomEarly) decision.targetIndex ?: -1 else -1,
@@ -604,7 +611,7 @@ fun LyricsView(
                         if (bloomUpdated) {
                             val moving = ripple.update(beforeScroll, scrollManager.animScrollY, scrollIndex,
                                 newDynamicYOffsets, rippleHeights, centerYUpdated, canvasHeightUpdated,
-                                deltaTime, decision.motion == ScrollMotion.SNAP || relaid,
+                                deltaTime, decision.motion == ScrollMotion.SNAP || relaid || scrollConfigUpdated.jump,
                                 scrollManager.hideLineBlur, timedMs = bloomScroll?.ms ?: 0)
                             val now = if (moving) frameTimeNanos else 0L
                             if (trailNow != now) trailNow = now
@@ -612,7 +619,9 @@ fun LyricsView(
                     }
                     val still = !isPlayingUpdated && !scrollManager.isUserScrolling &&
                         animStates == previousStates && dynamicYOffsets === previousOffsets &&
-                        scrollManager.animScrollY == previousScroll && trailNow == 0L
+                        scrollManager.animScrollY == previousScroll && trailNow == 0L &&
+                        // Credits still fading would otherwise rest at a dim in between.
+                        footerDim == previousDim
                     stillFrames = if (still) stillFrames + 1 else 0
                 }
             }
@@ -624,6 +633,19 @@ fun LyricsView(
         val maskStops = lyricsMaskStops(canvasHeight, density.density * maskScale)
         val fadeBrush = remember(maskStops) { maskBrush(maskStops) }
         val pinnedFadePx = PINNED_FADE_DP * density.density
+
+        // Seeks to a line, from its first sung word, which can come after the line's own start.
+        fun seekTo(line: Line) {
+            val start = line.words.firstOrNull()?.startMs ?: return
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            onSeekWord(
+                if (scrollConfigUpdated.seekFadeCompensation) {
+                    (start - ScrollConfig.SEEK_FADE_COMPENSATION_MS).coerceAtLeast(0L)
+                } else start
+            )
+            scrollManager.onSeek()
+            wake.trySend(Unit)
+        }
 
         // Where each credit row sits below the last line, in content space (before scrolling).
         // Shared by drawing and tapping so a tap always lands on what was drawn.
@@ -684,29 +706,18 @@ fun LyricsView(
                         // Tapping a line seeks to it. Static lyrics are not seekable.
                         if (isStatic) return@detectTapGestures
 
-                        for (i in lineLayouts.indices) {
+                        val tapped = lineLayouts.indices.filter { i ->
                             val layout = lineLayouts[i]
-                            val layoutDynamicY = dynamicYOffsets.getOrElse(i) { layout.yOffset } +
+                            val top = dynamicYOffsets.getOrElse(i) { layout.yOffset } +
                                 (if (bloomUpdated) ripple.offset(i) else 0f)
-                            if (adjustedTapY >= layoutDynamicY && adjustedTapY <= layoutDynamicY + layout.height) {
-                                if (layout.isInterlude || layout.isSongwriter) continue
+                            adjustedTapY >= top && adjustedTapY <= top + layout.height &&
+                                !layout.isInterlude && !layout.isSongwriter &&
                                 // Folded background vocals sit under the next line: that one takes the tap.
-                                if ((animStates.getOrNull(i)?.presence ?: 1f) < 0.5f) continue
-                                if (layout.line.words.isNotEmpty()) {
-                                    // From the first sung word, which can come after the line's own start.
-                                    val start = layout.line.words.first().startMs
-                                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                    onSeekWord(
-                                        if (scrollConfigUpdated.seekFadeCompensation) {
-                                            (start - ScrollConfig.SEEK_FADE_COMPENSATION_MS).coerceAtLeast(0L)
-                                        } else start
-                                    )
-                                    scrollManager.onSeek()
-                                    wake.trySend(Unit)
-                                }
-                                return@detectTapGestures
-                            }
+                                (animStates.getOrNull(i)?.presence ?: 1f) >= 0.5f
                         }
+                        // Still folding, they lie over the next line, which takes the tap all the same.
+                        (tapped.firstOrNull { !lineLayouts[it].isBackground } ?: tapped.firstOrNull())
+                            ?.let { seekTo(lineLayouts[it].line) }
                     }
                 }
         ) {
@@ -789,6 +800,36 @@ fun LyricsView(
             val footerScroll = scrollOffsetFor(lineLayouts.size)
             drawFooterRows(footerLayouts, footerRowTops().map { it + footerScroll }, footerSlot.startPx, footerSlot.startPx + footerSlot.widthPx, footerAlignEnd, avatars, footerDim)
         }
+        // Folded background vocals aren't drawn, so they get no node.
+        val folded by remember(shownId) {
+            derivedStateOf { animStates.indices.filterTo(HashSet()) { animStates[it].presence < 0.5f } }
+        }
+        if (screenReader) LyricsAccessibilityLines(
+            layouts = lineLayouts,
+            hidden = { it in folded },
+            romanized = romanize && romanizationMode == RomanizationMode.Replace,
+            activeLine = { spokenLine },
+            top = { index ->
+                // Also read, so rows still rippling into place move their nodes with them.
+                val rippling = config.isBloom && trailNow >= 0L
+                centerY + scrollManager.animScrollY + (if (rippling) ripple.offset(index) else 0f) +
+                    dynamicYOffsets.getOrElse(index) { lineLayouts[index].yOffset }
+            },
+            scrolled = { -scrollManager.animScrollY },
+            contentHeight = { contentHeightForDrag[0] },
+            onScrollBy = { distance ->
+                scrollManager.scrollBy(-distance, contentHeightForDrag[0])
+                wake.trySend(Unit)
+            },
+            onSeek = if (isStatic) null else { layout -> seekTo(layout.line) },
+            credits = footerLines,
+            creditsTop = {
+                centerY + scrollManager.animScrollY + (if (config.isBloom) ripple.offset(lineLayouts.size) else 0f) +
+                    (footerRowTops().firstOrNull() ?: 0f)
+            },
+            creditsHeight = footerHeight,
+            onProfile = { viewState?.requestProfile(it) },
+        )
     }
 }
 

@@ -1,5 +1,10 @@
 package com.tx24.spicyplayer.ui.components
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.geometry.Rect
@@ -137,6 +142,9 @@ import dev.chrisbanes.haze.hazeEffect
  * own heading like an update card.
  * @param backdrop what the plate blurs; without one the plate is a darker solid.
  */
+/** How many pop-ups are up, so the page behind them can step aside for a screen reader. */
+val LocalOpenModals = staticCompositionLocalOf<MutableIntState?> { null }
+
 @Composable
 fun SpicyModal(
     visible: Boolean,
@@ -182,6 +190,11 @@ fun SpicyModal(
         }
     }
     if (!composed) return
+    val openModals = LocalOpenModals.current
+    if (visible && openModals != null) DisposableEffect(openModals) {
+        openModals.intValue++
+        onDispose { openModals.intValue-- }
+    }
 
     // Below the return, so each opening starts on the skeleton again.
     var settled by remember { mutableStateOf(skeleton == null) }
@@ -301,6 +314,11 @@ fun SpicyModal(
                     if (peekAmount <= 0f) return@drawWithContent drawContent()
                     contentLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(contentLayer)
+                }
+                // Announced as it opens, and read as one piece.
+                .semantics {
+                    paneTitle = title ?: "Dialog"
+                    isTraversalGroup = true
                 }
                 // Touches on the plate stay on the plate, and so do a remote's arrows.
                 .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(); touchOnPlate[0] = true } } }

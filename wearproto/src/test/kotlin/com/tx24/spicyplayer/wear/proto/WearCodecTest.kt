@@ -232,10 +232,11 @@ class WearCodecTest {
     }
 
     @Test fun failuresShareThePhonesNotices() {
-        // Every phone notice but "no lyrics" has a failure of its own, retried where the phone would.
+        // Every phone notice but "no lyrics" and "on the way" has a failure of its own, retried
+        // where the phone would.
         for (kind in NoticeKind.entries) {
             val failure = WearFailure.of(kind)
-            if (kind == NoticeKind.NoLyrics) assertNull(failure) else {
+            if (kind == NoticeKind.NoLyrics || kind == NoticeKind.Queued) assertNull(failure) else {
                 assertEquals(kind, failure!!.reason.notice)
                 assertEquals(kind.retry, failure.retryable)
             }

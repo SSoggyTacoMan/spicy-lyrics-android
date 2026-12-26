@@ -146,7 +146,8 @@ internal class NextLyricsBackend(context: Context, clientKey: String) {
         val attempts = stored.attempts.orEmpty().mapNotNull(StoredAttempt::restore)
         val payload = stored.payload ?: return CachedPick(RemoteLyricsResolution.NotFound(attempts), stored.settled)
         val source = (descriptors + blendDescriptors).firstOrNull { it.id == stored.sourceId } ?: return null
-        val quality = payload.measuredQuality()
+        // A file that reads back as no lyrics at all is damaged: ask again instead of showing it.
+        val quality = payload.measuredQuality().takeIf { it != RemoteLyricsQuality.NONE } ?: return null
         return CachedPick(
             RemoteLyricsResolution.Found(
                 RemoteLyricsSelection(source, payload, quality),
@@ -169,6 +170,15 @@ internal class NextLyricsBackend(context: Context, clientKey: String) {
             settled = isSettled(request, resolution),
         )
         runCatching { diskCache.mkdirs(); cacheFile(request, manualSpotifyId).writeText(gson.toJson(stored)) }
+        prunedOnce
+    }
+
+    /** Expired picks are only replaced when their song plays again, so old files are dropped here. */
+    private val prunedOnce by lazy {
+        runCatching {
+            pruneFiles(diskCache, TimeUnit.DAYS.toMillis(LONG_CACHE_DAYS.toLong()), MAX_CACHED_SONGS)
+            pruneFiles(romanCache, TimeUnit.DAYS.toMillis(ROMAN_FOUND_DAYS), MAX_CACHED_SONGS)
+        }
     }
 
     fun forget(request: LyricsLookupRequest, manualSpotifyId: String? = null) {
@@ -306,6 +316,7 @@ internal class NextLyricsBackend(context: Context, clientKey: String) {
          */
         internal fun lookupClient(): OkHttpClient = OkHttpClient.Builder()
             .counted()
+            .addInterceptor(BodyLimit())
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .callTimeout(LOOKUP_CALL_TIMEOUT_S, TimeUnit.SECONDS)
@@ -372,6 +383,8 @@ internal class NextLyricsBackend(context: Context, clientKey: String) {
         private const val CACHE_DAYS = 3
         /** What a found pick is kept for with [keepLyricsLonger]; "no lyrics" stays at [CACHE_DAYS], so a new upload shows up soon. */
         private const val LONG_CACHE_DAYS = 30
+        private const val MAX_CACHED_SONGS = 1_000
+        private const val ROMAN_FOUND_DAYS = 7L
         /** Custom sources start after every built-in one. */
         private const val CUSTOM_PRIORITY = 1_000
         internal const val SWITCHED_OFF = "switchedOff"
@@ -504,7 +517,7 @@ internal class NextLyricsBackend(context: Context, clientKey: String) {
         val stored = runCatching { gson.fromJson(file.readText(), StoredRoman::class.java) }.getOrNull()
             ?.takeIf { it.expiresAt > System.currentTimeMillis() }
         val lines = if (stored != null) stored.lines else geniusRomanization.find(title, artist, lines).also { found ->
-            val keep = TimeUnit.DAYS.toMillis(if (found != null) 7 else 1)
+            val keep = TimeUnit.DAYS.toMillis(if (found != null) ROMAN_FOUND_DAYS else 1)
             runCatching {
                 romanCache.mkdirs()
                 file.writeText(gson.toJson(StoredRoman(System.currentTimeMillis() + keep, found)))
