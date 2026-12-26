@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat
 import com.tx24.spicyplayer.LyricsActivity
 import com.tx24.spicyplayer.lyrics.LocalLyricsStore
 import com.tx24.spicyplayer.lyrics.LyricsState
+import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.playback.AudioOutputProfiles
@@ -52,6 +53,10 @@ import com.tx24.spicyplayer.ui.background.CoverColors
 import com.tx24.spicyplayer.wear.WatchFeed
 import com.tx24.spicyplayer.wear.WatchTrack
 import com.tx24.spicyplayer.wear.WearBridge
+import com.tx24.spicyplayer.wear.proto.WearCommandType
+import com.tx24.spicyplayer.wear.proto.WearFailure
+import com.tx24.spicyplayer.wear.proto.WearRefusal
+import com.tx24.spicyplayer.wear.proto.WearStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -117,6 +122,8 @@ internal object NowPlayingHolder {
     private var synced = false
     /** Shown in place of lyrics while there are none. */
     private var notice: String? = WAITING
+    /** Why the lookup behind [notice] failed, for the watch to say. */
+    private var failure: WearFailure? = null
     private var art: Bitmap? = null
     private var backdrop: Bitmap? = null
     private var watchBackdrop: Bitmap? = null
@@ -141,37 +148,42 @@ internal object NowPlayingHolder {
     private val screenOffLookup = ScreenOffLookup()
     private var shown: WidgetLines? = null
     /** The lyrics as the renderer got them, for the watch (the widget's [leads] are text only). */
-    private var watchLyrics: com.tx24.spicyplayer.lyrics.LyricsState? = null
-    private var watchLines: List<com.tx24.spicyplayer.lyrics.TimedLine>? = null
-    private var watchTrackKey: String? = null
+    private var watchLyrics: LyricsState.Ready? = null
+    /** The song and length the watch was last handed, and its cover. */
+    private var watchTrackKey: Pair<String, Long>? = null
     private var watchArt: Bitmap? = null
 
-    /** What the watch asks of the holder: the transport, and its "the watch is gone" check. */
+    /** What the watch asks of the holder: the transport. */
     private val watchFeed = object : WatchFeed {
         override fun onTrack(track: WatchTrack) = Unit
-        override fun onLyrics(
-            key: String?,
-            lyrics: com.tx24.spicyplayer.lyrics.LyricsState?,
-            lines: List<com.tx24.spicyplayer.lyrics.TimedLine>?,
-            notice: com.tx24.spicyplayer.wear.proto.WearStatus?,
-        ) = Unit
+        override fun onLyrics(key: String?, lyrics: LyricsState.Ready?, notice: WearStatus?, failure: WearFailure?) = Unit
         override fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean) = Unit
-        override fun onCommand(type: String, arg: Long) {
+        override fun onCommand(type: WearCommandType, arg: Long): WearRefusal? {
             when (type) {
-                "playPause" -> playPause()
-                "next" -> skipNext()
-                "previous" -> skipPrevious()
-                "seek" -> seekToLyric(arg)
-                "volumeUp" -> adjustVolume(android.media.AudioManager.ADJUST_RAISE)
-                "volumeDown" -> adjustVolume(android.media.AudioManager.ADJUST_LOWER)
+                WearCommandType.VOLUME_UP -> adjustVolume(android.media.AudioManager.ADJUST_RAISE)
+                WearCommandType.VOLUME_DOWN -> adjustVolume(android.media.AudioManager.ADJUST_LOWER)
                 // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
-                "openOnPhone" -> {
-                    val app = context ?: return
-                    app.startActivity(
-                        Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
+                WearCommandType.OPEN_ON_PHONE -> context?.let { app ->
+                    app.startActivity(Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                else -> {
+                    if (sessionManager == null) return WearRefusal.NO_ACCESS
+                    val session = controller ?: return WearRefusal.NO_PLAYER
+                    when (type) {
+                        WearCommandType.PLAY_PAUSE -> playPause()
+                        WearCommandType.NEXT -> skipNext()
+                        WearCommandType.PREVIOUS -> skipPrevious()
+                        WearCommandType.SEEK -> {
+                            // A player that lists what it takes, and not this (Spotify Free): it would ignore it.
+                            val actions = session.playbackState?.actions ?: 0L
+                            if (actions != 0L && actions and PlaybackState.ACTION_SEEK_TO == 0L) return WearRefusal.CANT_SEEK
+                            seekToLyric(arg)
+                        }
+                        else -> return WearRefusal.UNKNOWN
+                    }
                 }
             }
+            return null
         }
     }
 
@@ -294,18 +306,18 @@ internal object NowPlayingHolder {
         }
     }
 
-    /** Stops following the music: the last widget was removed. */
     /** Called when the last widget goes or the watch closes: the other may still want the song. */
     fun stopUnlessWatched() {
         if (WearBridge.wanted || LyricsWidget.placed(context ?: return)) return
         stop()
     }
 
+    /** Stops following the music. */
     fun stop() {
         val app = context ?: return
         WearBridge.detach(watchFeed)
-        WearBridge.onRepublish = null
-        WearBridge.onReloadLyrics = null
+        WearBridge.onRomanization = null
+        WearBridge.onLookUpAgain = null
         main.removeCallbacks(tick)
         runCatching { app.unregisterReceiver(screenReceiver) }
         (app as? Application)?.unregisterActivityLifecycleCallbacks(activityCallbacks)
@@ -325,6 +337,8 @@ internal object NowPlayingHolder {
         lookup = null
         context = null
         songKey = null
+        watchTrackKey = null
+        watchArt = null
         pendingOffer = null
         clearSong(WAITING)
     }
@@ -348,28 +362,58 @@ internal object NowPlayingHolder {
 
     /** The watch is open: it takes the song, the lyrics and the clock as they change. */
     private fun attachWatch() {
+        if (WearBridge.attached(watchFeed)) return
         WearBridge.attach(watchFeed)
-        WearBridge.onRepublish = { update() }
-        WearBridge.onReloadLyrics = {
-            watchLyrics = null
-            watchLines = null
+        WearBridge.onRomanization = {
+            romanizeForWatch()
+            show()
+        }
+        WearBridge.onLookUpAgain = ::lookUpAgain
+        // What it was last handed is forgotten with the bridge's copy.
+        watchTrackKey = null
+        watchArt = null
+        romanizeForWatch()
+    }
+
+    /** The watch wants romanization, and what's here was looked up without it: again, from the cache. */
+    private fun romanizeForWatch() {
+        if (WearBridge.romanization && lookedUpPlain && !appShowing) {
             leads = emptyList()
+            waitForLyrics()
             lookUpSong()
         }
     }
 
-    /** The watch app opened: the holder follows the player for it, if it isn't already. */
+    /**
+     * The watch opened, or its "Ask again" was tapped ([force]: past the cached answer). A lookup
+     * that failed, or was never made, is made now; one that's running or has lyrics is left alone.
+     */
+    private fun lookUpAgain(force: Boolean) {
+        if (songKey == null || leads.isNotEmpty() || request?.let { it.title.isNotBlank() && it.artist.isNotBlank() } != true) return
+        val running = lookupJob?.isActive == true
+        // No lookup of its own yet: the lyrics screen is up and making it, or the phone's screen was off.
+        val missing = notice == LOOKING && !running && !appShowing
+        if (!force && !missing && (running || failure?.retryable != true)) return
+        waitForLyrics()
+        lookUpSong(force)
+        show()
+    }
+
+    private fun waitForLyrics() {
+        watchLyrics = null
+        notice = LOOKING
+        failure = null
+        shown = null
+    }
+
+    /** The watch app is open: the holder follows the player for it, if it isn't already. */
     fun startForWatch(context: Context) {
+        if (!WearBridge.wanted) return
         val app = context.applicationContext
-        main.post {
-            if (!WearBridge.wanted) return@post
-            if (running) {
-                attachWatch()
-                update()
-            } else {
-                start(app)
-            }
-        }
+        if (!running) return start(app)
+        attachWatch()
+        // Started before access was granted: follow the music now that it may be.
+        if (sessionManager == null) connect(app) else update()
     }
 
     /** The watch's crown turning on the transport: the phone's own volume, like the volume keys. */
@@ -514,7 +558,7 @@ internal object NowPlayingHolder {
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
         durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
         if (request.title.isBlank() || request.artist.isBlank()) {
-            notice = NO_SONG_INFO
+            noLyrics(NoticeKind.UnknownTrack)
             return
         }
         pendingOffer?.takeIf { it.first == key }?.let { (_, lyrics) ->
@@ -536,28 +580,25 @@ internal object NowPlayingHolder {
         if (!appShowing) lookUpSong()
     }
 
-    private fun lookUpSong() {
+    private fun lookUpSong(force: Boolean = false) {
         val request = request?.takeIf { it.title.isNotBlank() && it.artist.isNotBlank() } ?: return
         val key = songKey ?: return
         val lookup = lookup ?: return
         // The watch shows the lyrics with the phone in a pocket: its screen being off holds nothing back.
         if (!screenOffLookup.request(visibility.screenOn || WearBridge.watchOpen)) return
-        val romanize = wantsRomanization
+        val romanize = wantsRomanization || WearBridge.wanted && WearBridge.romanization
         val manual = manualSpotifyId
         lookupJob?.cancel()
         lookupJob = scope?.launch {
-            val result = runCatching { lookup.lookUp(request, romanize, manual) }.getOrElse { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                BackgroundLyrics.Result.Failed
-            }
+            val result = lookup.lookUp(request, romanize, manual, force)
             if (songKey != key || leads.isNotEmpty()) return@launch
             when (result) {
                 is BackgroundLyrics.Result.Found -> {
                     take(result.lyrics)
                     lookedUpPlain = !romanize
                 }
-                BackgroundLyrics.Result.None -> notice = NO_LYRICS
-                BackgroundLyrics.Result.Failed -> notice = LOOKUP_FAILED
+                BackgroundLyrics.Result.None -> noLyrics(NoticeKind.NoLyrics)
+                is BackgroundLyrics.Result.Failed -> noLyrics(result.notice.kind)
             }
             show()
         }
@@ -569,7 +610,6 @@ internal object NowPlayingHolder {
                 lookupJob?.cancel()
                 screenOffLookup.clear()
                 watchLyrics = lyrics
-                watchLines = lyrics.lines
                 leads = WidgetLines.leads(lyrics.lines)
                 synced = lyrics.lyricsType != LyricsType.Static
                 credit = LyricsFooter(
@@ -579,11 +619,22 @@ internal object NowPlayingHolder {
                 ).miniCredit()?.text
                 lookedUpPlain = false
                 notice = if (leads.isEmpty()) NO_LYRICS else null
+                failure = null
             }
-            is LyricsState.Error -> if (leads.isEmpty()) notice = NO_LYRICS
+            is LyricsState.Error -> if (leads.isEmpty()) noLyrics(lyrics.kind)
             else -> Unit
         }
         shown = null
+    }
+
+    /** There are no lyrics, because of [kind]: a short line for the widget, and the reason for the watch. */
+    private fun noLyrics(kind: NoticeKind) {
+        notice = when (kind) {
+            NoticeKind.NoLyrics -> NO_LYRICS
+            NoticeKind.UnknownTrack -> NO_SONG_INFO
+            else -> LOOKUP_FAILED
+        }
+        failure = WearFailure.of(kind)
     }
 
     private fun clearSong(notice: String) {
@@ -598,8 +649,8 @@ internal object NowPlayingHolder {
         leads = emptyList()
         synced = false
         watchLyrics = null
-        watchLines = null
         this.notice = notice
+        failure = null
         shown = null
     }
 
@@ -672,8 +723,9 @@ internal object NowPlayingHolder {
         val app = context ?: return
         if (!WearBridge.wanted) return
         val key = songKey
-        if (key != null && (key != watchTrackKey || !sameArt(art))) {
-            watchTrackKey = key
+        // The length counts too: players may publish it after the title.
+        if (key != null && (key to durationMs != watchTrackKey || !sameArt(art))) {
+            watchTrackKey = key to durationMs
             watchArt = art
             val session = controller
             val label = session?.packageName?.let { pkg ->
@@ -698,16 +750,16 @@ internal object NowPlayingHolder {
                 ),
             )
         }
-        val noticeStatus = when (notice) {
-            NO_ACCESS -> com.tx24.spicyplayer.wear.proto.WearStatus.NO_ACCESS
-            WAITING -> com.tx24.spicyplayer.wear.proto.WearStatus.WAITING
-            NO_SONG_INFO -> com.tx24.spicyplayer.wear.proto.WearStatus.NO_SONG_INFO
-            LOOKING -> com.tx24.spicyplayer.wear.proto.WearStatus.LOOKING
-            NO_LYRICS -> com.tx24.spicyplayer.wear.proto.WearStatus.NO_LYRICS
-            LOOKUP_FAILED -> com.tx24.spicyplayer.wear.proto.WearStatus.FAILED
+        val status = when (notice) {
+            NO_ACCESS -> WearStatus.NO_ACCESS
+            WAITING -> WearStatus.WAITING
+            NO_SONG_INFO -> WearStatus.NO_SONG_INFO
+            LOOKING -> WearStatus.LOOKING
+            NO_LYRICS -> WearStatus.NO_LYRICS
+            LOOKUP_FAILED -> WearStatus.FAILED
             else -> null
         }
-        WearBridge.onLyrics(key, watchLyrics, if (watchLyrics != null) watchLines else null, noticeStatus)
+        WearBridge.onLyrics(key, watchLyrics, status, failure)
         val now = SystemClock.elapsedRealtime()
         WearBridge.onClock(
             key = key,
@@ -756,13 +808,7 @@ internal object NowPlayingHolder {
      */
     private fun show(full: Boolean = false) {
         main.removeCallbacks(tick)
-        WearBridge.checkOpen()
         publishToWatch()
-        // The watch app has gone and no widget wants the song: nothing left to follow it for.
-        if (!WearBridge.wanted) {
-            val app = context
-            if (app != null && !LyricsWidget.placed(app)) main.post { if (running && !WearBridge.wanted) stop() }
-        }
         val app = context ?: return
         val sendFull = visibility.send(full) ?: return
         val position = positionMs()

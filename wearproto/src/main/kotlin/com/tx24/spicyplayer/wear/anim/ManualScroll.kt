@@ -8,9 +8,9 @@ import kotlin.math.roundToInt
  * kept, a little momentum after the finger or crown stops, a snap to the nearest line once it
  * settles, and a tick for every line crossed so the crown can click.
  *
- * [min] and [max] bound the offset so the column can't be scrolled into empty space: the first
- * and last rows can reach the eye, nothing further. Plain Kotlin, so it's tested with
- * `:wearproto:test`.
+ * [min] and [max] bound the offset: the first and last rows can reach the eye. A finger or the
+ * crown can pull a little past them, at half speed, and the column springs back when let go.
+ * Plain Kotlin, so it's tested with `:wearproto:test`.
  */
 class ManualScroll(initial: Float = 0f) {
     /** The column's limits: the first and last rows' focus offsets, so it can't go into empty space. */
@@ -34,13 +34,34 @@ class ManualScroll(initial: Float = 0f) {
     fun onScroll(deltaPx: Float, nowMs: Long) {
         active = true
         lastEventMs = nowMs
-        value = (value + deltaPx).coerceIn(min, max)
+        // Past either end the column resists, as the phone's does.
+        val past = value < min || value > max || value + deltaPx < min || value + deltaPx > max
+        value = if (past) rubber(value, deltaPx) else value + deltaPx
         // A running average of the recent speed, in px/ms.
         velocity = velocity * 0.6f + (deltaPx / FRAME_MS) * 0.4f
     }
 
     fun release() {
         active = false
+    }
+
+    private fun rubber(from: Float, delta: Float): Float {
+        // The part of the move up to the end goes whole; the rest at half speed, and no further
+        // than [OVERSCROLL_PX].
+        val next = from + delta
+        val end = if (delta > 0f) max else min
+        val inside = if (delta > 0f) minOf(next, maxOf(from, end)) else maxOf(next, minOf(from, end))
+        val beyond = (next - inside) * RESISTANCE
+        return (inside + beyond).coerceIn(min - OVERSCROLL_PX, max + OVERSCROLL_PX)
+    }
+
+    /**
+     * The song moved the column to [value] while no hand is on it: a scroll by hand starts from
+     * here, not from wherever it was last left.
+     */
+    fun follow(value: Float) {
+        this.value = value
+        velocity = 0f
     }
 
     /** The row nearest the eye at [value], for the snap and the ticks: [focusAt] maps a row to the offset that puts it there. */
@@ -65,6 +86,14 @@ class ManualScroll(initial: Float = 0f) {
      */
     fun tick(nowMs: Long, rowCount: Int, focusAt: (Int) -> Float, snap: Boolean = true): Int {
         if (active) return -1
+        val bound = value.coerceIn(min, max)
+        if (value != bound) {
+            // Sprung back from past an end, then snapped as anywhere else.
+            velocity = 0f
+            value += (bound - value) * RETURN_EASE
+            if (abs(bound - value) < SNAP_EPS) value = bound
+            return -1
+        }
         val sinceEvent = nowMs - lastEventMs
         if (abs(velocity) > MIN_VELOCITY && sinceEvent < COAST_MAX_MS) {
             // The crown's speed carries on for a moment, decaying.
@@ -119,5 +148,10 @@ class ManualScroll(initial: Float = 0f) {
         private const val FRICTION = 0.90f
         private const val SNAP_EPS = 0.5f
         private const val SNAP_EASE = 0.18f
+        /** How much of a pull past an end moves the column, and the furthest it goes. */
+        private const val RESISTANCE = 0.5f
+        const val OVERSCROLL_PX = 60f
+        /** The share of the way back to the end each frame: the phone's 12 per second at 60 fps. */
+        private const val RETURN_EASE = 0.2f
     }
 }

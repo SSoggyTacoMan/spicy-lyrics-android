@@ -26,15 +26,11 @@ class WatchDataService : WearableListenerService() {
             val path = event.dataItem.uri.path ?: continue
             val payload = DataMapItem.fromDataItem(event.dataItem).dataMap.getByteArray(WearPaths.KEY_PAYLOAD) ?: continue
             when (path) {
-                WearPaths.TRACK -> {
-                    repository.cache(WearPaths.TRACK, payload)
-                    shownChanged = true
+                // The phone sends the same song again on every hello: only a new one is redrawn.
+                WearPaths.TRACK, WearPaths.LYRICS -> if (repository.cacheIfNew(path, payload)) shownChanged = true
+                WearPaths.CLOCK -> if (WearCodec.decodeClock(payload)?.supersedes(repository.cachedClock()) == true) {
+                    repository.cache(WearPaths.CLOCK, payload)
                 }
-                WearPaths.LYRICS -> {
-                    repository.cache(WearPaths.LYRICS, payload)
-                    shownChanged = true
-                }
-                WearPaths.CLOCK -> repository.cache(WearPaths.CLOCK, payload)
             }
         }
         if (shownChanged && repository.cachedTrack() != null) {
@@ -47,6 +43,8 @@ class WatchDataService : WearableListenerService() {
         if (event.path != WearPaths.CLOCK) return
         val repository = WatchRepository.of(this)
         val before = repository.cachedClock()
+        // One that was held up on the way would put the tile back in time.
+        if (WearCodec.decodeClock(event.data)?.supersedes(before) != true) return
         // Which line is on the tile is read when the tile asks; nothing to push, nothing to log.
         repository.cache(WearPaths.CLOCK, event.data)
         val after = repository.cachedClock()

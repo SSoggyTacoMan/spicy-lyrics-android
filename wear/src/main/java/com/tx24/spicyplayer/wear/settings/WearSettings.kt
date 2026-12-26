@@ -2,7 +2,10 @@ package com.tx24.spicyplayer.wear.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.tx24.spicyplayer.wear.anim.PowerMode
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
 /** How big the words are drawn. [scale] multiplies the size the screen would give them. */
@@ -95,6 +98,35 @@ internal enum class BackgroundDim(val label: String, val alpha: Float) {
     Strong("Strong", 0.56f),
 }
 
+/** What a new install starts with; the settings screen marks the rows that differ. */
+internal object Defaults {
+    val textSize = TextSize.Medium
+    val alignment = Alignment.Center
+    val background = BackgroundStyle.Kawarp
+    val effects = EffectLevel.Full
+    val motionStyle = MotionStyle.Bloom
+    val accent = AccentStyle.Song
+    val lineSpacing = LineSpacing.Normal
+    val linesShown = LinesShown.Three
+    val lineWidth = LineWidth.Normal
+    val font = FontChoice.Bundled
+    val backgroundDim = BackgroundDim.Normal
+    val romanizationMode = RomanizationMode.Under
+    val translationMode = TranslationMode.Under
+    const val backgroundVocals = true
+    const val interludeDots = true
+    const val glow = true
+    const val distanceBlur = false
+    const val fadePrevious = true
+    const val keepScreenOn = true
+    const val tapToSeek = true
+    const val haptics = true
+    const val delayMs = 0
+    val powerMode = PowerMode.Smooth
+    const val motion = true
+    const val followFontScale = false
+}
+
 /**
  * The watch's own display settings, in the watch's SharedPreferences so they survive the phone
  * being away. Every value is Compose state as well as a preference: a change made on the settings
@@ -106,31 +138,50 @@ internal enum class BackgroundDim(val label: String, val alpha: Float) {
 internal class WearSettings private constructor(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("wear_settings", 0)
 
-    var textSize by enumPref("text_size", TextSize.Medium)
-    var alignment by enumPref("alignment", Alignment.Center)
-    var background by enumPref("background", BackgroundStyle.Kawarp)
-    var effects by enumPref("effects", EffectLevel.Full)
-    var motionStyle by enumPref("motion_style", MotionStyle.Bloom)
-    var accent by enumPref("accent", AccentStyle.Song)
-    var lineSpacing by enumPref("line_spacing", LineSpacing.Normal)
-    var linesShown by enumPref("lines_shown", LinesShown.Three)
-    var lineWidth by enumPref("line_width", LineWidth.Normal)
-    var font by enumPref("font", FontChoice.Bundled)
-    var backgroundDim by enumPref("background_dim", BackgroundDim.Normal)
-    var romanizationMode by enumPref("romanization_mode", RomanizationMode.Under)
-    var translationMode by enumPref("translation_mode", TranslationMode.Under)
-    var backgroundVocals by boolPref("background_vocals", true)
-    var interludeDots by boolPref("interlude_dots", true)
-    var glow by boolPref("glow", true)
-    var distanceBlur by boolPref("distance_blur", false)
-    var fadePrevious by boolPref("fade_previous", true)
-    var keepScreenOn by boolPref("keep_screen_on", true)
-    var tapToSeek by boolPref("tap_to_seek", true)
-    var haptics by boolPref("haptics", true)
+    var textSize by enumPref("text_size", Defaults.textSize)
+    var alignment by enumPref("alignment", Defaults.alignment)
+    var background by enumPref("background", Defaults.background)
+    var effects by enumPref("effects", Defaults.effects)
+    var motionStyle by enumPref("motion_style", Defaults.motionStyle)
+    var accent by enumPref("accent", Defaults.accent)
+    var lineSpacing by enumPref("line_spacing", Defaults.lineSpacing)
+    var linesShown by enumPref("lines_shown", Defaults.linesShown)
+    var lineWidth by enumPref("line_width", Defaults.lineWidth)
+    var font by enumPref("font", Defaults.font)
+    var backgroundDim by enumPref("background_dim", Defaults.backgroundDim)
+    var romanizationMode by enumPref("romanization_mode", Defaults.romanizationMode)
+    var translationMode by enumPref("translation_mode", Defaults.translationMode)
+    var backgroundVocals by boolPref("background_vocals", Defaults.backgroundVocals)
+    var interludeDots by boolPref("interlude_dots", Defaults.interludeDots)
+    var glow by boolPref("glow", Defaults.glow)
+    var distanceBlur by boolPref("distance_blur", Defaults.distanceBlur)
+    var fadePrevious by boolPref("fade_previous", Defaults.fadePrevious)
+    var keepScreenOn by boolPref("keep_screen_on", Defaults.keepScreenOn)
+    var tapToSeek by boolPref("tap_to_seek", Defaults.tapToSeek)
+    var haptics by boolPref("haptics", Defaults.haptics)
     /** The watch's own lyric delay, on top of the phone's: positive shows the lyrics earlier. */
-    var delayMs by intPref("delay_ms", 0)
+    var delayMs by intPref("delay_ms", Defaults.delayMs)
+    var powerMode by enumPref("power_mode", Defaults.powerMode)
+    /** The lyrics grow and shrink with the watch's font size, as the rest of the app does. */
+    var followFontScale by boolPref("follow_font_scale", Defaults.followFontScale)
+    /** The one-time note about tapping and holding the lyrics has been shown. */
+    var hinted by boolPref("hinted", false)
+    /** A song has been shown once, so the first-run checklist is done with. */
+    var onboarded by boolPref("onboarded", false)
     /** The background drifts slowly. Off is still, for battery. */
-    var motion by boolPref("motion", true)
+    var motion by boolPref("motion", Defaults.motion)
+
+    /**
+     * The watch asks for less movement (its "Remove animations" accessibility setting, or its
+     * battery saver). Not kept: what the settings say comes back when the watch stops asking.
+     */
+    var reducedMotion by mutableStateOf(false)
+
+    /** How much motion is drawn: [effects], unless the watch asks for none. */
+    val shownEffects: EffectLevel get() = if (reducedMotion) EffectLevel.None else effects
+
+    /** Whether the background moves: [motion], unless the watch asks for less or saves power. */
+    val shownMotion: Boolean get() = motion && !reducedMotion && powerMode.backdropFps > 0
 
     init {
         // The first builds stored romanization and translation as plain switches; carry those
@@ -145,29 +196,31 @@ internal class WearSettings private constructor(context: Context) {
 
     /** Puts every setting back the way it was on a new install. */
     fun reset() {
-        textSize = TextSize.Medium
-        alignment = Alignment.Center
-        background = BackgroundStyle.Kawarp
-        effects = EffectLevel.Full
-        motionStyle = MotionStyle.Bloom
-        accent = AccentStyle.Song
-        lineSpacing = LineSpacing.Normal
-        linesShown = LinesShown.Three
-        lineWidth = LineWidth.Normal
-        font = FontChoice.Bundled
-        backgroundDim = BackgroundDim.Normal
-        romanizationMode = RomanizationMode.Under
-        translationMode = TranslationMode.Under
-        backgroundVocals = true
-        interludeDots = true
-        glow = true
-        distanceBlur = false
-        fadePrevious = true
-        keepScreenOn = true
-        tapToSeek = true
-        haptics = true
-        delayMs = 0
-        motion = true
+        textSize = Defaults.textSize
+        alignment = Defaults.alignment
+        background = Defaults.background
+        effects = Defaults.effects
+        motionStyle = Defaults.motionStyle
+        accent = Defaults.accent
+        lineSpacing = Defaults.lineSpacing
+        linesShown = Defaults.linesShown
+        lineWidth = Defaults.lineWidth
+        font = Defaults.font
+        backgroundDim = Defaults.backgroundDim
+        romanizationMode = Defaults.romanizationMode
+        translationMode = Defaults.translationMode
+        backgroundVocals = Defaults.backgroundVocals
+        interludeDots = Defaults.interludeDots
+        glow = Defaults.glow
+        distanceBlur = Defaults.distanceBlur
+        fadePrevious = Defaults.fadePrevious
+        keepScreenOn = Defaults.keepScreenOn
+        tapToSeek = Defaults.tapToSeek
+        haptics = Defaults.haptics
+        delayMs = Defaults.delayMs
+        powerMode = Defaults.powerMode
+        motion = Defaults.motion
+        followFontScale = Defaults.followFontScale
     }
 
     private fun boolPref(key: String, fallback: Boolean) = object : StatePref<Boolean>() {
