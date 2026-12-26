@@ -1,6 +1,5 @@
 package com.tx24.spicyplayer.remote
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
@@ -49,9 +48,9 @@ internal fun jsonObject(text: String): JsonObject? =
 
 internal fun JsonObject.obj(name: String): JsonObject? = get(name) as? JsonObject
 
-internal fun JsonObject.text(name: String): String? = get(name)?.takeIf(JsonElement::isJsonPrimitive)?.asString
+internal fun JsonObject.text(name: String): String? = get(name)?.takeIf { it.isJsonPrimitive }?.asString
 
 internal fun JsonObject.number(name: String): Long? = text(name)?.toDoubleOrNull()?.toLong()
 
 private fun JsonObject.objects(name: String): List<JsonObject> =
-    get(name)?.takeIf(JsonElement::isJsonArray)?.asJsonArray?.filterIsInstance<JsonObject>().orEmpty()
+    get(name)?.takeIf { it.isJsonArray }?.asJsonArray?.filterIsInstance<JsonObject>().orEmpty()

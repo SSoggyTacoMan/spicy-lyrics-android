@@ -13,7 +13,10 @@ class RemotePollerTest {
 
     @Test fun theSongsEndIsAskedAboutRightAfterIt() = assertEquals(1_700L, nextPollMs(playback(198_800), false))
 
-    @Test fun aSongPastItsEndIsNotAskedInALoop() = assertEquals(500L, nextPollMs(playback(205_000), false))
+    @Test fun aSongPastItsEndIsNotAskedInALoop() {
+        assertEquals(500L, nextPollMs(playback(200_500), false))
+        assertEquals(3_000L, nextPollMs(playback(205_000), false))
+    }
 
     @Test fun anUnknownLengthAsksEveryThreeSeconds() = assertEquals(3_000L, nextPollMs(playback(10_000, duration = 0), false))
 
