@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
@@ -143,7 +144,9 @@ import com.tx24.spicyplayer.wear.ui.lyrics.StaticLyrics
 import com.tx24.spicyplayer.wear.ui.lyrics.activeRow
 import com.tx24.spicyplayer.wear.ui.lyrics.focusFor
 import com.tx24.spicyplayer.wear.ui.lyrics.lineTextAt
-import com.tx24.spicyplayer.wear.ui.settings.SettingsScreen
+import com.tx24.spicyplayer.wear.ui.settings.SettingsMenu
+import com.tx24.spicyplayer.wear.ui.settings.SettingsPage
+import com.tx24.spicyplayer.wear.ui.settings.SettingsPageScreen
 import com.tx24.spicyplayer.wear.ui.theme.GlassButton
 import com.tx24.spicyplayer.wear.ui.theme.Glyphs
 import com.tx24.spicyplayer.wear.ui.theme.Ink
@@ -205,9 +208,10 @@ internal fun WearApp(
         // Debug/profile: the demo intent may ask for the settings (see DemoHooks).
         val demoOpen by com.tx24.spicyplayer.wear.DemoHooks.open.collectAsState()
         LaunchedEffect(demoOpen) {
-            if (demoOpen == com.tx24.spicyplayer.wear.DemoHooks.OPEN_SETTINGS) {
+            val route = demoOpen?.takeIf { it == SETTINGS_ROUTE || it in SettingsPage.entries.map { page -> "$SETTINGS_ROUTE/${page.name}" } }
+            if (route != null) {
                 com.tx24.spicyplayer.wear.DemoHooks.open.value = null
-                nav.navigate("settings")
+                nav.navigate(route)
             }
         }
         SwipeDismissableNavHost(navController = nav, startDestination = "lyrics") {
@@ -215,23 +219,29 @@ internal fun WearApp(
                 // Only the lyrics destination follows every tick of the clock.
                 val state by repository.state.collectAsStateWithLifecycle()
                 LyricsScreen(state, repository, settings, ambient, onOpenSettings = {
-                    nav.navigate("settings")
+                    nav.navigate(SETTINGS_ROUTE)
                 }, onDismiss = onDismiss)
                 if (BuildConfig.DEMO) FrameProbe()
             }
-            composable("settings") {
-                // The settings page follows the song, lyrics and connection, not the clock.
-                val state by remember(repository) {
-                    repository.state.map { it.forSettings() }.distinctUntilChanged()
-                }.collectAsStateWithLifecycle(
-                    initialValue = remember(repository) { repository.state.value.forSettings() },
-                )
-                SettingsScreen(settings, state, repository) {
-                    nav.popBackStack()
-                }
+            composable(SETTINGS_ROUTE) {
+                SettingsMenu(settings, settingsState(repository)) { nav.navigate("$SETTINGS_ROUTE/${it.name}") }
+            }
+            SettingsPage.entries.forEach { page ->
+                composable("$SETTINGS_ROUTE/${page.name}") { SettingsPageScreen(page, settings, settingsState(repository), repository) }
             }
         }
     }
+}
+
+private const val SETTINGS_ROUTE = com.tx24.spicyplayer.wear.DemoHooks.OPEN_SETTINGS
+
+/** The settings follow the song, lyrics and connection, not the clock. */
+@Composable
+private fun settingsState(repository: WatchRepository): WatchRepository.State {
+    val state by remember(repository) {
+        repository.state.map { it.forSettings() }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = remember(repository) { repository.state.value.forSettings() })
+    return state
 }
 
 /** Debug/profile: the last frames' times over the screen and in the log (see DemoHooks). */
@@ -1245,7 +1255,7 @@ private fun Player(
             style = titleStyle,
             maxLines = 1,
             overflow = if (settings.reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(titleWidth).then(roll),
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.29f).width(titleWidth).then(roll),
         )
         Text(
             text = artist,
@@ -1254,10 +1264,10 @@ private fun Player(
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.195f).width(d * 0.68f),
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.205f).width(d * 0.68f),
         )
         TransportButton(
-            previousGlyph, d * 0.135f, SKIP_ASPECT, "Previous",
+            previousGlyph, d * 0.125f, SKIP_ASPECT, "Previous",
             Modifier.align(Alignment.Center).offset(x = d * -0.29f).size(d * 0.26f),
             rotate = true, haptics = haptics, enabled = controllable,
         ) {
@@ -1265,18 +1275,18 @@ private fun Player(
             onInteract()
             repository.command(WearCommandType.PREVIOUS)
         }
-        if (waiting) BufferingArc(still = settings.reducedMotion, Modifier.align(Alignment.Center).size(d * 0.32f))
+        if (waiting) BufferingArc(still = settings.reducedMotion, Modifier.align(Alignment.Center).size(d * 0.29f))
         TransportButton(
-            playGlyph, d * 0.085f, PAUSE_ASPECT,
+            playGlyph, d * 0.074f, PAUSE_ASPECT,
             (if (playing) "Pause" else "Play") + state.track?.playerName?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
-            Modifier.align(Alignment.Center).size(d * 0.28f),
+            Modifier.align(Alignment.Center).size(d * 0.25f),
             haptics = haptics, enabled = controllable, filled = true,
         ) {
             onInteract()
             repository.command(WearCommandType.PLAY_PAUSE)
         }
         TransportButton(
-            nextGlyph, d * 0.135f, SKIP_ASPECT, "Next",
+            nextGlyph, d * 0.125f, SKIP_ASPECT, "Next",
             Modifier.align(Alignment.Center).offset(x = d * 0.29f).size(d * 0.26f),
             haptics = haptics, enabled = controllable,
         ) {
@@ -1284,12 +1294,14 @@ private fun Player(
             onInteract()
             repository.command(WearCommandType.NEXT)
         }
-        // The lyrics' delay takes the lower half while it's being set.
+        // The lyrics' delay, on the song page, takes the lower half while it's being set.
         val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY && state.lyrics?.type != WearSyncType.STATIC
         var nudging by remember(synced) { mutableStateOf(false) }
         val lineStyle = SpicyText.Time.copy(fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center)
         // Where the song is. Read once a second ([secVersion] changes), so the text doesn't rebuild per frame.
-        if (duration > 0L && !nudging) {
+        // What the player has next takes its line on the song page, where the player says; the ring shows the rest.
+        val next = if (overlay) null else WearNotices.next(state.player)
+        if (duration > 0L && !nudging && next == null) {
             val currentMs = remember(secVersion, scrubbing, duration) {
                 val p = (repository.clock.positionAt(SystemClock.elapsedRealtime()).toFloat() / duration).coerceIn(0f, 1f)
                 ((scrubbing ?: p) * duration).toLong()
@@ -1304,7 +1316,7 @@ private fun Player(
                 },
                 style = lineStyle,
                 maxLines = 1,
-                modifier = Modifier.align(Alignment.Center).offset(y = d * 0.18f)
+                modifier = Modifier.align(Alignment.Center).offset(y = d * 0.198f)
                     .clip(CircleShape)
                     .clickable(onClickLabel = "Show time left or song length", role = Role.Button) {
                         showRemaining = !showRemaining
@@ -1313,46 +1325,43 @@ private fun Player(
                     .padding(horizontal = 10.dp, vertical = 2.dp),
             )
         }
-        // What the player has next, on the song page, where it says.
-        val next = if (overlay || nudging) null else WearNotices.next(state.player)
-        if (next != null) Text(
+        if (next != null && !nudging) Text(
             next,
-            style = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (10.5f * metrics.scale).sp, textAlign = TextAlign.Center),
+            style = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * 0.232f).width(d * 0.66f),
+            modifier = Modifier.align(Alignment.Center).offset(y = d * 0.198f).width(d * 0.66f),
         )
-        val button = d * 0.17f
+        val button = d * 0.155f
+        val touch = metrics.touchDp.dp
+        @Composable
+        fun FootButton(glyph: ImageVector, description: String, onClick: () -> Unit) =
+            GlassButton(onClick = onClick, contentDescription = description, size = button, touch = touch) {
+                Icon(glyph, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.48f))
+            }
         if (nudging && synced) {
             fun nudge(by: Int) {
                 tap()
                 onInteract()
                 settings.delayMs = (settings.delayMs + by).coerceIn(-1_000, 1_000)
             }
-            Row(Modifier.align(Alignment.Center).offset(y = d * 0.285f), verticalAlignment = Alignment.CenterVertically) {
-                GlassButton(onClick = { nudge(-50) }, contentDescription = "Lyrics earlier", size = button) {
-                    Icon(Glyphs.Minus, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
-                }
+            Row(Modifier.align(Alignment.Center).offset(y = d * 0.25f), verticalAlignment = Alignment.CenterVertically) {
+                FootButton(Glyphs.Minus, "Lyrics earlier") { nudge(-50) }
                 Text(
                     settings.delayMs.let { if (it == 0) "In sync" else "${if (it > 0) "+" else "\u2212"}${kotlin.math.abs(it)} ms" },
                     style = lineStyle.copy(color = ink.primary, fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
-                    modifier = Modifier.width(d * 0.24f).clickable(onClickLabel = "Done", role = Role.Button) { nudging = false; onInteract() }.padding(vertical = 8.dp),
+                    modifier = Modifier.width(d * 0.25f).clickable(onClickLabel = "Done", role = Role.Button) { nudging = false; onInteract() }.padding(vertical = 14.dp),
                 )
-                GlassButton(onClick = { nudge(50) }, contentDescription = "Lyrics later", size = button) {
-                    Icon(Glyphs.Plus, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
-                }
+                FootButton(Glyphs.Plus, "Lyrics later") { nudge(50) }
             }
-        } else Row(Modifier.align(Alignment.Center).offset(y = d * 0.345f), horizontalArrangement = Arrangement.spacedBy(d * 0.06f)) {
-            if (synced) GlassButton(onClick = { nudging = true; onInteract() }, contentDescription = "Lyrics delay", size = button) {
-                Icon(Glyphs.Timing, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
-            }
-            // Two fit the circle's foot at a size to hit. A long press opens the settings from anywhere.
-            if (!overlay && state.source == WatchSource.PHONE) GlassButton(
-                onClick = { tap(); repository.command(WearCommandType.OPEN_ON_PHONE) }, contentDescription = "Open on phone", size = button,
-            ) { Icon(Glyphs.Phone, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f)) }
-            else GlassButton(onClick = { onInteract(); onSettings() }, contentDescription = "Settings", size = button) {
-                Icon(Glyphs.Settings, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
+        } else Row(Modifier.align(Alignment.Center).offset(y = d * 0.338f)) {
+            // Over the lyrics there's one button, with room round it. The song page has what's needed less.
+            if (overlay) FootButton(Glyphs.Settings, "Settings") { onInteract(); onSettings() }
+            else {
+                if (synced) FootButton(Glyphs.Timing, "Lyrics delay") { nudging = true; onInteract() }
+                if (state.source == WatchSource.PHONE) FootButton(Glyphs.Phone, "Open on phone") { tap(); repository.command(WearCommandType.OPEN_ON_PHONE) }
+                else FootButton(Glyphs.Settings, "Settings") { onInteract(); onSettings() }
             }
         }
     } }
@@ -1427,8 +1436,8 @@ private fun Notice(
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = screen)
                 .padding(
-                    start = metrics.diameterDp.dp * 0.12f,
-                    end = metrics.diameterDp.dp * 0.12f,
+                    start = metrics.diameterDp.dp * 0.14f,
+                    end = metrics.diameterDp.dp * 0.14f,
                     top = metrics.safeTopDp.dp * 0.8f,
                     bottom = metrics.diameterDp.dp * 0.12f,
                 ),
@@ -1442,13 +1451,13 @@ private fun Notice(
                 tint = ink.tertiary,
                 modifier = Modifier.width(metrics.diameterDp.dp * 0.085f).aspectRatio(58.17f / 54.92f),
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = title,
                 style = SpicyText.Headline.copy(color = ink.primary, textAlign = TextAlign.Center),
             )
             if (body.isNotEmpty()) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = body,
                     style = SpicyText.Footnote.copy(
@@ -1465,7 +1474,7 @@ private fun Notice(
                 )
             }
             if (!ambient) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(14.dp))
                 // Ask is the one button; the debug builds' demos are quiet links under it.
                 SpicyButton("Ask again", onClick = onAsk, primary = true, small = true)
                 if (onDemo != null || onDemoStatic != null) {

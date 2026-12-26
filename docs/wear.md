@@ -188,17 +188,19 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
 - The transport is laid out on the circle: every part has its own place, measured from the centre as a
   share of the screen, so a long name moves nothing and the lyrics' transport and the song page match. A
   white progress ring runs along the rim; dragging it seeks, thickening it and showing a thumb, the
-  target time and the line sung there. Inside it: the song's name (one line, rolling when it's too long)
-  and artist; play on a white disc dead centre, turning into pause, with the phone's skip glyphs either
-  side; the elapsed and total time (a tap swaps the length for what's left); and two round glass buttons,
-  the lyrics' delay (which swaps the lower half for − and +, 50 ms a tap) and the settings, or "Open on
-  phone" on the song page. The glyphs and glass are copies of the phone's (`ui/theme/TransportGlyphs.kt`
-  and `ui/theme/SpicyChrome.kt` in `:wear`); keep them in step with `ui/controls/TransportGlyphs.kt` and
-  `ui/theme/SpicyTokens.kt` in `:app`. It opens with a spring scale and fade over the lyrics and closes
-  after nine seconds, or on a tap; a long press opens the settings, as on the lyrics.
+  target time and the line sung there. Inside it, with room between them: the song's name (one line, rolling
+  only when it's too long) and artist; play on a white disc dead centre, turning into pause, with the
+  phone's skip glyphs either side; and the elapsed and total time (a tap swaps the length for what's left).
+  Over the lyrics there's one button at the foot, the settings. The song page has the lyrics' delay there
+  (which swaps the lower half for − and +, 50 ms a tap) and "Open on phone". The glass is smaller than the area
+  that takes the touch, which is never under 48 dp. The glyphs and glass are copies of the phone's
+  (`ui/theme/TransportGlyphs.kt` and `ui/theme/SpicyChrome.kt` in `:wear`); keep them in step with
+  `ui/controls/TransportGlyphs.kt` and `ui/theme/SpicyTokens.kt` in `:app`. It opens with a spring scale
+  and fade over the lyrics and closes after nine seconds, or on a tap; a long press opens the settings, as
+  on the lyrics.
 - On the song page the crown turns the volume (one step per detent, with the level shown beside the crown
   and in words), the player's own where it plays elsewhere, such as Spotify Connect; a player that sets its own
-  says so. Under the times is the next song, where the player shares its queue.
+  says so. The next song takes the times' place, where the player shares its queue.
 - While the player is buffering an arc turns round the pause button, once it has taken 0.4 s. While
   lyrics are being looked for, the notice says how it's going: what's saved on the phone, how many
   sources have answered of how many asked, or that they're found and being made ready.
@@ -322,29 +324,28 @@ Settings are on the phone too ([above](#the-watchs-settings-on-the-phone)). On t
 same activity as the lyrics (a navigation destination, not a second activity), so opening them
 doesn't tell the phone the watch has gone. Values are Compose state as well as preferences, so a
 change redraws the lyrics behind the settings immediately; they live in one `WearSettings`
-instance. The lyrics group has a live preview at the top. The page wears the phone's purple
-Settings theme: the lavender ramp with the logo's mark in its corner, lavender ink, tinted rows
-with a hairline edge, the phone's toggles, and dark select menus with the chosen option ticked.
-The settings people change come first; what's playing, the phone's state and the diagnostics are at the end.
+instance. A round screen shows about three rows, so the settings are a short menu and a page for each
+subject (`SettingsPage`), every page a destination of its own that a swipe leaves. They wear the phone's
+purple: the lavender ramp and ink, tinted rows with a hairline edge and the phone's toggles. A choice opens
+over the whole screen with the chosen one lit.
 
-- **Lyrics**: text size (Small to Giant), following the watch's font size (off by default), line width (Narrow / Normal / Wide), line spacing,
-  lines on screen (one / three / five), alignment, font (the bundled Spicy face, the watch's
-  own, or the phone's once it has sent one).
-- **Motion**: Bloom or Spring, amount (Full / Lite / Off), glow, distance blur, fade sung lines,
-  break dots.
+- **Text**: a live preview, size (Small to Giant), lines on screen (one / three / five), spacing, alignment, font
+  (the bundled Spicy face, the watch's own, or the phone's once it has sent one), width, following the
+  watch's font size (off by default).
+- **Motion**: animations (Full / Lite / None), Bloom or Spring, glow, fade sung lines, dots in breaks, distance blur.
 - **Words**: romanization (off / under each line / replace the line), translation (off / under /
   replace the line), background vocals.
-- **Background**: Kawarp, still cover, song colours or black; dim; moving background.
-- **Performance**: power mode.
-- **Timing**: lyric delay as a −/+ stepper (50 ms taps, both directions), tap a line to seek,
-  keep the screen on, haptics (and "Try the haptics": a detent, a line, a choice, a refusal).
-- **Gestures**: every gesture the app takes.
-- **Phone**: connection state, following the phone's look and dropping what was changed here, ask the phone again (with a "Asking the phone…" / "Looking for the
-  phone…" note), open the phone's lyrics screen, ping it and see the round trip, reset the
-  settings (a second tap confirms). Debug and profile builds can copy diagnostics, which are also
-  logged under `SpicyWear`.
+- **Background**: Kawarp, still cover, song colours or black; moving; dim; accent; power mode.
+- **Controls**: lyric delay as a −/+ stepper (50 ms taps, both directions), tap a line to seek, keep the screen
+  on, haptics (and "Try the haptics": a detent, a line, a choice, a refusal), and every gesture the app takes.
+- **Phone**: connection state, open the phone's lyrics screen, ask the phone again (with a "Asking the
+  phone…" / "Looking for the phone…" note), following the phone's settings and undoing what was changed here,
+  ping it and see the round trip. Debug and profile builds can copy diagnostics, which are also logged
+  under `SpicyWear`.
+- **About**: what's being followed and how, the credits, where the song comes from, and the reset (a second
+  tap confirms).
 
-A row that differs from a new install has a small dot. `Settings → Now` also shows the lyrics'
+A row that differs from a new install has a small dot. `Settings → About` also shows the lyrics'
 timing, how long ago the phone was heard, both protocol versions and the drawing quality, and says
 to update whichever app is older.
 
@@ -400,7 +401,7 @@ For measuring and capturing a watch with no hand on it, the demo intent also tak
 and profile builds only, `DemoHooks` in `WearActivity.kt`): `--ez motion false|true` sets
 Background → Moving background, `--es background kawarp|cover|song|black` the background style
 (both are saved, as if set in Settings), and `--es open transport|settings` opens the transport
-(it closes itself after nine seconds) or the settings:
+(it closes itself after nine seconds) or the settings (`settings/Text` and so on for one of its pages):
 
 ```sh
 adb shell am start -a com.tx24.spicyplayer.wear.DEMO --ez motion false --es open transport \

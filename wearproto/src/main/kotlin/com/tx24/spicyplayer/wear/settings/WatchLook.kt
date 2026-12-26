@@ -27,9 +27,9 @@ enum class BackgroundStyle(val label: String) {
 
 /** How much room a line leaves under it before the next one. */
 enum class LineSpacing(val label: String, val scale: Float) {
-    Compact("Compact", 0.62f),
-    Normal("Normal", 0.88f),
-    Airy("Airy", 1.15f),
+    Compact("Compact", 0.72f),
+    Normal("Normal", 1.05f),
+    Airy("Airy", 1.4f),
 }
 
 /** How many lines show at once: the one being sung, and how many around it. */

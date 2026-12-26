@@ -448,8 +448,9 @@ On branch `mobile/watch-parity`, after #17 (the phone polish, with #16) was merg
 - **From the phone:** its lyrics font, the volume, buffering, the next song, how a lookup is getting on, and
   the song's loudness for the moving background. Protocol version 2; a version 1 app on either side
   carries on without them (a new phone app was run with the old watch app on the real pair).
-- **Watch controls laid out again** after trying them on a Galaxy Watch 6: the ring at the rim, play dead centre,
-  larger targets, nothing that shifts. Break dots had grown with the space between lines and were larger
+- **Watch controls laid out again** after trying them on a Galaxy Watch 6, twice: the ring at the rim, play dead centre,
+  one button at the foot, touch areas of 48 dp, room between everything, nothing that shifts. More room
+  between the lyrics' lines too. The settings are a short menu with a page for each subject. Break dots had grown with the space between lines and were larger
   than the text; they're the phone's size now.
 - **Motion set to None no longer flashes.** Words lit whole and lines swapped in one frame, up to 0.75 s early.
 - **The thread at 10-20% of a core** (section 9) was the moving background following the animated cover, blurring

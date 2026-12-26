@@ -56,11 +56,9 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -138,11 +136,10 @@ internal val LocalInk = staticCompositionLocalOf { Ink.Neutral }
 internal val SpicyInk: Ink
     @Composable @ReadOnlyComposable get() = LocalInk.current
 
-/** The themed plate: a deep purple ramp with the logo's mark cropped big in a corner. */
+/** The themed plate: a deep purple ramp under lavender ink. */
 internal object Brand {
     val FIELD = Color(0xFF342057)
     val FIELD_DEEP = Color(0xFF23133E)
-    val MARK = Color(0xFF584383)
     val INK = Color(0xFFD9CAFF)
     val INK_MUTED = Color(0xFFB9AFD7)
     val CTA = Color(0xFFF1EDFE)
@@ -163,17 +160,6 @@ internal fun DrawScope.drawBrandRamp(degrees: Float = 165f) {
             end = Offset(c.x + dx * half, c.y + dy * half),
         ),
     )
-}
-
-/** The mark: [glyph] [width] across, its top-right corner at [right] and [top] from this one's, turned [degrees]. */
-internal fun DrawScope.drawBrandMark(glyph: VectorPainter, width: Float, right: Float, top: Float, degrees: Float) {
-    val intrinsic = glyph.intrinsicSize
-    val height = width * intrinsic.height / intrinsic.width
-    translate(size.width - right - width, top) {
-        rotate(degrees, Offset(width / 2f, height / 2f)) {
-            with(glyph) { draw(Size(width, height), 1f, ColorFilter.tint(Brand.MARK)) }
-        }
-    }
 }
 
 /**
@@ -354,6 +340,8 @@ internal fun GlassButton(
     contentDescription: String,
     size: Dp,
     modifier: Modifier = Modifier,
+    /** The area that takes the touch, round the glass. */
+    touch: Dp = size,
     content: @Composable () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
@@ -368,9 +356,7 @@ internal fun GlassButton(
     )
     Box(
         modifier
-            .size(size)
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .glassCircle { fill }
+            .size(touch)
             .semantics {
                 role = Role.Button
                 this.contentDescription = contentDescription
@@ -392,7 +378,12 @@ internal fun GlassButton(
                 }
             },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(
+            Modifier.size(size).graphicsLayer { scaleX = scale.value; scaleY = scale.value }.glassCircle { fill },
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
 }
 
 /**
@@ -504,7 +495,7 @@ private val ToggleTrackOn = Color.White.copy(alpha = 0.42f)
 private val ToggleKnobOff = Color(245, 245, 245).copy(alpha = 0.78f)
 
 /** The rounded corner the settings rows and plates share. */
-internal val RowShape = RoundedCornerShape(18.dp)
+internal val RowShape = RoundedCornerShape(26.dp)
 
 /** Provides [ink] to [content]. */
 @Composable

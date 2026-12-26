@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +38,6 @@ import com.tx24.spicyplayer.playback.SessionAccessService
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
 import com.tx24.spicyplayer.ui.components.LocalSettingsQuery
 import com.tx24.spicyplayer.ui.components.Searchable
-import com.tx24.spicyplayer.ui.components.SettingsSection
 import com.tx24.spicyplayer.ui.components.SpicyButton
 import com.tx24.spicyplayer.ui.components.ToggleRow
 import com.tx24.spicyplayer.ui.components.outlinedCard
@@ -84,13 +81,12 @@ internal fun WatchContent(player: PlayerUiState) {
         StatusCard(state, maxOf(now, state.lastSyncAtWallMs ?: 0L))
     }
     WatchLookSection(player, state, enabled = state.enabled)
-    SettingsSection(null) {
+    Card {
         ToggleRow(
             label = "Lyrics on the watch",
             checked = state.enabled,
             onCheckedChange = WearBridge::setEnabled,
             searchDescription = "Send lyrics to the watch",
-            icon = Icons.Rounded.DevicesOther,
         )
     }
 }

@@ -58,4 +58,6 @@ show() {
 show lyrics com.tx24.spicyplayer.wear.DEMO
 show transport com.tx24.spicyplayer.wear.DEMO --es open transport
 show settings com.tx24.spicyplayer.wear.DEMO --es open settings
+show settings-text com.tx24.spicyplayer.wear.DEMO --es open settings/Text
+show settings-controls com.tx24.spicyplayer.wear.DEMO --es open settings/Controls
 show untimed com.tx24.spicyplayer.wear.DEMO_STATIC

@@ -11,22 +11,36 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,16 +61,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -67,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.TimedWord
@@ -81,8 +100,10 @@ import com.tx24.spicyplayer.ui.components.SettingRow
 import com.tx24.spicyplayer.ui.components.SpicyBipolarSlider
 import com.tx24.spicyplayer.ui.components.SpicyButton
 import com.tx24.spicyplayer.ui.components.ToggleRow
+import com.tx24.spicyplayer.ui.components.outlinedCard
 import com.tx24.spicyplayer.ui.theme.SpicyColors
 import com.tx24.spicyplayer.ui.theme.SpicyMotion
+import com.tx24.spicyplayer.ui.theme.SpicyRadii
 import com.tx24.spicyplayer.ui.theme.SpicySpacing
 import com.tx24.spicyplayer.ui.theme.SpicyType
 import com.tx24.spicyplayer.wear.WatchLooks
@@ -109,7 +130,13 @@ import com.tx24.spicyplayer.wear.settings.WatchLook
 import kotlinx.coroutines.delay
 
 /** The watch's settings by what they're about; one group shows at a time, so the preview stays in view. */
-private enum class WatchTab(val label: String) { Text("Text"), Motion("Motion"), Words("Words"), Background("Background"), Use("Use") }
+private enum class WatchTab(val label: String, val icon: ImageVector) {
+    Text("Text", Icons.Rounded.FormatSize),
+    Motion("Motion", Icons.Rounded.AutoAwesome),
+    Words("Words", Icons.Rounded.Translate),
+    Backdrop("Backdrop", Icons.Rounded.Palette),
+    Controls("Controls", Icons.Rounded.TouchApp),
+}
 
 /** The watch as it looks now, and everything that can be set on it: Settings → Watch. */
 @Composable
@@ -119,65 +146,139 @@ internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled:
     var tab by rememberSaveable { mutableStateOf(WatchTab.Text) }
     // Searching finds the settings of every group.
     if (LocalSettingsQuery.current.isNotBlank()) {
-        WatchTab.entries.forEach { WatchTabRows(it, looks, state, enabled) }
+        WatchTab.entries.forEach { WatchTabRows(it, looks, state, player, enabled) }
         return
     }
     WatchPreview(state, player)
-    Text(
-        listOf(watch.watch?.name?.takeIf(String::isNotBlank) ?: "Your watch", WatchStatusText.title(watch)).joinToString("  ·  "),
-        style = SpicyType.Caption, color = SpicyColors.TextSecondary, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(bottom = SpicySpacing.S3),
-    )
-    WatchStatusText.lookNote(watch, state)?.let {
-        Text(it, style = SpicyType.Caption, color = SpicyColors.StatusWarning, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = SpicySpacing.S3))
+    Row(
+        Modifier.fillMaxWidth().padding(top = SpicySpacing.S2, bottom = SpicySpacing.S5),
+        horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S2, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(if (watch.watchOpen) SpicyColors.StatusSuccess else SpicyColors.TextTertiary, CircleShape))
+        Text(
+            listOf(watch.watch?.name?.substringBefore(" (")?.takeIf(String::isNotBlank) ?: "Your watch", WatchStatusText.title(watch)).joinToString("  ·  "),
+            style = SpicyType.Body, color = SpicyColors.TextSecondary,
+        )
     }
-    Segments(WatchTab.entries, tab, { it.label }, onPick = { tab = it })
-    Column(Modifier.fillMaxWidth().padding(top = SpicySpacing.S2)) { WatchTabRows(tab, looks, state, enabled) }
+    WatchStatusText.lookNote(watch, state)?.let {
+        Text(it, style = SpicyType.Caption, color = SpicyColors.StatusWarning, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = SpicySpacing.S5))
+    }
+    Tabs(tab) { tab = it }
+    Column(Modifier.fillMaxWidth().padding(top = SpicySpacing.S4)) { WatchTabRows(tab, looks, state, player, enabled) }
 }
 
 @Composable
-private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.State, enabled: Boolean) {
+private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.State, player: PlayerUiState, enabled: Boolean) {
     val row = LookRows(looks, state, enabled)
     when (tab) {
         WatchTab.Text -> {
-            row.Pick(LookSettings.textSize, "Size", TextSize.entries) { listOf("S", "M", "L", "XL", "XXL")[it.ordinal] }
-            row.Pick(LookSettings.linesShown, "Lines", LinesShown.entries) { (1 + it.beside * 2).toString() }
-            row.Pick(LookSettings.alignment, "Alignment", LyricAlignment.entries) { it.label }
-            row.Pick(LookSettings.lineSpacing, "Spacing", LineSpacing.entries) { it.label }
-            row.Pick(LookSettings.lineWidth, "Width", LineWidth.entries) { it.label }
-            val fonts = FontChoice.entries.filter { it != FontChoice.Phone || state.fontName != null && !state.fontTooBig }
-            row.Pick(LookSettings.font, "Font", fonts) { if (it == FontChoice.Phone) state.fontName ?: it.label else it.label }
-            row.Flip(LookSettings.followFontScale, "Follow the watch's font size")
+            Card {
+                row.Pick(LookSettings.textSize, "Size", TextSize.entries, { it.label }) { size, color ->
+                    Text("A", style = SpicyType.Body.copy(fontSize = (11 + size.ordinal * 3.5f).sp, fontWeight = FontWeight.Bold), color = color)
+                }
+                row.Pick(LookSettings.linesShown, "Lines on screen", LinesShown.entries, { (1 + it.beside * 2).toString() })
+                row.Pick(LookSettings.lineSpacing, "Spacing", LineSpacing.entries, { it.label })
+            }
+            Card {
+                val fonts = FontChoice.entries.filter { it != FontChoice.Phone || state.fontName != null && !state.fontTooBig }
+                row.Pick(LookSettings.font, "Font", fonts, { if (it == FontChoice.Phone) state.fontName ?: it.label else it.label })
+                row.Pick(LookSettings.alignment, "Alignment", LyricAlignment.entries, { it.label }) { alignment, color ->
+                    Icon(
+                        when (alignment) {
+                            LyricAlignment.Start -> Icons.AutoMirrored.Rounded.FormatAlignLeft
+                            LyricAlignment.Center -> Icons.Rounded.FormatAlignCenter
+                            LyricAlignment.End -> Icons.AutoMirrored.Rounded.FormatAlignRight
+                        },
+                        contentDescription = null, tint = color, modifier = Modifier.size(20.dp),
+                    )
+                }
+                row.Pick(LookSettings.lineWidth, "Width", LineWidth.entries, { it.label })
+                row.Flip(LookSettings.followFontScale, "Follow the watch's font size")
+            }
         }
         WatchTab.Motion -> {
-            row.Pick(LookSettings.effects, "Animations", EffectLevel.entries) { it.label }
-            row.Pick(LookSettings.motionStyle, "Style", MotionStyle.entries) { it.label }
-            row.Flip(LookSettings.glow, "Glow")
-            row.Flip(LookSettings.distanceBlur, "Distance blur")
-            row.Flip(LookSettings.fadePrevious, "Fade sung lines")
-            row.Flip(LookSettings.interludeDots, "Dots in breaks")
+            Card {
+                row.Pick(LookSettings.effects, "Animations", EffectLevel.entries, { it.label })
+                row.Pick(LookSettings.motionStyle, "Style", MotionStyle.entries, { it.label })
+            }
+            Card {
+                row.Flip(LookSettings.glow, "Glow")
+                row.Flip(LookSettings.fadePrevious, "Fade sung lines")
+                row.Flip(LookSettings.interludeDots, "Dots in breaks")
+                row.Flip(LookSettings.distanceBlur, "Distance blur")
+            }
         }
-        WatchTab.Words -> {
-            row.Pick(LookSettings.romanizationMode, "Romanization", RomanizationMode.entries) { it.name }
-            row.Pick(LookSettings.translationMode, "Translation", TranslationMode.entries) { it.name }
+        WatchTab.Words -> Card {
+            row.Pick(LookSettings.romanizationMode, "Romanization", RomanizationMode.entries, { it.name })
+            row.Pick(LookSettings.translationMode, "Translation", TranslationMode.entries, { it.name })
             row.Flip(LookSettings.backgroundVocals, "Background vocals")
         }
-        WatchTab.Background -> {
-            row.Pick(LookSettings.background, "Background", BackgroundStyle.entries) { listOf("Flowing", "Cover", "Colours", "Black")[it.ordinal] }
-            row.Flip(LookSettings.motion, "Moving")
-            row.Pick(LookSettings.backgroundDim, "Dim", BackgroundDim.entries) { it.label }
-            row.Pick(LookSettings.accent, "Accent", AccentStyle.entries) { it.name }
-        }
-        WatchTab.Use -> {
-            SettingRow(label = "Lyrics delay", stacked = true, enabled = enabled) {
-                SpicyBipolarSlider(state.look[LookSettings.delayMs], LookSettings.DELAY_RANGE, 50, { looks.pick(LookSettings.delayMs, it) }, unit = "ms", enabled = enabled)
+        WatchTab.Backdrop -> {
+            Card {
+                SettingRow(label = "Background", stacked = true, enabled = enabled, searchDescription = "Watch") {
+                    BackgroundTiles(state.look[LookSettings.background], player, enabled) { looks.pick(LookSettings.background, it) }
+                }
+                row.Flip(LookSettings.motion, "Moving")
             }
-            row.Flip(LookSettings.tapToSeek, "Tap a line to play from it")
-            row.Flip(LookSettings.haptics, "Haptics")
-            row.Flip(LookSettings.keepScreenOn, "Keep the screen on")
-            row.Pick(LookSettings.powerMode, "Power", PowerMode.entries) { it.name }
-            ToggleRow("Follow my phone's lyrics settings", state.follow, looks::setFollow, enabled = enabled, searchDescription = "Sync settings to the watch.")
-            MatchRow(looks, enabled)
+            Card {
+                row.Pick(LookSettings.backgroundDim, "Dim", BackgroundDim.entries, { it.label })
+                row.Pick(LookSettings.accent, "Accent", AccentStyle.entries, { it.name })
+            }
+        }
+        WatchTab.Controls -> {
+            Card {
+                SettingRow(label = "Lyrics delay", stacked = true, enabled = enabled) {
+                    SpicyBipolarSlider(state.look[LookSettings.delayMs], LookSettings.DELAY_RANGE, 50, { looks.pick(LookSettings.delayMs, it) }, unit = "ms", enabled = enabled)
+                }
+                row.Flip(LookSettings.tapToSeek, "Tap a line to play from it")
+                row.Flip(LookSettings.haptics, "Haptics")
+                row.Flip(LookSettings.keepScreenOn, "Keep the screen on")
+                row.Pick(LookSettings.powerMode, "Power", PowerMode.entries, { it.name })
+            }
+            Card {
+                ToggleRow("Follow my phone's lyrics settings", state.follow, looks::setFollow, enabled = enabled, searchDescription = "Sync settings to the watch.")
+                MatchRow(looks, enabled)
+            }
+        }
+    }
+}
+
+/** A few rows that belong together. Steps aside while searching, which shows single rows. */
+@Composable
+internal fun Card(content: @Composable () -> Unit) {
+    if (LocalSettingsQuery.current.isNotBlank()) return content()
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = SpicySpacing.S4).outlinedCard(tinted = true).padding(SpicySpacing.S2),
+        verticalArrangement = Arrangement.spacedBy(SpicySpacing.S1),
+    ) { content() }
+}
+
+/** The groups, each a glyph over its name. */
+@Composable
+private fun Tabs(chosen: WatchTab, onPick: (WatchTab) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S1)) {
+        WatchTab.entries.forEach { tab ->
+            val on = tab == chosen
+            val fill by animateColorAsState(if (on) SpicyColors.TintBgPressed else Color.Transparent, tween(SpicyMotion.FAST_MS), label = "tab")
+            val ink = if (on) SpicyColors.TextPrimary else SpicyColors.TextSecondary
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(SpicyRadii.Lg))
+                    .background(fill)
+                    .selectable(on, role = Role.Tab) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onPick(tab)
+                    }
+                    .padding(vertical = SpicySpacing.S3),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(tab.icon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+                Text(tab.label, style = SpicyType.Footnote.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1)
+            }
         }
     }
 }
@@ -185,9 +286,9 @@ private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.Sta
 /** The rows of one group: each shows what the watch has and sets it there. */
 private class LookRows(private val looks: WatchLooks, private val state: WatchLooks.State, private val enabled: Boolean) {
     @Composable
-    fun <T : Any> Pick(setting: LookSetting<T>, label: String, options: List<T>, name: (T) -> String) =
+    fun <T : Any> Pick(setting: LookSetting<T>, label: String, options: List<T>, name: (T) -> String, face: (@Composable (T, Color) -> Unit)? = null) =
         SettingRow(label = label, stacked = true, enabled = enabled, searchDescription = "Watch") {
-            Segments(options, state.look[setting], name, enabled) { looks.pick(setting, it) }
+            Segments(options, state.look[setting], name, enabled, face) { looks.pick(setting, it) }
         }
 
     @Composable
@@ -195,39 +296,91 @@ private class LookRows(private val looks: WatchLooks, private val state: WatchLo
         ToggleRow(label, state.look[setting], { looks.pick(setting, it) }, enabled = enabled, searchDescription = "Watch")
 }
 
-/** A few choices side by side, the chosen one lit: one tap, and the preview above shows what it did. */
+/** A few choices side by side, the chosen one lit: one tap, and the preview above shows what it did. [face] draws a choice in place of its [name]. */
 @Composable
-private fun <T : Any> Segments(options: List<T>, chosen: T, name: (T) -> String, enabled: Boolean = true, onPick: (T) -> Unit) {
+private fun <T : Any> Segments(
+    options: List<T>,
+    chosen: T,
+    name: (T) -> String,
+    enabled: Boolean,
+    face: (@Composable (T, Color) -> Unit)?,
+    onPick: (T) -> Unit,
+) {
     val haptics = LocalHapticFeedback.current
-    Row(
-        Modifier.fillMaxWidth().clip(CircleShape).background(SpicyColors.TintBg).border(1.dp, SpicyColors.Hairline, CircleShape).padding(3.dp).selectableGroup(),
-    ) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(SpicyRadii.Lg)).background(SpicyColors.TintBg).padding(4.dp).selectableGroup()) {
         options.forEach { option ->
             val on = option == chosen
             val fill by animateColorAsState(if (on) SpicyColors.Accent else Color.Transparent, tween(SpicyMotion.FAST_MS), label = "segment")
+            val ink = if (on) SpicyColors.TextOnFill else SpicyColors.TextSecondary
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 38.dp)
-                    .clip(CircleShape)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(SpicyRadii.Md))
                     .background(fill)
                     .selectable(on, enabled = enabled, role = Role.RadioButton) {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         if (!on) onPick(option)
                     }
-                    .padding(horizontal = 4.dp),
+                    .then(if (face != null) Modifier.semantics { contentDescription = name(option) } else Modifier)
+                    .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                if (face != null) face(option, ink)
+                else Text(name(option), style = SpicyType.Caption.copy(fontWeight = FontWeight.Medium), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The backgrounds as they look, rather than by name alone. */
+@Composable
+private fun BackgroundTiles(chosen: BackgroundStyle, player: PlayerUiState, enabled: Boolean, onPick: (BackgroundStyle) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val cover = remember(player.artwork) { player.artwork?.asImageBitmap() }
+    val shape = RoundedCornerShape(SpicyRadii.Lg)
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S3)) {
+        BackgroundStyle.entries.forEach { style ->
+            val on = style == chosen
+            Column(
+                Modifier.weight(1f).selectable(on, remember { MutableInteractionSource() }, indication = null, enabled = enabled, role = Role.RadioButton) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (!on) onPick(style)
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(SpicySpacing.S2),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .border(2.dp, if (on) SpicyColors.Accent else Color.Transparent, shape)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(SpicyRadii.Md))
+                        .background(Color.Black)
+                        .border(1.dp, SpicyColors.Hairline, RoundedCornerShape(SpicyRadii.Md)),
+                ) {
+                    when (style) {
+                        BackgroundStyle.Kawarp -> Box(Modifier.fillMaxSize().background(FLOWING))
+                        BackgroundStyle.Cover -> cover?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            ?: Icon(Icons.Rounded.Album, contentDescription = null, tint = SpicyColors.TextSecondary, modifier = Modifier.align(Alignment.Center).size(26.dp))
+                        BackgroundStyle.Song -> Box(Modifier.fillMaxSize().background(COLOURS))
+                        BackgroundStyle.Black -> Unit
+                    }
+                }
                 Text(
-                    name(option),
-                    style = SpicyType.Footnote.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (on) SpicyColors.TextOnFill else SpicyColors.TextSecondary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    listOf("Flowing", "Cover", "Colours", "Black")[style.ordinal],
+                    style = SpicyType.Footnote.copy(fontWeight = FontWeight.Medium),
+                    color = if (on) SpicyColors.TextPrimary else SpicyColors.TextSecondary,
+                    maxLines = 1,
                 )
             }
         }
     }
 }
+
+private val FLOWING = Brush.sweepGradient(listOf(Color(0xFF7A3FF2), Color(0xFFE0559B), Color(0xFFF0A04B), Color(0xFF2E6FD8), Color(0xFF7A3FF2)))
+private val COLOURS = Brush.verticalGradient(listOf(Color(0xFF6D4BC4), Color(0xFF1D1238)))
 
 @Composable
 private fun MatchRow(looks: WatchLooks, enabled: Boolean) {
@@ -238,7 +391,7 @@ private fun MatchRow(looks: WatchLooks, enabled: Boolean) {
             done = false
         }
     }
-    SettingRow(label = "Reset the watch to match my phone", enabled = enabled) {
+    SettingRow(label = "Match my phone again", enabled = enabled, searchDescription = "Reset the watch") {
         SpicyButton(if (done) "Done" else "Reset", onClick = { looks.matchPhone(); done = true }, enabled = enabled && !done)
     }
 }
@@ -415,7 +568,7 @@ private val SAMPLE_LINES = listOf(
 )
 
 /** About a 44 mm watch's size on the phone's screen. */
-private const val PREVIEW_DP = 216f
+private const val PREVIEW_DP = 236f
 /** The column stays this far inside the circle, as on the watch. */
 private const val MAX_COLUMN_SHARE = 0.85f
 private const val UNSUNG = 0.42f
