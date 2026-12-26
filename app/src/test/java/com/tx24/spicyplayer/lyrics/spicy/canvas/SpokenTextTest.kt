@@ -27,4 +27,9 @@ class SpokenTextTest {
     @Test fun theRomanizationShownIsRead() {
         assertEquals("ab there", spokenText(words, romanized = true))
     }
+
+    @Test fun aLineWithOnlyRomanizationIsReadByIt() {
+        val only = listOf(Word("", 0, 1, romanizedText = "sora"), Word("", 1, 2, romanizedText = "wa"))
+        assertEquals("sora wa", spokenText(only, romanized = false))
+    }
 }

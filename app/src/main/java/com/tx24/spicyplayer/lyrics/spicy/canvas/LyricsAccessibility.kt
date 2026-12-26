@@ -108,10 +108,14 @@ internal fun spokenCredits(lines: List<FooterLine>): String = lines.joinToString
     (listOf(line.text) + line.parts.map { it.text }).filter(String::isNotBlank).joinToString(", ")
 }
 
-/** A line's words as read aloud: glued syllables joined, the rest spaced. */
+/**
+ * A line's words as read aloud: glued syllables joined, the rest spaced. A line with nothing but
+ * its romanization is read by that, as it's drawn.
+ */
 internal fun spokenText(words: List<Word>, romanized: Boolean): String = buildString {
+    val romanize = romanized || words.none { it.text.isNotBlank() }
     for (word in words) {
-        val text = (if (romanized) word.romanizedText else null) ?: word.text
+        val text = (if (romanize) word.romanizedText else null) ?: word.text
         if (isNotEmpty() && !word.isPartOfWord && text.isNotEmpty()) append(' ')
         append(text)
     }

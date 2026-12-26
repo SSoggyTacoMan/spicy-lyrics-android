@@ -637,6 +637,8 @@ internal object NowPlayingHolder {
         // A translation of the lyrics being looked up again would only come back over them.
         lookedUp = null
         translationJob?.cancel()
+        // An older lookup of the same song (before its Spotify ID was known, say) mustn't land over this one.
+        lookupJob?.cancel()
         lookupJob = scope?.launch {
             val result = lookup.lookUp(request, romanize, manual, force)
             if (songKey != key || leads.isNotEmpty()) return@launch

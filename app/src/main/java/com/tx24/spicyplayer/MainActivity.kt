@@ -1230,7 +1230,7 @@ private fun LyricsApp(
                 // The Cover Art background's animated cover; a stream that fails is forgotten, like the header's.
                 val backgroundMotionQuery = MotionCoverQuery(state.artist, state.album, state.title)
                 val backgroundMotionUrl = rememberMotionCoverUrl(
-                    backgroundType == BackgroundType.CoverArt && settings.animatedBackground && !lowPerformance,
+                    backgroundType == BackgroundType.CoverArt && settings.animatedBackground && !lowPerformance && !animationsRemoved,
                     backgroundMotionQuery,
                 )
                 var failedBackgroundMotionUrl by remember { mutableStateOf<String?>(null) }
@@ -1252,14 +1252,16 @@ private fun LyricsApp(
                 val coverOnStage = (stageOn && shownStagePicture !is StagePicture.Canvas) ||
                     (headerExpanded && shownPortrait != null && shownPortrait !is StagePicture.Canvas)
                 val backgroundAmbientUrl = heldCanvasUrl?.takeIf { canvasBackground && !coverOnStage }
+                // With animations removed no video plays behind the lyrics: the still background stays.
+                val wantedAmbientUrl = (stageAmbientUrl ?: backgroundAmbientUrl).takeIf { !animationsRemoved }
                 val ambientShown by animateFloatAsState(
-                    if (stageAmbientUrl != null || backgroundAmbientUrl != null) 1f else 0f,
+                    if (wantedAmbientUrl != null) 1f else 0f,
                     tween(STAGE_FADE_MS, easing = StageEaseOut),
                     label = "canvasAmbient",
                 )
                 // Fading out, it keeps what it showed.
                 var ambientUrl by remember { mutableStateOf<String?>(null) }
-                (stageAmbientUrl ?: backgroundAmbientUrl)?.let { ambientUrl = it }
+                wantedAmbientUrl?.let { ambientUrl = it }
                 // Portrait, with the big cover up: the song's canvas fills the screen in its place,
                 // or its cover spreads edge to edge.
                 val immersiveShown by animateFloatAsState(
@@ -1879,9 +1881,10 @@ private fun PipLyrics(
             else 1f
         // The floating window has its own lyrics size, apart from the full screen's.
         val fontScale = windowScale * (settings.pipLyricsSize / 100f) * staticBoost
+        val animationsRemoved = rememberAnimationsRemoved()
         // The Canvas background, as on the full screen.
         val canvasShown by animateFloatAsState(
-            if (settings.canvasBackground && !lowPerformance && canvasUrl != null) 1f else 0f,
+            if (settings.canvasBackground && !lowPerformance && !animationsRemoved && canvasUrl != null) 1f else 0f,
             tween(STAGE_FADE_MS, easing = StageEaseOut),
             label = "pipCanvas",
         )
@@ -1893,7 +1896,7 @@ private fun PipLyrics(
             modifier = Modifier.fillMaxSize(),
             type = settings.backgroundType,
             // Held still once the Canvas backdrop covers it, as on the full screen.
-            animate = !lowPerformance && !settings.staticBackground && !rememberAnimationsRemoved() && canvasShown < 1f,
+            animate = !lowPerformance && !settings.staticBackground && !animationsRemoved && canvasShown < 1f,
             blurDp = settings.backgroundBlurFor(settings.backgroundType),
             artistHeaderUrl = state.artistHeaderUrl,
             artistHeaderPending = state.artistHeaderPending,

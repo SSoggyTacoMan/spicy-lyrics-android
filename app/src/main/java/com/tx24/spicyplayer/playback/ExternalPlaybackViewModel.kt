@@ -1948,6 +1948,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         pendingCommand = null
         pendingSkip = null
         lyricsJob?.cancel()
+        rerenderJob?.cancel()
         extrasJob?.cancel()
         clock.reset(SystemClock.elapsedRealtime())
         awaitingTrackReport = false

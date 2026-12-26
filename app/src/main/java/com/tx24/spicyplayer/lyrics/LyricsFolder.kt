@@ -83,9 +83,17 @@ class LyricsFolder(private val context: Context, private val indexFile: File) {
     fun lyrics(title: String, artist: String): String? {
         val tree = tree ?: return null
         ensureLoaded()
-        val file = LyricsFolderIndex.find(files, title, artist) ?: return null
-        val text = read(tree, file.id) ?: return null
-        return if (file.name.endsWith(".lrc", ignoreCase = true) || LrcConverter.isLrc(text)) LrcConverter.toTtml(text) else text
+        // One that can't be read, or is too big, gives way to the next file for the song.
+        var left = files
+        while (true) {
+            val file = LyricsFolderIndex.find(left, title, artist) ?: return null
+            val text = read(tree, file.id)
+            if (text == null) {
+                left = left - file
+                continue
+            }
+            return if (file.name.endsWith(".lrc", ignoreCase = true) || LrcConverter.isLrc(text)) LrcConverter.toTtml(text) else text
+        }
     }
 
     private fun ensureLoaded() = synchronized(lock) {
