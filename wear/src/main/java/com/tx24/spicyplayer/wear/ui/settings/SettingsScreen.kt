@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,6 +79,7 @@ import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.theme.Glyphs
 import com.tx24.spicyplayer.wear.ui.theme.Ink
+import com.tx24.spicyplayer.wear.ui.theme.LocalWatchMetrics
 import com.tx24.spicyplayer.wear.ui.theme.RowShape
 import com.tx24.spicyplayer.wear.ui.theme.SpicyInk
 import com.tx24.spicyplayer.wear.ui.theme.SpicyMenuRow
@@ -121,7 +123,7 @@ internal fun SettingsMenu(settings: WearSettings, state: WatchRepository.State, 
 
 /** How a page's settings stand, in a few words. */
 private fun summary(page: SettingsPage, settings: WearSettings, state: WatchRepository.State): String = when (page) {
-    SettingsPage.Text -> "${settings.textSize.label}, ${settings.linesShown.label.lowercase()}"
+    SettingsPage.Text -> "${settings.textSize.label}, ${1 + settings.linesShown.beside * 2} ${if (settings.linesShown == LinesShown.One) "line" else "lines"}"
     SettingsPage.Motion -> if (settings.reducedMotion || settings.effects == EffectLevel.None) "None" else "${settings.motionStyle.label}, ${settings.effects.label.lowercase()}"
     SettingsPage.Words -> listOfNotNull(
         "romanized".takeIf { settings.romanizationMode != RomanizationMode.Off },
@@ -152,12 +154,15 @@ internal fun SettingsPageScreen(page: SettingsPage, settings: WearSettings, stat
 private fun SettingsList(title: String, rows: ScalingLazyListScope.() -> Unit) {
     WithInk(Ink.Purple) {
         AppScaffold {
-            val listState = rememberScalingLazyListState()
-            ScreenScaffold(scrollState = listState, timeText = { TimeText() }) { padding ->
+            val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+            val d = LocalWatchMetrics.current.diameterDp.dp
+            ScreenScaffold(scrollState = listState, timeText = { TimeText() }) {
                 ScalingLazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().drawBehind { drawBrandRamp() },
-                    contentPadding = padding,
+                    // Starts at its title, under the clock, and ends with room to bring the last row up.
+                    autoCentering = null,
+                    contentPadding = PaddingValues(start = d * 0.07f, end = d * 0.07f, top = d * 0.18f, bottom = d * 0.28f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -236,7 +241,7 @@ private fun ScalingLazyListScope.backgroundRows(settings: WearSettings) {
 
 private fun ScalingLazyListScope.controlRows(settings: WearSettings) {
     item { DelayStepper(settings) }
-    item { SpicyToggleRow("Tap a line to seek", settings.tapToSeek, changed = settings.tapToSeek != Defaults.tapToSeek) { settings.tapToSeek = it } }
+    item { SpicyToggleRow("Tap to seek", settings.tapToSeek, changed = settings.tapToSeek != Defaults.tapToSeek) { settings.tapToSeek = it } }
     item { SpicyToggleRow("Keep the screen on", settings.keepScreenOn, changed = settings.keepScreenOn != Defaults.keepScreenOn) { settings.keepScreenOn = it } }
     item { SpicyToggleRow("Haptics", settings.haptics, changed = settings.haptics != Defaults.haptics) { settings.haptics = it } }
     if (settings.haptics) item { HapticPreviewButton() }
