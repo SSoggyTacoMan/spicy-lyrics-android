@@ -42,10 +42,11 @@ import com.tx24.spicyplayer.ui.theme.SpicyMotion
 
 /**
  * The small line that says which device the music plays on, while it's followed through Spotify
- * Connect. It sits under the song in the header, or by the timeline when [headerAlpha] is null.
+ * Connect; [short] is for where that doesn't fit. It sits under the song in the header, or by the
+ * timeline when [headerAlpha] is null.
  */
 @Stable
-class PlayingOn(val text: String, val headerAlpha: (() -> Float)?, val onOpen: () -> Unit)
+class PlayingOn(val text: String, val short: String, val headerAlpha: (() -> Float)?, val onOpen: () -> Unit)
 
 /** The line to show now; null when the music isn't on another device, or the line is off. */
 @Stable
@@ -98,11 +99,13 @@ internal fun PlayingOnLine(
         ) {
             val color = Color.White.copy(alpha = 0.6f)
             Icon(Icons.Rounded.Devices, null, Modifier.size(with(LocalDensity.current) { (size * 1.15f).toDp() }), tint = color)
+            var tight by remember(shown) { mutableStateOf(false) }
             Text(
-                shown.text,
+                if (tight) shown.short else shown.text,
                 style = style.copy(fontSize = size, lineHeight = size * 1.3f, color = color),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow) tight = true },
             )
         }
     }

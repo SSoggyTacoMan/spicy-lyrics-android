@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -446,7 +447,7 @@ internal fun HeaderMetadata(
             LocalPlayingOn.current.current?.takeIf { it.headerAlpha != null },
             artistsStyle,
             (artistsStyle.fontSize.value * PLAYING_ON_SCALE).coerceAtLeast(11f).sp,
-            Modifier.padding(
+            Modifier.widthIn(max = with(density) { artistsWidthPx.toDp() }).padding(
                 start = if (centered) 0.dp else with(density) { HeaderMarquee.spanStartPaddingPx(artistsWidthPx).toDp() },
                 end = if (centered) 0.dp else with(density) { HeaderMarquee.spanEndPaddingPx(artistsWidthPx).toDp() },
             ),

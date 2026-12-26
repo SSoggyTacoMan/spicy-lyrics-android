@@ -1201,19 +1201,23 @@ private fun LyricsApp(
                 // Where the music plays, when it's followed on another device: by the timeline, or in
                 // the header where that's asked for or the timeline has no room for it (landscape).
                 val remote by remember { SpotifyRemote.get(context) }.state.collectAsState()
-                val playingOnText = (remote.link as? RemoteLink.Connected)
+                val playingOnDevice = (remote.link as? RemoteLink.Connected)
                     ?.takeIf { it.song != null && state.sourcePackage == context.packageName && settings.playingOn != PlayingOnPosition.Off }
-                    ?.let { if (it.device.isBlank()) "Spotify Connect" else "Spotify Connect · ${it.device}" }
+                    ?.device
                 val playingOnAlways = settings.playingOn == PlayingOnPosition.Always
                 val playingOnState = LocalPlayingOn.current
-                val playingOn = remember(playingOnText, playingOnAlways, landscape, hideHeader) {
-                    playingOnText?.let { text ->
+                val playingOn = remember(playingOnDevice, playingOnAlways, landscape, hideHeader) {
+                    playingOnDevice?.let { device ->
                         val headerAlpha: (() -> Float)? = when {
                             playingOnAlways && (landscape || !hideHeader) -> { { 1f } }
                             landscape -> { { controlsShown } }
                             else -> null
                         }
-                        PlayingOn(text, headerAlpha) {
+                        PlayingOn(
+                            text = if (device.isBlank()) "Spotify Connect" else "Spotify Connect · $device",
+                            short = device.ifBlank { "Spotify Connect" },
+                            headerAlpha = headerAlpha,
+                        ) {
                             whenUnlocked {
                                 settingsPages = listOf(SettingsPage.Advanced, SettingsPage.SpotifyRemote)
                                 showSettings = true
