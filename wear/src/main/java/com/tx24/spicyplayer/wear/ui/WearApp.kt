@@ -55,10 +55,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1218,7 +1221,15 @@ private fun Player(
         val title = scrubbing?.let { time(it.coerceIn(0f, 1f) * duration) }
             ?: state.track?.title.orEmpty().ifEmpty { "Nothing playing" }
         val artist = scrubLine?.second ?: state.track?.artist.orEmpty().ifEmpty { state.track?.playerName.orEmpty() }
-        val roll = if (settings.reducedMotion) Modifier else Modifier.basicMarquee(iterations = 2, initialDelayMillis = 1_500)
+        val roll = if (settings.reducedMotion) Modifier else Modifier
+            // A name too long for its line rolls by, fading at both ends.
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(ROLL_FADE, blendMode = BlendMode.DstIn)
+            }
+            .basicMarquee(iterations = 2, initialDelayMillis = 1_500)
+            .padding(horizontal = d * 0.05f)
         Text(
             // While the ring is dragged, where it is and the line sung there stand in for the names.
             text = title,
@@ -1227,7 +1238,7 @@ private fun Player(
             ),
             maxLines = 1,
             overflow = if (settings.reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(d * 0.62f).then(roll),
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(d * 0.68f).then(roll),
         )
         Text(
             text = artist,
@@ -1534,6 +1545,7 @@ private const val HINT_MS = 5_000L
 /** How long the song has to be on its way before the play button says so. */
 private const val BUFFERING_AFTER_MS = 400L
 private const val VOLUME_ARC_DP = 5f
+private val ROLL_FADE = Brush.horizontalGradient(0f to Color.Transparent, 0.08f to Color.Black, 0.92f to Color.Black, 1f to Color.Transparent)
 private const val VOLUME_ARC_SWEEP = 70f
 private const val PLAYER_MAX_FONT_SCALE = 1.15f
 /** Below this the player has no room for a second title line, the source or a larger font. */

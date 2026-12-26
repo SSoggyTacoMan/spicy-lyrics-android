@@ -56,7 +56,7 @@ import kotlinx.coroutines.delay
 private const val RECHECK_MS = 15_000L
 
 /**
- * Settings → Device → Watch: how the watch is doing, whether the phone sends it the song and its
+ * Settings → Watch: how the watch is doing, whether the phone sends it the song and its
  * lyrics, and how they look on the wrist ([WatchLookSection]).
  */
 @Composable

@@ -225,7 +225,7 @@ holder follows the player only while a lyric widget is placed or the watch app i
 **Phone**
 - `WearBridge`: song + cover + blurred cover + lyrics + clock; nothing when no watch.
 - `WearCommandService`: transport commands, hello/bye/ping.
-- Settings → Device → Watch: on/off, status dot, romanize for the watch, build-pairing notes.
+- Settings → Watch: on/off, status dot, romanize for the watch, build-pairing notes.
 - Session picker fix: a buffering Connect player beats a paused local one.
 
 ### 3.9 Fidelity and small features (this pass)
@@ -338,7 +338,7 @@ here has been seen on a device: see *Needs user* under P0.
   "paired" flag: devices connected now, the ones with the app in reach, each open watch and when it
   was last heard, both protocol versions, the last song and sync, the last error. A watch closes on
   its own timer after 55 s of silence, and the player is let go unless a widget or another watch
-  wants it. Settings → Device → Watch opens on a live status card with one action per state; the
+  wants it. Settings → Watch opens on a live status card with one action per state; the
   Device row and Copy debug info read the same state.
 - **Sending.** One send at a time off the main thread, with waiting clocks replaced; pictures and
   lyrics packed once; the lyrics no longer rebuilt for every line sung; clock DataItems only on a
@@ -650,7 +650,7 @@ watch settings, and the phone was never touched.
   the paired debug phone for the lookup.
 - Touch feel: tap-to-seek, crown scrolling and the sync nudge by hand.
 - The phone half (3.18), with the paired debug builds:
-  - Settings → Device → Watch goes through its states: notification access off and on, watch app
+  - Settings → Watch goes through its states: notification access off and on, watch app
     opened and closed, watch out of reach and back, Bluetooth off, a watch without the app. TalkBack
     reads the card once per change.
   - Closing the watch app by force (no bye) shows it closed within a minute, and the player is let go.

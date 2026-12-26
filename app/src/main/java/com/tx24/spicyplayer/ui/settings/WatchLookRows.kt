@@ -111,7 +111,7 @@ import kotlinx.coroutines.delay
 /** The watch's settings by what they're about; one group shows at a time, so the preview stays in view. */
 private enum class WatchTab(val label: String) { Text("Text"), Motion("Motion"), Words("Words"), Background("Background"), Use("Use") }
 
-/** The watch as it looks now, and everything that can be set on it: Settings → Device → Watch. */
+/** The watch as it looks now, and everything that can be set on it: Settings → Watch. */
 @Composable
 internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled: Boolean) {
     val looks = WearBridge.looks
@@ -140,7 +140,7 @@ private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.Sta
     val row = LookRows(looks, state, enabled)
     when (tab) {
         WatchTab.Text -> {
-            row.Pick(LookSettings.textSize, "Size", TextSize.entries) { listOf("XS", "S", "M", "L", "XL")[it.ordinal] }
+            row.Pick(LookSettings.textSize, "Size", TextSize.entries) { listOf("S", "M", "L", "XL", "XXL")[it.ordinal] }
             row.Pick(LookSettings.linesShown, "Lines", LinesShown.entries) { (1 + it.beside * 2).toString() }
             row.Pick(LookSettings.alignment, "Alignment", LyricAlignment.entries) { it.label }
             row.Pick(LookSettings.lineSpacing, "Spacing", LineSpacing.entries) { it.label }

@@ -382,21 +382,27 @@ internal class WatchRepository private constructor(private val context: Context)
         }
     }
 
-    private fun sendHello(quiet: Boolean = false) = send(
-        WearCommand(
-            WearCommandType.HELLO,
-            arg = WearProtocol.VERSION.toLong(),
-            flags = helloFlags() or if (romanizationWanted) WearCommand.WANTS_ROMANIZATION else 0,
-        ),
-        quiet,
-    )
+    /** A HELLO of ours is out, so the phone's is an answer to it. */
+    private var greeting = false
+
+    private fun sendHello(quiet: Boolean = false) {
+        greeting = true
+        val flags = helloFlags() or if (romanizationWanted) WearCommand.WANTS_ROMANIZATION else 0
+        send(WearCommand(WearCommandType.HELLO, arg = WearProtocol.VERSION.toLong(), flags = flags), quiet)
+    }
 
     /** The phone answered a HELLO, or says it answers again after being switched back on. */
     private fun onPhoneHello(version: Int) {
         phoneProtocol = version
         phone = phone.copy(phoneProtocol = version)
         look?.let(::tellLook)
-        if (!phone.phoneOff) return
+        // The phone's app started again while this one was open: it knows nothing of this watch yet.
+        val answer = greeting
+        greeting = false
+        if (!phone.phoneOff) {
+            if (!answer) askForState()
+            return
+        }
         phone = phone.copy(phoneOff = false)
         askForState()
     }

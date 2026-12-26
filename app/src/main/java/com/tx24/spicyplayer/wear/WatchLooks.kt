@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * The watch's settings, shown and set on the phone: what the watch has, what was picked for it on
- * Settings → Device → Watch, and what the phone's own settings suggest ([PhoneLookDefaults]). Kept in
+ * Settings → Watch, and what the phone's own settings suggest ([PhoneLookDefaults]). Kept in
  * the `wear_look` store, on the device. Main thread.
  */
 internal class WatchLooks(private val context: Context, private val onChange: () -> Unit) {

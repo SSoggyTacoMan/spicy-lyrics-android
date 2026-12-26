@@ -51,7 +51,7 @@ internal object WatchStatusText {
 
     /** What keeps the watch from looking as it's shown here; null when nothing does. */
     fun lookNote(state: WatchState, look: WatchLooks.State): String? = when {
-        !state.watchOpen -> null
+        !state.watchOpen || state.protocolVersion == null -> null
         !state.takesExtras -> "Update the watch app to set these from here."
         state.helloFlags and WearCommand.NO_SHADER != 0 && look.look[LookSettings.background] == BackgroundStyle.Kawarp ->
             "This watch shows Kawarp as a still cover."

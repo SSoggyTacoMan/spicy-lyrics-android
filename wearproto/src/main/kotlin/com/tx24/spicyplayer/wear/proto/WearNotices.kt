@@ -28,7 +28,7 @@ object WearNotices {
     fun noLyrics(title: String, artist: String) = WearNotice(NoticeKind.NoLyrics.title, "$title · $artist")
 
     /** The watch is switched off in the phone's settings. */
-    val switchedOff = WearNotice("Turned off on your phone", "Turn on Settings → Device → Watch there.")
+    val switchedOff = WearNotice("Turned off on your phone", "Turn on Settings → Watch there.")
 
     /** Why a tap on the transport did nothing. */
     fun of(refusal: WearRefusal): String = when (refusal) {

@@ -316,6 +316,8 @@ internal object WearBridge : WatchFeed {
             sendLook()
         } else {
             change(WatchEvent.Heard(nodeId, now, wall))
+            // Heard from with the app just started here: a hello has it say what it is and wants.
+            if (reopened) answer(nodeId, hello())
         }
         scheduleExpiry()
         if (state.value.nodeOf(nodeId) == null) findWatches()

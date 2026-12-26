@@ -87,6 +87,8 @@ import com.tx24.spicyplayer.translation.TranslationLanguages
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.tx24.spicyplayer.wear.WearBridge
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.runtime.CompositionLocalProvider
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
@@ -181,7 +183,7 @@ internal enum class SettingsPage(
     Sources("Sources"),
     Device("Device"),
     FloatingLyrics("Floating lyrics", parent = Device),
-    Watch("Watch", parent = Device),
+    Watch("Watch"),
     Advanced("Advanced"),
     /** Opened from the About card. */
     Changelog("Changelog", searchable = false),
@@ -773,6 +775,11 @@ private fun HomeGroups(state: PlayerUiState, settings: AppSettings, updater: Upd
                 "haptics to the music".takeIf { settings.musicHaptics },
             ).joinToString(),
         ) { onOpen(SettingsPage.Device) }
+        GroupDivider()
+        val watch by WearBridge.state.collectAsState()
+        // Which watches there are isn't told, only asked.
+        LaunchedEffect(Unit) { WearBridge.refresh() }
+        GroupRow(Icons.Rounded.Watch, SettingsPage.Watch.title, WatchStatusText.summary(watch)) { onOpen(SettingsPage.Watch) }
         GroupDivider()
         GroupRow(Icons.Rounded.Tune, SettingsPage.Advanced.title, "Updates, cache and diagnostics") { onOpen(SettingsPage.Advanced) }
     }

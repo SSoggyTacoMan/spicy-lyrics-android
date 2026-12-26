@@ -131,7 +131,7 @@ The watch app is not standalone: it needs the phone app with notification access
 
 ## The watch's settings, on the phone
 
-Settings → Device → Watch shows the watch's screen with the song that's on, and under it the watch's own
+Settings → Watch shows the watch's screen with the song that's on, and under it the watch's own
 settings as they are now, to change from there. `LookSettings` in `:wearproto` lists the ones both sides
 know; `LookMetrics` gives both the same sizes, so the preview is honest.
 
@@ -297,7 +297,7 @@ Without the grant nothing of this runs and the watch follows the phone exactly a
 source, the lyrics' credit line (provider, who uploaded or made it) and its songwriters, and
 shows the grant command when it isn't given.
 
-## On the phone: Settings → Device → Watch
+## On the phone: Settings → Watch
 
 The page opens on a card that says how the watch is doing, kept current from `WearBridge.state`:
 
