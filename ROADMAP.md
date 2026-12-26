@@ -935,7 +935,9 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
       Review `WatchDataService`, tile, complication and ambient
       for safety on missing assets/settings/clock; fuzz `WearCodec` decode with truncated and
       corrupt payloads in unit tests; unknown protocol fields are ignored gracefully.
-- [~] **CI test matrix.** *(3.19: `tools/wear_smoke.sh` opens each screen on Wear OS 3 (API 30) and 6 (API 36) emulators in `android-ci.yml`.)* Keep timeline/animator/scroll/display unit tests and add emulator smoke
+- [x] **CI test matrix.** *(3.19, merged in #15: `tools/wear_smoke.sh` opens each screen on Wear OS 3
+      (API 30) and 6 (API 36) emulators in `android-ci.yml`; both passed. Newer Wear OS images are
+      not covered, and hardware quirks wait for a real watch.)* Keep timeline/animator/scroll/display unit tests and add emulator smoke
       runs at the min SDK (30) and latest Wear OS; record hardware quirks (Galaxy Watch W930,
       Pixel Watch) in `docs/wear.md`.
 - [x] **Diagnostics export.** *(3.19: Copy diagnostics)* A debug/profile "Copy diagnostics" row in Settings with bridge

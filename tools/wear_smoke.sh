@@ -24,6 +24,7 @@ retry() {
   "$@"
 }
 shot() { "${A[@]}" exec-out screencap -p > "$1"; }
+connected() { [ "$("${A[@]}" get-state 2>/dev/null)" = device ]; }
 
 mkdir -p "$OUT"
 retry "${A[@]}" install -r "$APK" >/dev/null
@@ -40,6 +41,8 @@ show() {
   sleep 10
   # A picture to look at; the emulator refusing one isn't the app failing.
   retry shot "$OUT/$name.png" || echo "$name: no screenshot" >&2
+  # Stop here if it's gone: some adb commands wait for ever for a device to come back.
+  retry connected || { echo "$name: the emulator or watch is gone" >&2; exit 1; }
   # Read whole: a pipe into grep -q can fail under pipefail when it did find the crash.
   local crashes
   crashes="$(retry "${A[@]}" logcat -d -b crash)"

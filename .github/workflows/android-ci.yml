@@ -70,7 +70,7 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           # Makes this machine's adb key, which the emulator must have at boot to trust it.
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim -gpu lavapipe > emulator.log 2>&1 &
           emulator=$!
           booted() { [ "$(timeout 20 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
           # Stop as soon as the emulator dies, and say why.
