@@ -997,6 +997,8 @@ private fun Player(
     fun tap() { if (haptics) haptic.performHapticFeedback(WatchHaptics.Confirm) }
     val ink = Ink.Neutral
     val playing = state.clock?.playing == true
+    // With no song there is nothing for the transport to act on.
+    val controllable = state.track != null
     val canSeek = state.clock?.canSeek == true
     val duration = state.track?.durationMs ?: 0L
     val ringInsetPx = with(density) { metrics.ringInsetDp.dp.toPx() }
@@ -1225,7 +1227,7 @@ private fun Player(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val slot = Modifier.weight(1f).height(metrics.touchDp.dp)
                 TransportButton(
-                    previousGlyph, skipWidth, SKIP_ASPECT, "Previous", slot, rotate = true, haptics = haptics,
+                    previousGlyph, skipWidth, SKIP_ASPECT, "Previous", slot, rotate = true, haptics = haptics, enabled = controllable,
                 ) {
                     moveOn(previousMove)
                     onInteract()
@@ -1234,13 +1236,13 @@ private fun Player(
                 TransportButton(
                     playGlyph, skipWidth * (9.25f / 12f), PAUSE_ASPECT,
                     (if (playing) "Pause" else "Play") + state.track?.playerName?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
-                    slot, haptics = haptics,
+                    slot, haptics = haptics, enabled = controllable,
                 ) {
                     onInteract()
                     repository.command(WearCommandType.PLAY_PAUSE)
                 }
                 TransportButton(
-                    nextGlyph, skipWidth, SKIP_ASPECT, "Next", slot, haptics = haptics,
+                    nextGlyph, skipWidth, SKIP_ASPECT, "Next", slot, haptics = haptics, enabled = controllable,
                 ) {
                     moveOn(nextMove)
                     onInteract()

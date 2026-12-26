@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -270,6 +271,8 @@ private val PressBounce = keyframes {
     1f at 528 using SpicyEase.Css
 }
 
+private const val DISABLED_ALPHA = 0.35f
+
 /**
  * A bare white transport glyph, [width] across at [aspect], in a touch area of [touch]: no
  * circle behind it, as on the phone. [rotate] turns it round, for the previous button.
@@ -283,11 +286,14 @@ internal fun TransportButton(
     modifier: Modifier,
     rotate: Boolean = false,
     haptics: Boolean = true,
+    /** False greys the glyph: there is nothing to control. A tap on it then does nothing. */
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentEnabled by rememberUpdatedState(enabled)
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val currentHaptics by rememberUpdatedState(haptics)
     Box(
@@ -295,11 +301,17 @@ internal fun TransportButton(
             .semantics {
                 role = Role.Button
                 contentDescription = description
-                onClick { currentOnClick(); true }
+                if (!enabled) disabled()
+                onClick { if (currentEnabled) currentOnClick(); true }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
+                    // Claimed even when there's nothing to do, so it doesn't close the transport.
                     awaitFirstDown().consume()
+                    if (!currentEnabled) {
+                        waitForUpOrCancellation()?.consume()
+                        return@awaitEachGesture
+                    }
                     scope.launch { scale.animateTo(SHRINK, tween(175, easing = SpicyEase.Press)) }
                     val up = waitForUpOrCancellation()
                     scope.launch { scale.animateTo(1f, PressBounce) }
@@ -320,6 +332,7 @@ internal fun TransportButton(
                 .width(width)
                 .aspectRatio(aspect)
                 .graphicsLayer {
+                    alpha = if (enabled) 1f else DISABLED_ALPHA
                     scaleX = scale.value
                     scaleY = scale.value
                     rotationZ = if (rotate) 180f else 0f
