@@ -137,7 +137,7 @@ internal object NowPlayingHolder {
     private val screenOffLookup = ScreenOffLookup()
     private var shown: WidgetLines? = null
 
-    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { follow(it.orEmpty()) }
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { refreshSessions() }
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = update()

@@ -138,7 +138,7 @@ data class SourceChoice(
     val shown: Boolean,
     val canModelSync: Boolean = false,
 )
-private const val SPOTIFY_PACKAGE = "com.spotify.music"
+internal const val SPOTIFY_PACKAGE = "com.spotify.music"
 /** How long a skip may take before Spotify is taken to have refused it. */
 private const val SKIP_REFUSED_AFTER_MS = 2_500L
 /** How long after a track change a pause is taken for the player loading the song. */
@@ -746,9 +746,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         override fun onSessionDestroyed() = refresh()
     }
 
-    private val activeSessionsListener = MediaSessionManager.OnActiveSessionsChangedListener {
-        attachBestSession(it.orEmpty())
-    }
+    // The list it brings can be out of date by the time it's read, so the sessions are asked for again.
+    private val activeSessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { refreshSessionSelection() }
 
     init {
         // The Spotify token that matching needs is fetched now, not by the first song.

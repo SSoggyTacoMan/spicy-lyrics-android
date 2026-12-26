@@ -160,6 +160,8 @@ import com.tx24.spicyplayer.playback.PlayerLimit
 import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.playback.SessionAccessService
 import com.tx24.spicyplayer.playback.SpotifyKeepAlive
+import com.tx24.spicyplayer.remote.SPOTIFY_REDIRECT
+import com.tx24.spicyplayer.remote.SpotifyRemote
 import com.tx24.spicyplayer.translation.TranslationResult
 import com.tx24.spicyplayer.translation.romanizationOrigins
 import androidx.compose.foundation.focusGroup
@@ -285,6 +287,7 @@ class LyricsActivity : ComponentActivity() {
             onResync = playbackViewModel::resync
         }
     }
+    private val spotifyRemote by lazy { SpotifyRemote.get(this) }
     private val spotifyLink: SpotifyKeepAlive? by lazy {
         BuildConfig.SPOTIFY_CLIENT_ID.takeIf { it.isNotBlank() }?.let { clientId ->
             val main = Handler(Looper.getMainLooper())
@@ -338,6 +341,14 @@ class LyricsActivity : ComponentActivity() {
         countImageDownloads()
         enableEdgeToEdge()
         applySystemBars()
+        takeSpotifyRedirect(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { spotifyRemote.messages.collect(playbackViewModel::showMessage) }
+                // Whether Spotify's servers answer changes which session is worth following.
+                SpotifyRemote.following.map { it != null }.distinctUntilChanged().collect { playbackViewModel.refresh() }
+            }
+        }
         if (pipSupported) {
             // Recreated inside the window (the system's call, not a resize), no change is reported:
             // the window's own state says where it starts.
@@ -439,6 +450,16 @@ class LyricsActivity : ComponentActivity() {
         if (pipAutoEnter && Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S) enterPip()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeSpotifyRedirect(intent)
+    }
+
+    /** The browser coming back from Spotify's sign-in page. */
+    private fun takeSpotifyRedirect(intent: Intent?) {
+        intent?.dataString?.takeIf { it.startsWith(SPOTIFY_REDIRECT) }?.let(spotifyRemote::finish)
+    }
+
     override fun onStart() {
         super.onStart()
         if (pipSupported) {
@@ -448,7 +469,8 @@ class LyricsActivity : ComponentActivity() {
             )
         }
         playbackViewModel.setUiStarted(true)
-        spotifyLink?.start()
+        spotifyRemote.start()
+        if (!spotifyRemote.signedIn) spotifyLink?.start()
         UsageStats.appOpened(this) { lookupSnapshot(playbackViewModel.state.value) }
     }
 
@@ -482,6 +504,7 @@ class LyricsActivity : ComponentActivity() {
 
     override fun onStop() {
         if (pipSupported) runCatching { unregisterReceiver(pipReceiver) }
+        spotifyRemote.stop()
         spotifyLink?.stop()
         playbackViewModel.setUiStarted(false)
         // Switching the launcher icon disables the alias this screen was opened through, and
