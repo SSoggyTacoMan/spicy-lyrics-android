@@ -3,6 +3,8 @@ package com.tx24.spicyplayer.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.text.format.DateFormat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +90,7 @@ internal fun SpotifyRemoteContent() {
     val context = LocalContext.current
     val remote = remember { SpotifyRemote.get(context) }
     val state by remote.state.collectAsState()
-    val connect = { openUrl(context, remote.connect()) }
+    val connect = { openInBrowser(context, remote.connect()) }
     Searchable("Spotify on other devices", "Computer", "Mac", "Connect", "Status", "Web API") {
         Text(
             "Shows lyrics for Spotify playing on your computer or another device. Spotify can stay closed on this phone.",
@@ -252,7 +254,7 @@ private fun LinkButtons(link: RemoteLink, remote: SpotifyRemote, connect: () -> 
     val dashboard = @Composable { SpicyButton("Open dashboard", onClick = { openUrl(context, DASHBOARD_URL) }, external = true) }
     when (link) {
         RemoteLink.Waiting -> {
-            SpicyButton("Open again", onClick = { openUrl(context, remote.waitingPage()) }, external = true)
+            SpicyButton("Open again", onClick = { openInBrowser(context, remote.waitingPage()) }, external = true)
             SpicyButton("Cancel", onClick = remote::cancelSignIn)
         }
         RemoteLink.Declined, is RemoteLink.Failed -> SpicyButton("Try again", onClick = connect)
@@ -287,6 +289,14 @@ private fun StatusText(status: Status, modifier: Modifier = Modifier) {
             Text(status.description, style = DescriptionStyle)
         }
     }
+}
+
+/** Opens [url] in the browser even where the Spotify app takes links to Spotify's sign-in page. */
+private fun openInBrowser(context: Context, url: String) {
+    val page = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        selector = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
+    }
+    runCatching { context.startActivity(page) }.onFailure { openUrl(context, url) }
 }
 
 /** "24 June 2027", in the phone's own order. */
