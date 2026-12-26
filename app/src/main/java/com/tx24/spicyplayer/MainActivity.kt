@@ -58,8 +58,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Rational
 import android.os.SystemClock
 import android.view.Window
@@ -154,12 +152,10 @@ import com.tx24.spicyplayer.lyrics.spicy.models.LyricsProvenance
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
 import com.tx24.spicyplayer.lyrics.spicy.models.Word
 import com.tx24.spicyplayer.lyrics.spicy.models.buildDisplayTimeline
-import com.tx24.spicyplayer.playback.AppRemoteConnector
 import com.tx24.spicyplayer.playback.ExternalPlaybackViewModel
 import com.tx24.spicyplayer.playback.PlayerLimit
 import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.playback.SessionAccessService
-import com.tx24.spicyplayer.playback.SpotifyKeepAlive
 import com.tx24.spicyplayer.remote.RemoteLink
 import com.tx24.spicyplayer.remote.SPOTIFY_REDIRECT
 import com.tx24.spicyplayer.remote.SpotifyRemote
@@ -293,17 +289,6 @@ class LyricsActivity : ComponentActivity() {
         }
     }
     private val spotifyRemote by lazy { SpotifyRemote.get(this) }
-    private val spotifyLink: SpotifyKeepAlive? by lazy {
-        BuildConfig.SPOTIFY_CLIENT_ID.takeIf { it.isNotBlank() }?.let { clientId ->
-            val main = Handler(Looper.getMainLooper())
-            SpotifyKeepAlive(AppRemoteConnector(this, clientId)) { delayMs, block ->
-                val task = Runnable(block)
-                main.postDelayed(task, delayMs)
-                val cancel: () -> Unit = { main.removeCallbacks(task) }
-                cancel
-            }
-        }
-    }
 
     // Activity's own public method: androidx.core's ComponentActivity re-declares it restricted,
     // which lint reads as this override reaching into the library.
@@ -476,7 +461,6 @@ class LyricsActivity : ComponentActivity() {
         }
         playbackViewModel.setUiStarted(true)
         spotifyRemote.start()
-        if (!spotifyRemote.signedIn) spotifyLink?.start()
         UsageStats.appOpened(this) { lookupSnapshot(playbackViewModel.state.value) }
     }
 
@@ -511,7 +495,6 @@ class LyricsActivity : ComponentActivity() {
     override fun onStop() {
         if (pipSupported) runCatching { unregisterReceiver(pipReceiver) }
         spotifyRemote.stop()
-        spotifyLink?.stop()
         playbackViewModel.setUiStarted(false)
         // Switching the launcher icon disables the alias this screen was opened through, and
         // Android closes it then: so the switch waits until the app is left. Also picks up a
