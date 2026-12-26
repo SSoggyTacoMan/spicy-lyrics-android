@@ -65,6 +65,8 @@ jobs:
           yes | "$tools/sdkmanager" --licenses >/dev/null
           "$tools/sdkmanager" emulator platform-tools "$IMAGE" >/dev/null
           echo no | "$tools/avdmanager" create avd -n smoke -k "$IMAGE" -d wearos_small_round
+          # Makes this machine's adb key, which the emulator must have at boot to trust it.
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
           emulator=$!
           booted() { [ "$(timeout 20 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
@@ -74,7 +76,7 @@ jobs:
             kill -0 "$emulator" 2>/dev/null || break
             sleep 5
           done
-          booted || { tail -n 60 emulator.log; exit 1; }
+          booted || { adb devices -l; tail -n 60 emulator.log; exit 1; }
           # The launcher is still settling right after boot.
           sleep 30
       - name: Open each screen

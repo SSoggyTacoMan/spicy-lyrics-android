@@ -28,9 +28,12 @@ show() {
   "${A[@]}" shell am start -W -a "$action" "$@" -n "$ACT" >/dev/null
   sleep 10
   "${A[@]}" exec-out screencap -p > "$OUT/$name.png"
-  if "${A[@]}" logcat -d -b crash | grep -q "$PKG" || ! "${A[@]}" shell pidof "$PKG" >/dev/null; then
+  # Read whole: a pipe into grep -q can fail under pipefail when it did find the crash.
+  local crashes
+  crashes="$("${A[@]}" logcat -d -b crash)"
+  if [[ $crashes == *"$PKG"* ]] || ! "${A[@]}" shell pidof "$PKG" >/dev/null; then
     echo "$name: the watch app crashed or is gone" >&2
-    "${A[@]}" logcat -d -b crash >&2
+    printf '%s\n' "$crashes" >&2
     exit 1
   fi
   echo "$name: ok"
