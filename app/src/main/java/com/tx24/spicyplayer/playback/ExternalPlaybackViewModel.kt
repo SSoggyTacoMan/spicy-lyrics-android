@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.playback
 
+import android.net.Network
+import android.net.NetworkRequest
 import java.time.Instant
 import com.tx24.spicyplayer.network.data.QueuedRetry
 import android.net.NetworkCapabilities
@@ -2386,6 +2388,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         } else if (canvasWanted && mutableState.value.canvasPending && canvasJob?.isActive != true) {
             loadCanvas()
         }
+        if (started && !deviceOffline()) retryIfOffline()
     }
 
     private fun startTicker() = viewModelScope.launch {
@@ -2503,7 +2506,34 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         return mutableState.value.durationMs.takeIf { it > 0L }?.let(position::coerceAtMost) ?: position
     }
 
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+
+    private val networks = ValidatedNetworks<Network>()
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            // A VPN stays up with everything under it off ([deviceOffline]).
+            val works = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            mainHandler.post { if (networks.update(network, works)) retryIfOffline() }
+        }
+
+        override fun onLost(network: Network) {
+            mainHandler.post { networks.lost(network) }
+        }
+    }
+
+    init {
+        val internet = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        runCatching { connectivity?.registerNetworkCallback(internet, networkCallback) }
+    }
+
+    /** Back online with the screen up: a song left on the offline notice is looked up again. */
+    private fun retryIfOffline() {
+        if (uiStarted.value && (mutableState.value.lyrics as? LyricsState.Error)?.kind == NoticeKind.Offline) loadLyrics(force = true)
+    }
+
     override fun onCleared() {
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         runCatching { sessionManager.removeOnActiveSessionsChangedListener(activeSessionsListener) }
         mainHandler.removeCallbacks(sessionRecheck)
         stopObservingSessions()

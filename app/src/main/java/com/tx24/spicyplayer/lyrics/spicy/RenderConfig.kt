@@ -52,6 +52,8 @@ data class ScrollConfig(
      * a line as it's sung, in place of Early Scroll's lead.
      */
     val bloomEarly: Boolean = false,
+    /** The view jumps to each line instead of gliding there ("Remove animations"). */
+    val jump: Boolean = false,
 ) {
     companion object {
         /** Players fade audio in for about this long after a seek, swallowing a line's first syllable. */

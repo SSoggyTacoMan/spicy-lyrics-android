@@ -605,7 +605,8 @@ private fun LyricsApp(
     val accessibility = LocalAccessibilityManager.current
     val openModals = LocalOpenModals.current
     // With "Remove animations" on, the backgrounds hold still as with Static Background.
-    val stillBackground = settings.staticBackground || rememberAnimationsRemoved()
+    val animationsRemoved = rememberAnimationsRemoved()
+    val stillBackground = settings.staticBackground || animationsRemoved
     val keepAwake = settings.keepScreenOn && state.isPlaying
     DisposableEffect(view, keepAwake) {
         view.keepScreenOn = keepAwake
@@ -798,7 +799,8 @@ private fun LyricsApp(
     val renderConfig = RenderConfig(
         bloom = bloom,
         minimalLyricsMode = settings.minimalLyricsMode,
-        wordMotionBoost = settings.wordMotionBoost,
+        // Words stay put (no growing or lifting) and the view jumps from line to line.
+        wordMotionBoost = if (animationsRemoved) 0f else settings.wordMotionBoost,
         wideDuetPadding = settings.duetLinePadding,
         creditsFollowLastLine = settings.creditsFollowLastLine,
         refinedCredits = settings.refinedCredits,
@@ -817,6 +819,7 @@ private fun LyricsApp(
             staticSongMs = if (settings.staticAutoScroll != StaticAutoScroll.Off) state.durationMs else 0L,
             staticPace = viewModel::staticPace,
             bloomEarly = inPip,
+            jump = animationsRemoved,
         ),
     )
     var showSettings by remember { mutableStateOf(false) }

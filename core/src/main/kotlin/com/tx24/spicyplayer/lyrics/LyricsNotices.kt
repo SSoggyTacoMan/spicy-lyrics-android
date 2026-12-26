@@ -25,7 +25,7 @@ enum class NoticeKind(val slug: String, val title: String, val body: String, val
     Offline(
         "offline", "You're offline",
         "Lyrics need an internet connection the first time you play a song. Songs you've played recently still have " +
-            "theirs saved. Reconnect and try again.",
+            "theirs saved. They'll load once you're back online.",
         retry = true, report = false,
     ),
     Queued(

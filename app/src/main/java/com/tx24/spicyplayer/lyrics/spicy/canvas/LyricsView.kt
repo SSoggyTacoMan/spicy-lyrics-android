@@ -186,7 +186,8 @@ fun LyricsView(
     val density = LocalDensity.current
     val scrollManager = remember(shownId) { ScrollManager().also { it.reset() } }
     scrollManager.smoothScrolling = config.scroll.smooth
-    scrollManager.rowsScroll = config.isBloom
+    // Rows that move on their own, and a view that jumps, both take the goal as it is.
+    scrollManager.rowsScroll = config.isBloom || config.scroll.jump
     val bloomUpdated by rememberUpdatedState(config.isBloom)
     // Bloom times its scroll, except while sung lines fade away, where the rows ripple on a spring.
     val timedScrollUpdated by rememberUpdatedState(config.isBloom && !config.isMinimal)
@@ -610,7 +611,7 @@ fun LyricsView(
                         if (bloomUpdated) {
                             val moving = ripple.update(beforeScroll, scrollManager.animScrollY, scrollIndex,
                                 newDynamicYOffsets, rippleHeights, centerYUpdated, canvasHeightUpdated,
-                                deltaTime, decision.motion == ScrollMotion.SNAP || relaid,
+                                deltaTime, decision.motion == ScrollMotion.SNAP || relaid || scrollConfigUpdated.jump,
                                 scrollManager.hideLineBlur, timedMs = bloomScroll?.ms ?: 0)
                             val now = if (moving) frameTimeNanos else 0L
                             if (trailNow != now) trailNow = now

@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.ui.lyricsmanager
 
+import com.tx24.spicyplayer.lyrics.readTextCapped
 import androidx.compose.foundation.selection.selectable
 import com.tx24.spicyplayer.ui.components.screenSlide
 
@@ -445,7 +446,7 @@ private fun UploadScreen(
                 viewModel.showMessage("Only .ttml and .lrc files are supported.")
                 null
             } else withContext(Dispatchers.IO) {
-                val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString().removePrefix("\uFEFF") } }.getOrNull()
+                val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readTextCapped() } }.getOrNull()
                 when {
                     text == null -> null.also { viewModel.showMessage("Couldn't read that file.") }
                     extension == "lrc" || LrcConverter.isLrc(text) ->

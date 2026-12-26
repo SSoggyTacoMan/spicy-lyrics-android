@@ -474,12 +474,13 @@ private fun MoreButton(actions: List<FloatingAction>, size: Dp, grouped: Boolean
     val haptics = LocalHapticFeedback.current
     Box {
         val toggle = { menu.targetState = !menu.targetState }
+        val expanded = Modifier.semantics { stateDescription = if (menu.targetState) "Expanded" else "Collapsed" }
         if (grouped) {
-            CapsuleButton(onClick = toggle, contentDescription = "More", size = size) {
+            CapsuleButton(onClick = toggle, contentDescription = "More", modifier = expanded, size = size) {
                 MoreGlyph(Modifier.size(size * (24f / FLOATING_SIZE.value)))
             }
         } else {
-            GlassButton(onClick = toggle, contentDescription = "More", size = size) {
+            GlassButton(onClick = toggle, contentDescription = "More", modifier = expanded, size = size) {
                 MoreGlyph(Modifier.size(size * (24f / FLOATING_SIZE.value)))
             }
         }

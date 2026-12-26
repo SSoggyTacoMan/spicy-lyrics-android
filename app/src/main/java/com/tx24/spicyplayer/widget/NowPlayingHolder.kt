@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.widget
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.app.Activity
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -125,6 +127,9 @@ internal object NowPlayingHolder {
     private var watchBackdrop: Bitmap? = null
     private var cover: Bitmap? = null
     private var colors: CoverColors? = null
+    private var coverJob: Job? = null
+    /** The cover's pictures are still being made: the watch waits for them. */
+    private var coverPending = false
     /** Whether any placed widget shows romanization, and any the progress bar ([LyricsWidget.wants]). */
     private var wantsRomanization = true
     private var wantsProgress = true
@@ -632,7 +637,11 @@ internal object NowPlayingHolder {
         awaitingReport = false
     }
 
-    /** Rebuilds the cover's pictures and colours when the player's cover changes; true when it did. */
+    /**
+     * Takes up the player's cover when it changes, and makes its pictures and colours off the
+     * main thread (they're drawn and blurred); the last song's stay until they're ready. True when
+     * the cover is gone and there's nothing to wait for.
+     */
     private fun refreshCover(metadata: MediaMetadata): Boolean {
         val picture = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -641,24 +650,39 @@ internal object NowPlayingHolder {
         // redoing the pictures each time would redraw the whole widget on every wake.
         if (picture === art || (picture != null && art?.let { runCatching { picture.sameAs(it) }.getOrDefault(false) } == true)) return false
         art = picture
-        backdrop = null
-        watchBackdrop = null
-        cover = null
-        colors = null
-        if (picture != null) runCatching { readCover(picture) }
-        return true
+        coverJob?.cancel()
+        coverPending = false
+        if (picture == null) {
+            takeCover(null)
+            return true
+        }
+        coverPending = true
+        coverJob = scope?.launch {
+            val pictures = withContext(Dispatchers.Default) { runCatching { coverPictures(picture) }.getOrNull() }
+            if (art !== picture) return@launch
+            takeCover(pictures)
+            coverPending = false
+            show(full = true)
+        }
+        return false
+    }
+
+    private class CoverPictures(val colors: CoverColors, val backdrop: Bitmap?, val watchBackdrop: Bitmap?, val thumb: Bitmap)
+
+    private fun takeCover(pictures: CoverPictures?) {
+        colors = pictures?.colors
+        backdrop = pictures?.backdrop
+        watchBackdrop = pictures?.watchBackdrop
+        cover = pictures?.thumb
     }
 
     /** The cover's colours (from it shrunk to [SAMPLE_PX]), a still of the background, and a rounded thumbnail. */
-    private fun readCover(picture: Bitmap) {
+    private fun coverPictures(picture: Bitmap): CoverPictures {
         val hardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && picture.config == Bitmap.Config.HARDWARE
         val readable = if (hardware) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
         val small = Bitmap.createScaledBitmap(readable, SAMPLE_PX, SAMPLE_PX, true)
         val pixels = IntArray(SAMPLE_PX * SAMPLE_PX)
         small.getPixels(pixels, 0, SAMPLE_PX, 0, 0, SAMPLE_PX, SAMPLE_PX)
-        colors = CoverColors.of(pixels)
-        backdrop = runCatching { KawarpSnapshot.render(readable) }.getOrNull()
-        watchBackdrop = runCatching { KawarpSnapshot.watchTexture(readable) }.getOrNull()
         val thumb = Bitmap.createBitmap(COVER_PX, COVER_PX, Bitmap.Config.ARGB_8888)
         Canvas(thumb).apply {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -669,7 +693,12 @@ internal object NowPlayingHolder {
             )
             drawRoundRect(RectF(0f, 0f, COVER_PX.toFloat(), COVER_PX.toFloat()), COVER_RADIUS_PX, COVER_RADIUS_PX, paint)
         }
-        cover = thumb
+        return CoverPictures(
+            CoverColors.of(pixels),
+            runCatching { KawarpSnapshot.render(readable) }.getOrNull(),
+            runCatching { KawarpSnapshot.watchTexture(readable) }.getOrNull(),
+            thumb,
+        )
     }
 
     /** Hands the watch the song, its lyrics and where it is, if it's listening. */
@@ -677,7 +706,7 @@ internal object NowPlayingHolder {
         val app = context ?: return
         if (!WearBridge.wanted) return
         val key = songKey
-        if (key != null && (key != watchTrackKey || !sameArt(art))) {
+        if (key != null && !coverPending && (key != watchTrackKey || !sameArt(art))) {
             watchTrackKey = key
             watchArt = art
             val session = controller
