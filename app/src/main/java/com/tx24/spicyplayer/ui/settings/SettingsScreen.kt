@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.ui.settings
 
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.rounded.History
 import com.tx24.spicyplayer.update.ChangelogState
@@ -87,8 +88,6 @@ import com.tx24.spicyplayer.translation.TranslationLanguages
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.tx24.spicyplayer.wear.WearBridge
-import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.runtime.CompositionLocalProvider
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
@@ -164,6 +163,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import com.tx24.spicyplayer.wear.WearBridge
 
 /** A page of settings; one with a [parent] opens from a group card on that page instead of the first page. */
 internal enum class SettingsPage(
