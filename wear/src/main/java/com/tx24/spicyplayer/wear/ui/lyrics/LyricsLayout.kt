@@ -118,8 +118,8 @@ internal class LyricsLayout(
     }
 
     /** A break in the singing, drawn as three dots that fill in turn and close again. */
-    class Break(override val startMs: Long, override val index: Int, dotHeightPx: Float, val stateIndex: Int, override val gapPx: Float) : Row {
-        override val heightPx: Float = dotHeightPx * 2.2f + gapPx
+    class Break(override val startMs: Long, override val index: Int, dotHeightPx: Float, val dotPx: Float, val stateIndex: Int, override val gapPx: Float) : Row {
+        override val heightPx: Float = dotHeightPx * 1.4f + gapPx
     }
 
     val rows: List<Row>
@@ -171,7 +171,7 @@ internal class LyricsLayout(
                         endMs = row.endMs,
                         dots = row.dots.map { AnimSpan(it.first, it.second) },
                     )
-                    built += Break(row.startMs, index, dotHeight, anim.size - 1, rowGap)
+                    built += Break(row.startMs, index, dotHeight, fontPx * DOT_EM, anim.size - 1, rowGap)
                 }
                 is WearTimeline.Vocal -> {
                     val index = built.size
@@ -424,6 +424,8 @@ internal class LyricsLayout(
         const val BACKGROUND_SCALE = 0.74f
         const val UNDER_SCALE = LookMetrics.UNDER_SCALE
         const val DOT_SCALE = 0.62f
+        /** A break's dot across, against the text: the size of the phone's. */
+        const val DOT_EM = 0.36f
         const val UNDER_GAP_PX = 6f
         /** How tall a wrapped text row is, as a share of the text size: tighter than the font's own. */
         const val LINE_HEIGHT = 1.12f

@@ -636,8 +636,8 @@ private fun DrawScope.drawRtlWord(
 private fun DrawScope.drawDots(row: LyricsLayout.Break, pose: LinePose, centre: Float, effects: Boolean, fade: Float) {
     val opacity = pose.opacity * fade
     if (opacity <= 0.01f) return
-    val dot = row.heightPx / 2.2f
-    val gap = dot * 1.2f
+    val dot = row.dotPx
+    val gap = dot * 0.9f
     val total = dot * 3 + gap * 2
     val first = (size.width - total) / 2f + dot / 2f
     translate(top = centre) {

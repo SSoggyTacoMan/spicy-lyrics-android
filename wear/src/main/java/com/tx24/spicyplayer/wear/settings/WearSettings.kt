@@ -3,19 +3,11 @@ package com.tx24.spicyplayer.wear.settings
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
-import com.tx24.spicyplayer.wear.anim.PowerMode
 import com.tx24.spicyplayer.wear.proto.WearCodec
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-
-/** Where the app's one bright colour comes from. */
-internal enum class AccentStyle(val label: String) {
-    Song("Song's colours"),
-    Watch("Watch theme"),
-    Mono("Monochrome"),
-}
 
 /** What a new install starts with; the settings screen marks the rows that differ. */
 internal object Defaults {
@@ -24,7 +16,7 @@ internal object Defaults {
     val background = LookSettings.background.default
     val effects = LookSettings.effects.default
     val motionStyle = LookSettings.motionStyle.default
-    val accent = AccentStyle.Song
+    val accent = LookSettings.accent.default
     val lineSpacing = LookSettings.lineSpacing.default
     val linesShown = LookSettings.linesShown.default
     val lineWidth = LookSettings.lineWidth.default
@@ -35,15 +27,15 @@ internal object Defaults {
     val backgroundVocals = LookSettings.backgroundVocals.default
     val interludeDots = LookSettings.interludeDots.default
     val glow = LookSettings.glow.default
-    const val distanceBlur = false
+    val distanceBlur = LookSettings.distanceBlur.default
     val fadePrevious = LookSettings.fadePrevious.default
     val keepScreenOn = LookSettings.keepScreenOn.default
-    const val tapToSeek = true
+    val tapToSeek = LookSettings.tapToSeek.default
     val haptics = LookSettings.haptics.default
     val delayMs = LookSettings.delayMs.default
-    val powerMode = PowerMode.Smooth
+    val powerMode = LookSettings.powerMode.default
     val motion = LookSettings.motion.default
-    const val followFontScale = false
+    val followFontScale = LookSettings.followFontScale.default
 }
 
 /**
@@ -64,7 +56,7 @@ internal class WearSettings private constructor(context: Context) {
     var background by look(LookSettings.background)
     var effects by look(LookSettings.effects)
     var motionStyle by look(LookSettings.motionStyle)
-    var accent by enumPref("accent", Defaults.accent)
+    var accent by look(LookSettings.accent)
     var lineSpacing by look(LookSettings.lineSpacing)
     var linesShown by look(LookSettings.linesShown)
     var lineWidth by look(LookSettings.lineWidth)
@@ -75,16 +67,16 @@ internal class WearSettings private constructor(context: Context) {
     var backgroundVocals by look(LookSettings.backgroundVocals)
     var interludeDots by look(LookSettings.interludeDots)
     var glow by look(LookSettings.glow)
-    var distanceBlur by boolPref("distance_blur", Defaults.distanceBlur)
+    var distanceBlur by look(LookSettings.distanceBlur)
     var fadePrevious by look(LookSettings.fadePrevious)
     var keepScreenOn by look(LookSettings.keepScreenOn)
-    var tapToSeek by boolPref("tap_to_seek", Defaults.tapToSeek)
+    var tapToSeek by look(LookSettings.tapToSeek)
     var haptics by look(LookSettings.haptics)
     /** The watch's own lyric delay, on top of the phone's: positive shows the lyrics earlier. */
     var delayMs by look(LookSettings.delayMs)
-    var powerMode by enumPref("power_mode", Defaults.powerMode)
+    var powerMode by look(LookSettings.powerMode)
     /** The lyrics grow and shrink with the watch's font size, as the rest of the app does. */
-    var followFontScale by boolPref("follow_font_scale", Defaults.followFontScale)
+    var followFontScale by look(LookSettings.followFontScale)
     /** The one-time note about tapping and holding the lyrics has been shown. */
     var hinted by boolPref("hinted", false)
     /** A song has been shown once, so the first-run checklist is done with. */
@@ -257,15 +249,6 @@ internal class WearSettings private constructor(context: Context) {
         fun text(): String = setting.encode(get())
 
         fun changed(): Boolean = prefs.contains(setting.key) && get() != setting.default
-    }
-
-    private inline fun <reified T : Enum<T>> enumPref(key: String, fallback: T) = object : StatePref<T>() {
-        override fun load(): T {
-            val name = prefs.getString(key, null) ?: return fallback
-            return runCatching { enumValueOf<T>(name) }.getOrDefault(fallback)
-        }
-
-        override fun save(value: T) { prefs.edit().putString(key, value.name).apply() }
     }
 
     /** A preference that is also a Compose state, loaded once and written through on every change. */

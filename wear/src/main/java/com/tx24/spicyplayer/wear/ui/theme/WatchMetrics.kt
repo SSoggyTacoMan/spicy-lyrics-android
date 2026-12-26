@@ -24,8 +24,8 @@ internal class WatchMetrics(
     val safeTopDp: Float = diameterDp * 0.155f
     /** How far a row takes to fade into the rim. */
     val edgeFadeDp: Float = diameterDp * 0.115f
-    /** The transport ring's inset from the screen's edge. */
-    val ringInsetDp: Float = diameterDp * 0.075f
+    /** The transport ring's inset from the screen's edge: at the rim, so the controls have the circle to themselves. */
+    val ringInsetDp: Float = diameterDp * 0.03f
     /** The play button's diameter. */
     val playButtonDp: Float = diameterDp * 0.26f
     /** The smallest touch target, whatever the screen. */

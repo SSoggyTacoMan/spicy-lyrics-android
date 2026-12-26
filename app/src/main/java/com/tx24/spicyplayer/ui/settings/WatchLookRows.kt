@@ -1,58 +1,62 @@
 package com.tx24.spicyplayer.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.Flare
-import androidx.compose.material.icons.rounded.FontDownload
-import androidx.compose.material.icons.rounded.FormatAlignRight
-import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.Height
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LinearScale
-import androidx.compose.material.icons.rounded.MotionPhotosPaused
-import androidx.compose.material.icons.rounded.Notes
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.SettingsBackupRestore
-import androidx.compose.material.icons.rounded.StayCurrentPortrait
-import androidx.compose.material.icons.rounded.Style
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -72,18 +76,20 @@ import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.ui.background.SpicySessionBackground
 import com.tx24.spicyplayer.ui.components.LocalSettingsQuery
+import com.tx24.spicyplayer.ui.components.LocalUiAnimations
 import com.tx24.spicyplayer.ui.components.SettingRow
-import com.tx24.spicyplayer.ui.components.SettingsSection
 import com.tx24.spicyplayer.ui.components.SpicyBipolarSlider
 import com.tx24.spicyplayer.ui.components.SpicyButton
-import com.tx24.spicyplayer.ui.components.SpicySelect
 import com.tx24.spicyplayer.ui.components.ToggleRow
 import com.tx24.spicyplayer.ui.theme.SpicyColors
+import com.tx24.spicyplayer.ui.theme.SpicyMotion
 import com.tx24.spicyplayer.ui.theme.SpicySpacing
 import com.tx24.spicyplayer.ui.theme.SpicyType
 import com.tx24.spicyplayer.wear.WatchLooks
 import com.tx24.spicyplayer.wear.WatchState
 import com.tx24.spicyplayer.wear.WearBridge
+import com.tx24.spicyplayer.wear.anim.PowerMode
+import com.tx24.spicyplayer.wear.settings.AccentStyle
 import com.tx24.spicyplayer.wear.settings.Alignment as LyricAlignment
 import com.tx24.spicyplayer.wear.settings.BackgroundDim
 import com.tx24.spicyplayer.wear.settings.BackgroundStyle
@@ -102,84 +108,125 @@ import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.WatchLook
 import kotlinx.coroutines.delay
 
-/** The watch's settings, shown as they are on it and changed from here: Settings → Device → Watch. */
+/** The watch's settings by what they're about; one group shows at a time, so the preview stays in view. */
+private enum class WatchTab(val label: String) { Text("Text"), Motion("Motion"), Words("Words"), Background("Background"), Use("Use") }
+
+/** The watch as it looks now, and everything that can be set on it: Settings → Device → Watch. */
 @Composable
 internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled: Boolean) {
     val looks = WearBridge.looks
     val state by looks.state.collectAsState()
-    SettingsSection("On the watch") {
-        WatchPreview(state, player)
-        WatchStatusText.lookNote(watch, state)?.let { note ->
-            if (LocalSettingsQuery.current.isBlank()) Text(note, style = SpicyType.Caption, color = SpicyColors.TextSecondary, modifier = Modifier.padding(bottom = SpicySpacing.S2))
+    var tab by rememberSaveable { mutableStateOf(WatchTab.Text) }
+    // Searching finds the settings of every group.
+    if (LocalSettingsQuery.current.isNotBlank()) {
+        WatchTab.entries.forEach { WatchTabRows(it, looks, state, enabled) }
+        return
+    }
+    WatchPreview(state, player)
+    Text(
+        listOf(watch.watch?.name?.takeIf(String::isNotBlank) ?: "Your watch", WatchStatusText.title(watch)).joinToString("  ·  "),
+        style = SpicyType.Caption, color = SpicyColors.TextSecondary, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(bottom = SpicySpacing.S3),
+    )
+    WatchStatusText.lookNote(watch, state)?.let {
+        Text(it, style = SpicyType.Caption, color = SpicyColors.StatusWarning, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = SpicySpacing.S3))
+    }
+    Segments(WatchTab.entries, tab, { it.label }, onPick = { tab = it })
+    Column(Modifier.fillMaxWidth().padding(top = SpicySpacing.S2)) { WatchTabRows(tab, looks, state, enabled) }
+}
+
+@Composable
+private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.State, enabled: Boolean) {
+    val row = LookRows(looks, state, enabled)
+    when (tab) {
+        WatchTab.Text -> {
+            row.Pick(LookSettings.textSize, "Size", TextSize.entries) { listOf("XS", "S", "M", "L", "XL")[it.ordinal] }
+            row.Pick(LookSettings.linesShown, "Lines", LinesShown.entries) { (1 + it.beside * 2).toString() }
+            row.Pick(LookSettings.alignment, "Alignment", LyricAlignment.entries) { it.label }
+            row.Pick(LookSettings.lineSpacing, "Spacing", LineSpacing.entries) { it.label }
+            row.Pick(LookSettings.lineWidth, "Width", LineWidth.entries) { it.label }
+            val fonts = FontChoice.entries.filter { it != FontChoice.Phone || state.fontName != null && !state.fontTooBig }
+            row.Pick(LookSettings.font, "Font", fonts) { if (it == FontChoice.Phone) state.fontName ?: it.label else it.label }
+            row.Flip(LookSettings.followFontScale, "Follow the watch's font size")
         }
-        Choice(looks, state, LookSettings.textSize, TextSize.entries, "Text size", Icons.Rounded.FormatSize, enabled) { it.label }
-        FontRow(looks, state, enabled)
-        Choice(looks, state, LookSettings.effects, EffectLevel.entries, "Motion", Icons.Rounded.Animation, enabled) { it.label }
-        Choice(looks, state, LookSettings.romanizationMode, RomanizationMode.entries, "Romanization", Icons.Rounded.RecordVoiceOver, enabled) { it.label }
-        Choice(looks, state, LookSettings.translationMode, TranslationMode.entries, "Translation", Icons.Rounded.Translate, enabled) { it.label }
-        Choice(looks, state, LookSettings.background, BackgroundStyle.entries, "Background", Icons.Rounded.Wallpaper, enabled) { it.label }
-        Switch(looks, state, LookSettings.haptics, "Haptics", Icons.Rounded.TouchApp, enabled)
-        MoreOptions("Style, lines, glow, delay, screen") {
-            Choice(looks, state, LookSettings.motionStyle, MotionStyle.entries, "Style", Icons.Rounded.Style, enabled) { it.label }
-            Choice(looks, state, LookSettings.linesShown, LinesShown.entries, "Lines on screen", Icons.Rounded.Notes, enabled) { it.label }
-            Choice(looks, state, LookSettings.lineWidth, LineWidth.entries, "Line width", Icons.Rounded.LinearScale, enabled) { it.label }
-            Choice(looks, state, LookSettings.lineSpacing, LineSpacing.entries, "Line spacing", Icons.Rounded.Height, enabled) { it.label }
-            Choice(looks, state, LookSettings.alignment, LyricAlignment.entries, "Alignment", Icons.Rounded.FormatAlignRight, enabled) { it.label }
-            Switch(looks, state, LookSettings.glow, "Glow", Icons.Rounded.Flare, enabled)
-            Switch(looks, state, LookSettings.fadePrevious, "Fade sung lines", Icons.Rounded.VisibilityOff, enabled)
-            Switch(looks, state, LookSettings.interludeDots, "Break dots", Icons.Rounded.MotionPhotosPaused, enabled)
-            Switch(looks, state, LookSettings.backgroundVocals, "Background vocals", Icons.Rounded.Layers, enabled)
-            Choice(looks, state, LookSettings.backgroundDim, BackgroundDim.entries, "Background dim", Icons.Rounded.BlurOn, enabled) { it.label }
-            Switch(looks, state, LookSettings.motion, "Moving background", Icons.Rounded.Waves, enabled)
-            SettingRow(label = "Lyrics delay", icon = Icons.Rounded.Timer, stacked = true, enabled = enabled) {
+        WatchTab.Motion -> {
+            row.Pick(LookSettings.effects, "Animations", EffectLevel.entries) { it.label }
+            row.Pick(LookSettings.motionStyle, "Style", MotionStyle.entries) { it.label }
+            row.Flip(LookSettings.glow, "Glow")
+            row.Flip(LookSettings.distanceBlur, "Distance blur")
+            row.Flip(LookSettings.fadePrevious, "Fade sung lines")
+            row.Flip(LookSettings.interludeDots, "Dots in breaks")
+        }
+        WatchTab.Words -> {
+            row.Pick(LookSettings.romanizationMode, "Romanization", RomanizationMode.entries) { it.name }
+            row.Pick(LookSettings.translationMode, "Translation", TranslationMode.entries) { it.name }
+            row.Flip(LookSettings.backgroundVocals, "Background vocals")
+        }
+        WatchTab.Background -> {
+            row.Pick(LookSettings.background, "Background", BackgroundStyle.entries) { listOf("Flowing", "Cover", "Colours", "Black")[it.ordinal] }
+            row.Flip(LookSettings.motion, "Moving")
+            row.Pick(LookSettings.backgroundDim, "Dim", BackgroundDim.entries) { it.label }
+            row.Pick(LookSettings.accent, "Accent", AccentStyle.entries) { it.name }
+        }
+        WatchTab.Use -> {
+            SettingRow(label = "Lyrics delay", stacked = true, enabled = enabled) {
                 SpicyBipolarSlider(state.look[LookSettings.delayMs], LookSettings.DELAY_RANGE, 50, { looks.pick(LookSettings.delayMs, it) }, unit = "ms", enabled = enabled)
             }
-            Switch(looks, state, LookSettings.keepScreenOn, "Keep the screen on", Icons.Rounded.StayCurrentPortrait, enabled)
-            ToggleRow(
-                label = "Follow my phone's lyrics settings",
-                checked = state.follow,
-                onCheckedChange = looks::setFollow,
-                searchDescription = "Sync settings to the watch.",
-                icon = Icons.Rounded.Sync,
-                enabled = enabled,
-            )
+            row.Flip(LookSettings.tapToSeek, "Tap a line to play from it")
+            row.Flip(LookSettings.haptics, "Haptics")
+            row.Flip(LookSettings.keepScreenOn, "Keep the screen on")
+            row.Pick(LookSettings.powerMode, "Power", PowerMode.entries) { it.name }
+            ToggleRow("Follow my phone's lyrics settings", state.follow, looks::setFollow, enabled = enabled, searchDescription = "Sync settings to the watch.")
             MatchRow(looks, enabled)
         }
     }
 }
 
-@Composable
-private fun <T : Any> Choice(
-    looks: WatchLooks,
-    state: WatchLooks.State,
-    setting: LookSetting<T>,
-    options: List<T>,
-    label: String,
-    icon: ImageVector,
-    enabled: Boolean,
-    description: String? = null,
-    name: (T) -> String,
-) = SettingRow(label = label, description = description, icon = icon, enabled = enabled, searchDescription = "Watch") {
-    SpicySelect(
-        value = setting.encode(state.look[setting]),
-        options = options.map(setting::encode),
-        labels = options.map(name),
-        onChange = { text -> setting.decode(text)?.let { looks.pick(setting, it) } },
-        enabled = enabled,
-    )
+/** The rows of one group: each shows what the watch has and sets it there. */
+private class LookRows(private val looks: WatchLooks, private val state: WatchLooks.State, private val enabled: Boolean) {
+    @Composable
+    fun <T : Any> Pick(setting: LookSetting<T>, label: String, options: List<T>, name: (T) -> String) =
+        SettingRow(label = label, stacked = true, enabled = enabled, searchDescription = "Watch") {
+            Segments(options, state.look[setting], name, enabled) { looks.pick(setting, it) }
+        }
+
+    @Composable
+    fun Flip(setting: LookSetting<Boolean>, label: String) =
+        ToggleRow(label, state.look[setting], { looks.pick(setting, it) }, enabled = enabled, searchDescription = "Watch")
 }
 
+/** A few choices side by side, the chosen one lit: one tap, and the preview above shows what it did. */
 @Composable
-private fun Switch(looks: WatchLooks, state: WatchLooks.State, setting: LookSetting<Boolean>, label: String, icon: ImageVector, enabled: Boolean) =
-    ToggleRow(label, state.look[setting], { looks.pick(setting, it) }, icon = icon, enabled = enabled, searchDescription = "Watch")
-
-@Composable
-private fun FontRow(looks: WatchLooks, state: WatchLooks.State, enabled: Boolean) {
-    val offered = FontChoice.entries.filter { it != FontChoice.Phone || state.fontName != null && !state.fontTooBig }
-    Choice(
-        looks, state, LookSettings.font, offered, "Font", Icons.Rounded.FontDownload, enabled,
-        description = if (state.fontTooBig) "${state.fontName} is over 6 MB, too big to send." else null,
-    ) { if (it == FontChoice.Phone) state.fontName ?: it.label else if (it == FontChoice.System) "Watch's own" else it.label }
+private fun <T : Any> Segments(options: List<T>, chosen: T, name: (T) -> String, enabled: Boolean = true, onPick: (T) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth().clip(CircleShape).background(SpicyColors.TintBg).border(1.dp, SpicyColors.Hairline, CircleShape).padding(3.dp).selectableGroup(),
+    ) {
+        options.forEach { option ->
+            val on = option == chosen
+            val fill by animateColorAsState(if (on) SpicyColors.Accent else Color.Transparent, tween(SpicyMotion.FAST_MS), label = "segment")
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .clip(CircleShape)
+                    .background(fill)
+                    .selectable(on, enabled = enabled, role = Role.RadioButton) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        if (!on) onPick(option)
+                    }
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    name(option),
+                    style = SpicyType.Footnote.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (on) SpicyColors.TextOnFill else SpicyColors.TextSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -191,32 +238,32 @@ private fun MatchRow(looks: WatchLooks, enabled: Boolean) {
             done = false
         }
     }
-    SettingRow(label = "Reset to match my phone", searchDescription = "Send to watch", icon = Icons.Rounded.SettingsBackupRestore, enabled = enabled) {
+    SettingRow(label = "Reset the watch to match my phone", enabled = enabled) {
         SpicyButton(if (done) "Done" else "Reset", onClick = { looks.matchPhone(); done = true }, enabled = enabled && !done)
     }
 }
 
-/** The watch's screen at its own proportions, with the song that's on (or a sample) set as it will be there. */
+/** A watch with the lyrics running on it, set as they are on the real one: the song that's on, or a sample. */
 @Composable
 private fun WatchPreview(state: WatchLooks.State, player: PlayerUiState) {
-    if (LocalSettingsQuery.current.isNotBlank()) return
     val look = state.look
     val lines = remember(player.lyrics) { previewLines((player.lyrics as? LyricsState.Ready)?.lines) }
     val context = LocalContext.current
-    val customFile = remember(state) { WearBridge.looks.fontFile?.name.orEmpty() }
+    val customFile = remember(state.fontName) { WearBridge.looks.fontFile?.name.orEmpty() }
     val font = when (look[LookSettings.font]) {
         FontChoice.Bundled -> LyricsLayoutCalculator.bundledFontFamily
         FontChoice.System -> FontFamily.Default
         FontChoice.Phone -> remember(customFile) { LyricsFontFile.family(context, customFile) } ?: LyricsLayoutCalculator.bundledFontFamily
     }
     val background = look[LookSettings.background]
-    Box(Modifier.fillMaxWidth().padding(vertical = SpicySpacing.S3), contentAlignment = Alignment.Center) {
+    val metal = SpicyColors.TextSecondary
+    Box(Modifier.fillMaxWidth().height((PREVIEW_DP + CASE_DP * 2 + STRAP_DP * 2).dp).padding(bottom = SpicySpacing.S2), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) { drawWatch(metal) }
         Box(
             Modifier
                 .size(PREVIEW_DP.dp)
                 .clip(CircleShape)
                 .background(Color.Black)
-                .border(1.dp, SpicyColors.Hairline, CircleShape)
                 .clearAndSetSemantics { contentDescription = "Preview of the lyrics on the watch" },
             contentAlignment = Alignment.Center,
         ) {
@@ -244,8 +291,40 @@ private fun WatchPreview(state: WatchLooks.State, player: PlayerUiState) {
     }
 }
 
+/** The watch round the screen: strap, case and the two buttons on its side. */
+private fun DrawScope.drawWatch(metal: Color) {
+    val centre = Offset(size.width / 2f, size.height / 2f)
+    val case = (PREVIEW_DP / 2f + CASE_DP).dp.toPx()
+    val strap = Size(PREVIEW_DP.dp.toPx() * 0.62f, size.height)
+    drawRoundRect(
+        Brush.verticalGradient(0f to Color.Transparent, 0.16f to metal.copy(alpha = 0.16f), 0.84f to metal.copy(alpha = 0.16f), 1f to Color.Transparent),
+        topLeft = Offset(centre.x - strap.width / 2f, 0f), size = strap, cornerRadius = CornerRadius(14.dp.toPx()),
+    )
+    for (degrees in floatArrayOf(-30f, 30f)) rotate(degrees, centre) {
+        val button = Size(6.dp.toPx(), 26.dp.toPx())
+        drawRoundRect(metal.copy(alpha = 0.55f), Offset(centre.x + case - 2.dp.toPx(), centre.y - button.height / 2f), button, CornerRadius(3.dp.toPx()))
+    }
+    drawCircle(Color(0xFF17131F), case, centre)
+    drawCircle(
+        Brush.linearGradient(listOf(metal.copy(alpha = 0.75f), metal.copy(alpha = 0.2f), metal.copy(alpha = 0.5f)), centre - Offset(case, case), centre + Offset(case, case)),
+        case - 1.dp.toPx(), centre, style = Stroke(2.dp.toPx()),
+    )
+}
+
 @Composable
 private fun PreviewLines(look: WatchLook, lines: List<TimedLine>, font: FontFamily) {
+    // The lines are sung in turn. Held still where the phone removes animations.
+    val moving = LocalUiAnimations.current
+    var sungLine by remember(lines) { mutableIntStateOf(lines.size / 2) }
+    val sweep = remember(lines) { Animatable(0.5f) }
+    LaunchedEffect(lines, moving) {
+        if (!moving) return@LaunchedEffect
+        while (true) {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, tween(LINE_MS, easing = LinearEasing))
+            sungLine = (sungLine + 1) % lines.size
+        }
+    }
     val beside = look[LookSettings.linesShown].beside
     val size = PREVIEW_DP * LookMetrics.textShare(look)
     val gapEm = if (look[LookSettings.motionStyle] == MotionStyle.Spring) BloomMotion.SPRING_GAP_EM else BloomMotion.GAP_EM
@@ -254,26 +333,39 @@ private fun PreviewLines(look: WatchLook, lines: List<TimedLine>, font: FontFami
         LyricAlignment.Center -> Alignment.CenterHorizontally to TextAlign.Center
         LyricAlignment.End -> Alignment.End to TextAlign.End
     }
-    val middle = lines.size / 2
-    Column(
-        Modifier.requiredWidth((PREVIEW_DP * minOf(LookMetrics.columnShare(look[LookSettings.linesShown], look[LookSettings.lineWidth]), MAX_COLUMN_SHARE)).dp),
-        horizontalAlignment = across,
-        verticalArrangement = Arrangement.spacedBy((size * gapEm * look[LookSettings.lineSpacing].scale).dp),
-    ) {
-        for (i in (middle - beside)..(middle + beside)) {
-            val line = lines.getOrNull(i) ?: continue
-            val sung = i == middle
-            val scale = if (sung) 1f else LookMetrics.NEIGHBOUR_SCALE
-            val style = TextStyle(
-                fontFamily = font, fontWeight = FontWeight.Bold, textAlign = textAlign,
-                fontSize = with(LocalDensity.current) { (size * scale).dp.toSp() },
-                lineHeight = with(LocalDensity.current) { (size * scale * 1.14f).dp.toSp() },
-            )
-            Column(horizontalAlignment = across) {
-                Text(lineText(line, look, sung), style = style, maxLines = if (sung) 2 else 1, overflow = TextOverflow.Ellipsis)
-                val under = style.copy(fontSize = style.fontSize * LookMetrics.UNDER_SCALE, lineHeight = style.lineHeight * LookMetrics.UNDER_SCALE, fontWeight = FontWeight.Medium)
-                underLines(line, look).forEach {
-                    Text(it, style = under, color = Color.White.copy(alpha = if (sung) 0.8f else UNSUNG * LookMetrics.NEIGHBOUR_FADE), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val fade = if (!moving) 0 else if (look[LookSettings.effects] == EffectLevel.None) 200 else 420
+    AnimatedContent(
+        sungLine,
+        transitionSpec = {
+            if (look[LookSettings.effects] == EffectLevel.None) fadeIn(tween(fade)) togetherWith fadeOut(tween(fade))
+            else (fadeIn(tween(fade)) + slideInVertically(tween(fade)) { it / 5 }) togetherWith (fadeOut(tween(fade / 2)) + slideOutVertically(tween(fade)) { -it / 5 })
+        },
+        contentAlignment = Alignment.Center,
+        label = "sung line",
+    ) { sung ->
+        Column(
+            Modifier.requiredWidth((PREVIEW_DP * minOf(LookMetrics.columnShare(look[LookSettings.linesShown], look[LookSettings.lineWidth]), MAX_COLUMN_SHARE)).dp),
+            horizontalAlignment = across,
+            verticalArrangement = Arrangement.spacedBy((size * gapEm * look[LookSettings.lineSpacing].scale).dp, Alignment.CenterVertically),
+        ) {
+            for (i in (sung - beside)..(sung + beside)) {
+                val line = lines[Math.floorMod(i, lines.size)]
+                val active = i == sung
+                val scale = if (active) 1f else LookMetrics.NEIGHBOUR_SCALE
+                val style = TextStyle(
+                    fontFamily = font, fontWeight = FontWeight.Bold, textAlign = textAlign,
+                    fontSize = with(LocalDensity.current) { (size * scale).dp.toSp() },
+                    lineHeight = with(LocalDensity.current) { (size * scale * 1.14f).dp.toSp() },
+                )
+                val text = remember(line, look) { shownText(line, look) }
+                // Only a change in how many letters are lit redraws the text.
+                val lit by remember(text, active) { derivedStateOf { if (active && sung == sungLine) (text.length * sweep.value * 1.15f).toInt().coerceAtMost(text.length) else 0 } }
+                Column(horizontalAlignment = across) {
+                    Text(litText(text, lit, active), style = style, maxLines = if (active) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    val under = style.copy(fontSize = style.fontSize * LookMetrics.UNDER_SCALE, lineHeight = style.lineHeight * LookMetrics.UNDER_SCALE, fontWeight = FontWeight.Medium)
+                    underLines(line, look).forEach {
+                        Text(it, style = under, color = Color.White.copy(alpha = if (active) 0.8f else UNSUNG * LookMetrics.NEIGHBOUR_FADE), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -289,15 +381,15 @@ private fun joined(words: List<TimedWord>, text: (TimedWord) -> String): String 
     }
 }
 
-/** The line as the watch sets it; the sung one is half way through its words. */
-private fun lineText(line: TimedLine, look: WatchLook, sung: Boolean) = buildAnnotatedString {
-    val translated = line.translation?.takeIf { it.isNotBlank() && look[LookSettings.translationMode] == TranslationMode.Replace }
-    val text = translated
+/** The line's words as the watch sets them. */
+private fun shownText(line: TimedLine, look: WatchLook): String =
+    line.translation?.takeIf { it.isNotBlank() && look[LookSettings.translationMode] == TranslationMode.Replace }
         ?: romanized(line)?.takeIf { look[LookSettings.romanizationMode] == RomanizationMode.Replace }
         ?: joined(line.words) { it.text }
-    val lit = if (!sung) 0 else if (translated != null) text.length else (text.length / 2).let { half -> text.indexOf(' ', half).takeIf { it > 0 } ?: half }
+
+private fun litText(text: String, lit: Int, active: Boolean) = buildAnnotatedString {
     withStyle(SpanStyle(Color.White)) { append(text.take(lit)) }
-    withStyle(SpanStyle(Color.White.copy(alpha = if (sung) UNSUNG else UNSUNG * LookMetrics.NEIGHBOUR_FADE))) { append(text.drop(lit)) }
+    withStyle(SpanStyle(Color.White.copy(alpha = if (active) UNSUNG else UNSUNG * LookMetrics.NEIGHBOUR_FADE))) { append(text.drop(lit)) }
 }
 
 private fun underLines(line: TimedLine, look: WatchLook): List<String> = listOfNotNull(
@@ -324,7 +416,12 @@ private val SAMPLE_LINES = listOf(
 )
 
 /** About a 44 mm watch's size on the phone's screen. */
-private const val PREVIEW_DP = 220f
+private const val PREVIEW_DP = 216f
 /** The column stays this far inside the circle, as on the watch. */
 private const val MAX_COLUMN_SHARE = 0.85f
 private const val UNSUNG = 0.42f
+/** The case round the screen, and how far the strap reaches past it. */
+private const val CASE_DP = 9f
+private const val STRAP_DP = 14f
+/** How long the preview sings a line. */
+private const val LINE_MS = 2_600

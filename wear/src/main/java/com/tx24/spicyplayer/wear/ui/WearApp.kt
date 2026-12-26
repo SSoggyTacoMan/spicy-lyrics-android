@@ -16,23 +16,20 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -67,7 +64,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
@@ -105,7 +101,6 @@ import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.HorizontalPagerScaffold
 import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
@@ -1127,7 +1122,6 @@ private fun Player(
                     // Only a touch on the ring itself scrubs: taps around it belong to the
                     // buttons, and a finger in the middle is the play button's.
                     fun onRing(position: Offset): Boolean {
-                        if (position.y > size.height * BOTTOM_BUTTONS) return false
                         val centre = Offset(size.width / 2f, size.height / 2f)
                         val radius = minOf(size.width, size.height) / 2f - ringInsetPx
                         val distance = (position - centre).getDistance()
@@ -1136,7 +1130,8 @@ private fun Player(
                     // A gesture handler that only claims a touch beginning on the ring: one that
                     // covers the screen would take the buttons and the pages behind with it.
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // The buttons over the ring's inner edge take their own touches first.
+                        val down = awaitFirstDown()
                         if (!onRing(down.position)) return@awaitEachGesture
                         down.consume()
                         var at = angleAt(down.position)
@@ -1217,194 +1212,132 @@ private fun Player(
                 ),
             )
         }
-        // One centred stack inside the ring, in the phone's order: settings, the song's names,
-        // the transport with the times under it, and the sync nudge. Every size is a share of
-        // the screen, so the stack fits the same circle on a small watch as on a big one.
-        Column(
-            Modifier
-                .align(Alignment.Center)
-                .width(d * 0.70f),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Every part has its own place on the circle, measured from the centre as a share of the
+        // screen, so nothing shifts with the song's name and the same controls are in the same spot
+        // over the lyrics and on the song page. Play sits dead centre, inside the ring.
+        val title = scrubbing?.let { time(it.coerceIn(0f, 1f) * duration) }
+            ?: state.track?.title.orEmpty().ifEmpty { "Nothing playing" }
+        val artist = scrubLine?.second ?: state.track?.artist.orEmpty().ifEmpty { state.track?.playerName.orEmpty() }
+        val roll = if (settings.reducedMotion) Modifier else Modifier.basicMarquee(iterations = 2, initialDelayMillis = 1_500)
+        Text(
+            // While the ring is dragged, where it is and the line sung there stand in for the names.
+            text = title,
+            style = SpicyText.Title.copy(
+                color = ink.primary, fontSize = (17f * metrics.scale).sp, letterSpacing = (-0.01).em, textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            overflow = if (settings.reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(d * 0.62f).then(roll),
+        )
+        Text(
+            text = artist,
+            style = SpicyText.Caption.copy(
+                color = ink.secondary, fontSize = (13f * metrics.scale).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.195f).width(d * 0.68f),
+        )
+        TransportButton(
+            previousGlyph, d * 0.135f, SKIP_ASPECT, "Previous",
+            Modifier.align(Alignment.Center).offset(x = d * -0.29f).size(d * 0.26f),
+            rotate = true, haptics = haptics, enabled = controllable,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(d * 0.06f)) {
-                GlassButton(onClick = { onInteract(); onSettings() }, contentDescription = "Settings", size = d * 0.105f) {
-                    Icon(Glyphs.Settings, contentDescription = null, tint = ink.secondary, modifier = Modifier.size(d * 0.052f))
-                }
-                if (!overlay && state.source == WatchSource.PHONE) {
-                    GlassButton(onClick = { tap(); repository.command(WearCommandType.OPEN_ON_PHONE) }, contentDescription = "Open on phone", size = d * 0.105f) {
-                        Icon(Glyphs.Phone, contentDescription = null, tint = ink.secondary, modifier = Modifier.size(d * 0.052f))
-                    }
-                }
+            moveOn(previousMove)
+            onInteract()
+            repository.command(WearCommandType.PREVIOUS)
+        }
+        if (waiting) BufferingArc(still = settings.reducedMotion, Modifier.align(Alignment.Center).size(d * 0.32f))
+        TransportButton(
+            playGlyph, d * 0.085f, PAUSE_ASPECT,
+            (if (playing) "Pause" else "Play") + state.track?.playerName?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
+            Modifier.align(Alignment.Center).size(d * 0.28f),
+            haptics = haptics, enabled = controllable, filled = true,
+        ) {
+            onInteract()
+            repository.command(WearCommandType.PLAY_PAUSE)
+        }
+        TransportButton(
+            nextGlyph, d * 0.135f, SKIP_ASPECT, "Next",
+            Modifier.align(Alignment.Center).offset(x = d * 0.29f).size(d * 0.26f),
+            haptics = haptics, enabled = controllable,
+        ) {
+            moveOn(nextMove)
+            onInteract()
+            repository.command(WearCommandType.NEXT)
+        }
+        // The lyrics' delay takes the lower half while it's being set.
+        var nudging by remember { mutableStateOf(false) }
+        val lineStyle = SpicyText.Time.copy(fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center)
+        // Where the song is. Read once a second ([secVersion] changes), so the text doesn't rebuild per frame.
+        if (duration > 0L && !nudging) {
+            val currentMs = remember(secVersion, scrubbing, duration) {
+                val p = (repository.clock.positionAt(SystemClock.elapsedRealtime()).toFloat() / duration).coerceIn(0f, 1f)
+                ((scrubbing ?: p) * duration).toLong()
             }
-            Spacer(Modifier.height(d * 0.03f))
-            // Two lines at most, so a long name wraps into view instead of being cut mid-word.
             Text(
-                // While the ring is dragged, where it is and the line sung there stand in for the names.
-                text = scrubbing?.let { time(it.coerceIn(0f, 1f) * duration) }
-                    ?: state.track?.title.orEmpty().ifEmpty { "Nothing playing" },
-                style = SpicyText.Title.copy(
-                    color = ink.primary,
-                    fontSize = (16f * metrics.scale).sp,
-                    lineHeight = (18.5f * metrics.scale).sp,
-                    letterSpacing = (-0.01).em,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = if (small) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            val artist = scrubLine?.second ?: state.track?.artist.orEmpty().ifEmpty { state.track?.playerName.orEmpty() }
-            if (artist.isNotEmpty()) {
-                Text(
-                    text = artist,
-                    style = SpicyText.Caption.copy(
-                        color = ink.secondary,
-                        fontSize = (12.5f * metrics.scale).sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(Modifier.height(d * 0.02f))
-            // Play is the narrower glyph between the two skips, as on the phone; each gets an
-            // equal share of the row as its touch area, so play sits on the screen's centre line.
-            val skipWidth = d * 0.135f
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val slot = Modifier.weight(1f).height(metrics.touchDp.dp)
-                TransportButton(
-                    previousGlyph, skipWidth, SKIP_ASPECT, "Previous", slot, rotate = true, haptics = haptics, enabled = controllable,
-                ) {
-                    moveOn(previousMove)
-                    onInteract()
-                    repository.command(WearCommandType.PREVIOUS)
-                }
-                Box(slot, contentAlignment = Alignment.Center) {
-                    if (waiting) BufferingArc(still = settings.reducedMotion, Modifier.size(minOf(metrics.touchDp.dp, d * 0.2f)))
-                    TransportButton(
-                        playGlyph, skipWidth * (9.25f / 12f), PAUSE_ASPECT,
-                        (if (playing) "Pause" else "Play") + state.track?.playerName?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
-                        Modifier.fillMaxSize(), haptics = haptics, enabled = controllable,
-                    ) {
-                        onInteract()
-                        repository.command(WearCommandType.PLAY_PAUSE)
+                buildAnnotatedString {
+                    withStyle(SpanStyle(ink.primary)) { append(time(currentMs.toFloat())) }
+                    withStyle(SpanStyle(ink.tertiary)) {
+                        append("  /  ")
+                        append(if (showRemaining) "\u2212" + time((duration - currentMs).coerceAtLeast(0L).toFloat()) else time(duration.toFloat()))
                     }
-                }
-                TransportButton(
-                    nextGlyph, skipWidth, SKIP_ASPECT, "Next", slot, haptics = haptics, enabled = controllable,
-                ) {
-                    moveOn(nextMove)
-                    onInteract()
-                    repository.command(WearCommandType.NEXT)
-                }
-            }
-            // Where the song is, either end of the row as under the phone's timeline. Read once a
-            // second ([secVersion] changes), so the text doesn't rebuild per frame.
-            if (duration > 0L) {
-                val currentMs = remember(secVersion, scrubbing, duration) {
-                    val p = (repository.clock.positionAt(SystemClock.elapsedRealtime()).toFloat() / duration).coerceIn(0f, 1f)
-                    ((scrubbing ?: p) * duration).toLong()
-                }
-                Row(
-                    Modifier.width(d * 0.46f).clickable(onClickLabel = "Show time left or song length", role = Role.Button) {
+                },
+                style = lineStyle,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.Center).offset(y = d * 0.18f)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "Show time left or song length", role = Role.Button) {
                         showRemaining = !showRemaining
                         onInteract()
-                    },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val timeStyle = SpicyText.Time.copy(fontSize = (11.5f * metrics.scale).sp)
-                    Text(time(currentMs.toFloat()), style = timeStyle.copy(color = if (scrubbing != null) ink.primary else ink.secondary), maxLines = 1)
-                    Text(
-                        if (showRemaining) "\u2212" + time((duration - currentMs).coerceAtLeast(0L).toFloat()) else time(duration.toFloat()),
-                        style = timeStyle.copy(color = ink.tertiary), maxLines = 1,
-                    )
+                    }
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+            )
+        }
+        // What the player has next, on the song page, where it says.
+        val next = if (overlay || nudging) null else WearNotices.next(state.player)
+        if (next != null) Text(
+            next,
+            style = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (10.5f * metrics.scale).sp, textAlign = TextAlign.Center),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).offset(y = d * 0.232f).width(d * 0.66f),
+        )
+        val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY && state.lyrics?.type != WearSyncType.STATIC
+        val button = d * 0.17f
+        if (nudging && synced) {
+            fun nudge(by: Int) {
+                tap()
+                onInteract()
+                settings.delayMs = (settings.delayMs + by).coerceIn(-1_000, 1_000)
+            }
+            Row(Modifier.align(Alignment.Center).offset(y = d * 0.285f), verticalAlignment = Alignment.CenterVertically) {
+                GlassButton(onClick = { nudge(-50) }, contentDescription = "Lyrics earlier", size = button) {
+                    Icon(Glyphs.Minus, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
+                }
+                Text(
+                    settings.delayMs.let { if (it == 0) "In sync" else "${if (it > 0) "+" else "\u2212"}${kotlin.math.abs(it)} ms" },
+                    style = lineStyle.copy(color = ink.primary, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    modifier = Modifier.width(d * 0.24f).clickable(onClickLabel = "Done", role = Role.Button) { nudging = false; onInteract() }.padding(vertical = 8.dp),
+                )
+                GlassButton(onClick = { nudge(50) }, contentDescription = "Lyrics later", size = button) {
+                    Icon(Glyphs.Plus, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
                 }
             }
-            // On the song page: what the player has next, where it says.
-            val next = if (overlay || small) null else WearNotices.next(state.player)
-            if (next != null) {
-                Text(
-                    next,
-                    style = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (10f * metrics.scale).sp, textAlign = TextAlign.Center),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        } else Row(Modifier.align(Alignment.Center).offset(y = d * 0.345f), horizontalArrangement = Arrangement.spacedBy(d * 0.06f)) {
+            if (synced) GlassButton(onClick = { nudging = true; onInteract() }, contentDescription = "Lyrics delay", size = button) {
+                Icon(Glyphs.Timing, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
             }
-            // On the song page: where the lyrics came from and how finely they're timed.
-            // Only where there's room: a small watch keeps the controls and the nudge.
-            val lyrics = state.lyrics?.takeIf {
-                !overlay && !small && state.lyricsMatch && it.status == WearStatus.READY
-            }
-            if (lyrics != null) {
-                Text(
-                    listOfNotNull(lyrics.credit?.provider, timingLabel(lyrics.type)).joinToString(" \u00b7 "),
-                    style = SpicyText.Footnote.copy(color = ink.tertiary, fontSize = (10f * metrics.scale).sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // The sync nudge: the delay setting without opening the settings, in 50 ms taps,
-            // shown only when the lyrics are word- or line-synced. One glass capsule, so the two
-            // signs read as belonging to the value between them.
-            val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY &&
-                state.lyrics?.type != WearSyncType.STATIC
-            if (synced) {
-                Spacer(Modifier.height(d * 0.025f))
-                val delay = settings.delayMs
-                Row(
-                    Modifier
-                        .height(d * 0.11f)
-                        .glassPill(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NudgeSide(Glyphs.Minus, "Lyrics earlier", d) {
-                        tap()
-                        onInteract()
-                        settings.delayMs = (settings.delayMs - 50).coerceAtLeast(-1_000)
-                    }
-                    Text(
-                        if (delay == 0) "In sync" else "${if (delay > 0) "+" else "−"}${kotlin.math.abs(delay)} ms",
-                        style = SpicyText.Time.copy(
-                            color = if (delay == 0) ink.secondary else ink.primary,
-                            fontSize = (11.5f * metrics.scale).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.width(d * 0.21f),
-                    )
-                    NudgeSide(Glyphs.Plus, "Lyrics later", d) {
-                        tap()
-                        onInteract()
-                        settings.delayMs = (settings.delayMs + 50).coerceAtMost(1_000)
-                    }
-                }
+            // Two fit the circle's foot at a size to hit. A long press opens the settings from anywhere.
+            if (!overlay && state.source == WatchSource.PHONE) GlassButton(
+                onClick = { tap(); repository.command(WearCommandType.OPEN_ON_PHONE) }, contentDescription = "Open on phone", size = button,
+            ) { Icon(Glyphs.Phone, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f)) }
+            else GlassButton(onClick = { onInteract(); onSettings() }, contentDescription = "Settings", size = button) {
+                Icon(Glyphs.Settings, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
             }
         }
     } }
-}
-
-/** One end of the sync capsule: a sign that brightens while held. */
-@Composable
-private fun NudgeSide(
-    glyph: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    d: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
-) {
-    val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    Box(
-        Modifier
-            .fillMaxHeight()
-            .width(d * 0.12f)
-            .clip(CircleShape)
-            .background(if (pressed) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(interactionSource = press, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(glyph, contentDescription = description, tint = Ink.Neutral.primary, modifier = Modifier.size(d * 0.05f)) }
 }
 
 /** What the screen says when there are no lyrics to show. */
@@ -1579,19 +1512,17 @@ private fun time(ms: Float): String {
 }
 
 /** How far from the ring a touch still counts as grabbing it. */
-private val RING_GRAB = 26.dp
+private val RING_GRAB = 20.dp
 /** How far a finger has to travel on the ring before it's a scrub rather than a tap. */
 private val SCRUB_SLOP = 8.dp
 /** The ring's width, and while it's dragged. */
-private const val RING_DP = 4f
-private const val RING_DRAGGING_DP = 6.5f
+private const val RING_DP = 5f
+private const val RING_DRAGGING_DP = 9f
 /** How long a skip glyph takes to move on, and play to turn into pause. */
 private const val SKIP_MOVE_MS = 420
 private const val MORPH_MS = 260
 private const val SKIP_ASPECT = 35f / 20f
 private const val PAUSE_ASPECT = 15f / 20f
-/** Below this share of the height the ring's own buttons sit, so the ring leaves their taps. */
-private const val BOTTOM_BUTTONS = 0.80f
 /** A display frame a little early still counts for the background's turn. */
 private const val FRAME_SLACK_NS = 2_000_000L
 /** Dimmed on the wrist the screen shows one line, so it only has to be read a few times a second. */

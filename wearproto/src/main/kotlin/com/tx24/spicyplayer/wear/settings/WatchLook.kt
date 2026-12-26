@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.wear.settings
 
+import com.tx24.spicyplayer.wear.anim.PowerMode
+
 /** How big the words are drawn. [scale] multiplies the size the screen would give them. */
 enum class TextSize(val label: String, val scale: Float) {
     Small("Small", 0.82f),
@@ -79,6 +81,13 @@ enum class FontChoice(val label: String) {
     Phone("From phone"),
 }
 
+/** Where the app's one bright colour comes from. */
+enum class AccentStyle(val label: String) {
+    Song("Song's colours"),
+    Watch("Watch theme"),
+    Mono("Monochrome"),
+}
+
 /** How far the background steps back from the words. */
 enum class BackgroundDim(val label: String, val alpha: Float) {
     Subtle("Subtle", 0.30f),
@@ -123,6 +132,11 @@ object LookSettings {
     val backgroundDim = choice("background_dim", BackgroundDim.Normal)
     val motion = switch("motion", true)
     val delayMs = LookSetting("delay_ms", 0, Int::toString) { it.toIntOrNull()?.takeIf { ms -> ms in DELAY_RANGE } }
+    val accent = choice("accent", AccentStyle.Song)
+    val distanceBlur = switch("distance_blur", false)
+    val followFontScale = switch("follow_font_scale", false)
+    val powerMode = choice("power_mode", PowerMode.Smooth)
+    val tapToSeek = switch("tap_to_seek", true)
     val haptics = switch("haptics", true)
     val keepScreenOn = switch("keep_screen_on", true)
 
@@ -131,6 +145,7 @@ object LookSettings {
     val all: List<LookSetting<*>> = listOf(
         textSize, alignment, lineWidth, lineSpacing, linesShown, font, motionStyle, effects, glow, fadePrevious, interludeDots,
         romanizationMode, translationMode, backgroundVocals, background, backgroundDim, motion, delayMs, haptics, keepScreenOn,
+        accent, distanceBlur, followFontScale, powerMode, tapToSeek,
     )
 
     fun byKey(key: String): LookSetting<*>? = all.firstOrNull { it.key == key }

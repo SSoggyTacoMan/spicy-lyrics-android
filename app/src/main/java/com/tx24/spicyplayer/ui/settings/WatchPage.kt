@@ -38,7 +38,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.playback.SessionAccessService
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
+import com.tx24.spicyplayer.ui.components.LocalSettingsQuery
 import com.tx24.spicyplayer.ui.components.Searchable
+import com.tx24.spicyplayer.ui.components.SettingsSection
 import com.tx24.spicyplayer.ui.components.SpicyButton
 import com.tx24.spicyplayer.ui.components.ToggleRow
 import com.tx24.spicyplayer.ui.components.outlinedCard
@@ -72,31 +74,25 @@ internal fun WatchContent(player: PlayerUiState) {
             }
         }
     }
-    Searchable(
+    // Connected, the preview's caption says so: the card is for when there's something to do.
+    val connected = state.status == WatchStatus.Connected && WatchStatusText.versionNote(state) == null
+    if (!connected || LocalSettingsQuery.current.isNotBlank()) Searchable(
         "Watch", "Wear OS", "Wearable", "Smartwatch", "Galaxy Watch", "Pixel Watch", "Connection", "Connected", "Pair", "Pairing",
         "Bluetooth", "Check again", "Notification access", "Status",
         WatchStatusText.title(state), WatchStatusText.body(state),
     ) {
         StatusCard(state, maxOf(now, state.lastSyncAtWallMs ?: 0L))
     }
-    ToggleRow(
-        label = "Send lyrics to the watch",
-        checked = state.enabled,
-        onCheckedChange = WearBridge::setEnabled,
-        searchDescription = "The Spicy Lyrics watch app shows what's playing here, word by word, with the transport on your wrist.",
-        icon = Icons.Rounded.DevicesOther,
-    )
     WatchLookSection(player, state, enabled = state.enabled)
-    MoreOptions("Help") {
-        Note("Both apps must be the same build: debug with debug, release with release.")
-        Note("Lyrics are only looked up while the watch app is open.")
-        Note("Music played on the watch itself is followed too, once the watch allows it: Settings → Now there says how.")
+    SettingsSection(null) {
+        ToggleRow(
+            label = "Lyrics on the watch",
+            checked = state.enabled,
+            onCheckedChange = WearBridge::setEnabled,
+            searchDescription = "Send lyrics to the watch",
+            icon = Icons.Rounded.DevicesOther,
+        )
     }
-}
-
-@Composable
-private fun Note(text: String) = Searchable(text) {
-    Text(text, style = SpicyType.Caption, color = SpicyColors.TextSecondary, modifier = Modifier.padding(bottom = SpicySpacing.S2))
 }
 
 /** How the watch is doing and the one thing to do about it, kept current. */

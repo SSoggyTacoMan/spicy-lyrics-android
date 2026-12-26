@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -288,6 +289,8 @@ internal fun TransportButton(
     haptics: Boolean = true,
     /** False greys the glyph: there is nothing to control. A tap on it then does nothing. */
     enabled: Boolean = true,
+    /** On a white disc the size of the button, the glyph cut dark: the main control. */
+    filled: Boolean = false,
     onClick: () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
@@ -324,10 +327,13 @@ internal fun TransportButton(
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (filled) Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Color.White.copy(alpha = if (enabled) 0.95f else 0.3f), radius = size.minDimension / 2f * scale.value)
+        }
         Image(
             painter = painter,
             contentDescription = null,
-            colorFilter = ColorFilter.tint(Ink.Neutral.primary),
+            colorFilter = ColorFilter.tint(if (filled) Color.Black else Ink.Neutral.primary),
             modifier = Modifier
                 .width(width)
                 .aspectRatio(aspect)
