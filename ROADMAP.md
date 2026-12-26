@@ -524,16 +524,21 @@ been seen on a phone.
 - [x] Lyrics from a public source for a test song, and picture-in-picture on leaving.
 - [x] With the test service: each line with "Seek here" and "Singing now", the seek bar's value
       and setting it, the cover's play and skip actions, the title, artist and credits.
+- [x] A new song in airplane mode shows "You're offline"; turning it off brings the lyrics in
+      without a tap.
+- [x] The lyrics with animations removed (still backdrop, duet lines, break dots), and the
+      Advanced page's new rows with their two-tap confirm.
 
 ### Needs a phone
 
 - [ ] TalkBack walkthrough: lyrics navigation, double-tap to seek, scrolling past the screen,
       pop-ups, the seek bar.
-- [ ] "Remove animations" on: backgrounds hold still, lines jump without words moving.
-- [ ] Airplane mode on a new song, then off: the lyrics arrive without a tap.
+- [ ] "Remove animations" on: that lines jump and words stay put, by eye.
 - [ ] Watch battery with the lighter clock writes; the tile still right after ten minutes.
-- [ ] Smoothness on a release build (`dumpsys gfxinfo`); the per-frame allocations in the
-      lyrics draw path are untouched until that measures them.
+- [ ] Smoothness and startup time on a release build (`dumpsys gfxinfo`); the per-frame
+      allocations in the lyrics draw path are untouched until that measures them. The emulator
+      missed Android's startup deadline once, in the Sentry setup, with the Mac at a load
+      average near 100, which says nothing about a phone.
 
 ### Needs the Spicy Lyrics client key
 
@@ -547,4 +552,6 @@ Builds here had a blank `SPICY_LYRICS_CLIENT_KEY`, so Spicy Lyrics lookups were 
 
 - A setting to leave the lyrics area empty, rather than a notice, for songs with no lyrics.
 - Larger touch targets for the widget's buttons (changes the widget's layout).
+- The backlog in section 6: a preview of the watch on the phone, settings synced between the
+  two, and a romanization choice per script are new features, not polish.
 
