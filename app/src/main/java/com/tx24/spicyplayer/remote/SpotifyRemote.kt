@@ -1,11 +1,13 @@
 package com.tx24.spicyplayer.remote
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.Log
 import com.tx24.spicyplayer.BuildConfig
 import com.tx24.spicyplayer.network.data.counted
+import com.tx24.spicyplayer.ui.nowplaying.loadSessionArtwork
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
@@ -27,8 +29,8 @@ internal sealed interface RemoteLink {
     /** The browser has the sign-in page open. */
     data object Waiting : RemoteLink
     data object Declined : RemoteLink
-    /** A sign-in didn't finish; [offline] when Spotify couldn't be reached. */
-    data class Failed(val offline: Boolean) : RemoteLink
+    /** A sign-in didn't finish. */
+    data class Failed(val why: SignInFailure) : RemoteLink
     /** [song] is null when nothing is playing, or while [checking] what is. */
     data class Connected(val song: String?, val artist: String, val device: String, val playing: Boolean, val checking: Boolean = false) : RemoteLink
     data object Expired : RemoteLink
@@ -37,7 +39,12 @@ internal sealed interface RemoteLink {
     data class Paused(val untilMs: Long) : RemoteLink
     data object Refused : RemoteLink
     data object BadClient : RemoteLink
+
+    /** Which one it is, without what it holds: for logs and reports. */
+    val name: String get() = toString().substringBefore('(')
 }
+
+internal enum class SignInFailure { Unfinished, Offline, NoBrowser }
 
 internal data class RemoteState(
     val link: RemoteLink,
@@ -57,16 +64,19 @@ internal data class Following(val trackId: String?)
  * Follows what Spotify plays on the account's other devices while the lyrics screen shows, by asking
  * Spotify's servers, and passes it on as a media session ([BridgeSession]). Main thread only.
  */
-internal class SpotifyRemote private constructor(private val context: Context) {
+internal class SpotifyRemote internal constructor(
+    private val context: Context,
+    private val http: OkHttpClient = OkHttpClient.Builder().counted().callTimeout(10, TimeUnit.SECONDS).build(),
+    loadCover: suspend (String) -> Bitmap? = { loadSessionArtwork(context, null, it, COVER_PX)?.bitmap },
+) {
     private class Seen(val playback: RemotePlayback, val atMs: Long)
     private class Sent(val command: RemoteCommand, val before: RemotePlayback, val atMs: Long)
 
     private val prefs = SpotifyPrefs(context)
-    private val http = OkHttpClient.Builder().counted().callTimeout(10, TimeUnit.SECONDS).build()
     private val auth = SpotifyAuth(prefs, http, System::currentTimeMillis)
     private val api = SpotifyApi(auth, http, SystemClock::elapsedRealtime)
-    private val bridge = BridgeSession(context, ::send)
     private val scope = MainScope()
+    private val bridge = BridgeSession(context, scope, loadCover, ::send)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val mutableMessages = Channel<String>(Channel.BUFFERED)
     private val mutableState = MutableStateFlow(RemoteState(storedLink(), prefs.ownClientId, signInEnds()))
@@ -117,6 +127,12 @@ internal class SpotifyRemote private constructor(private val context: Context) {
         show(storedLink())
     }
 
+    /** The sign-in page couldn't be opened. */
+    fun noBrowser() {
+        prefs.pending = null
+        failSignIn(RemoteLink.Failed(SignInFailure.NoBrowser))
+    }
+
     /** Takes the link the browser came back with. */
     fun finish(redirect: String) {
         scope.launch {
@@ -129,10 +145,16 @@ internal class SpotifyRemote private constructor(private val context: Context) {
                     follow()
                     mutableMessages.trySend("Spotify connected")
                 }
-                // Signing in again early didn't work out: the old sign-in still does.
-                else -> if (!signedIn) show(if (result == SignIn.Declined) RemoteLink.Declined else RemoteLink.Failed(result == SignIn.Offline))
+                SignIn.Declined -> failSignIn(RemoteLink.Declined)
+                SignIn.Failed -> failSignIn(RemoteLink.Failed(SignInFailure.Unfinished))
+                SignIn.Offline -> failSignIn(RemoteLink.Failed(SignInFailure.Offline))
             }
         }
+    }
+
+    /** Signing in again early may not work out: the old sign-in still does then. */
+    private fun failSignIn(link: RemoteLink) {
+        if (signedIn) mutableMessages.trySend("That sign-in didn't finish. You're still connected.") else show(link)
     }
 
     fun disconnect() {
@@ -148,6 +170,9 @@ internal class SpotifyRemote private constructor(private val context: Context) {
     private fun follow() {
         loop?.cancel()
         if (!visible || !signedIn) return
+        // Signing in again doesn't lift a long wait.
+        val waitMs = waitUntil - SystemClock.elapsedRealtime()
+        if (waitMs >= LONG_WAIT_MS) show(RemoteLink.Paused(System.currentTimeMillis() + waitMs))
         loop = scope.launch {
             while (true) {
                 delay((waitUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
@@ -173,10 +198,14 @@ internal class SpotifyRemote private constructor(private val context: Context) {
                 }
             }
             ApiResult.SignedOut -> lose(storedLink(), "Your Spotify sign-in ended. Sign in again in Settings › Advanced.".takeIf { prefs.expired })
-            ApiResult.Refused -> lose(RemoteLink.Refused)
-            ApiResult.BadClient -> lose(RemoteLink.BadClient)
+            ApiResult.Refused -> lose(RemoteLink.Refused, "Spotify refused this account. See Settings › Advanced.")
+            ApiResult.BadClient -> lose(RemoteLink.BadClient, "Spotify doesn't know your Client ID. See Settings › Advanced.")
             // One missed answer is nothing to report: the song plays on meanwhile.
-            ApiResult.Offline -> if (++failures >= 2) show(RemoteLink.Offline)
+            ApiResult.Offline -> if (++failures >= 2) {
+                // Past its end there's no telling what's on, so it doesn't stay up as if it played.
+                if (lastNow()?.ended == true) forget()
+                show(RemoteLink.Offline)
+            }
         }
     }
 
@@ -201,18 +230,23 @@ internal class SpotifyRemote private constructor(private val context: Context) {
         show(RemoteLink.Connected(playback?.track?.title, playback?.track?.artist.orEmpty(), playback?.deviceName.orEmpty(), playback?.isPlaying == true))
     }
 
-    private fun send(command: RemoteCommand) {
-        if (last == null || SystemClock.elapsedRealtime() < waitUntil) return
+    internal fun send(command: RemoteCommand) {
+        if (last == null) return
+        if (SystemClock.elapsedRealtime() < waitUntil) {
+            mutableMessages.trySend("Spotify needs a short break. Try again in a moment.")
+            return
+        }
         scope.launch {
             val before = lastNow() ?: return@launch
-            val taken = when (command) {
-                RemoteCommand.Play -> api.play()
-                RemoteCommand.Pause -> api.pause()
-                RemoteCommand.Next -> api.next()
-                RemoteCommand.Previous -> api.previous()
-                is RemoteCommand.Seek -> api.seek(command.positionMs)
-            }
+            val result = api.command(command)
+            val taken = result is ApiResult.Playback
             Log.i(TAG, "$command taken=$taken")
+            when (result) {
+                is ApiResult.Playback -> {}
+                ApiResult.Refused -> mutableMessages.trySend("Spotify didn't allow that. Its controls need Spotify Premium.")
+                ApiResult.Offline -> mutableMessages.trySend("Spotify didn't take that. Try again.")
+                is ApiResult.Wait, ApiResult.SignedOut, ApiResult.BadClient -> take(result)
+            }
             val now = lastNow()
             if (taken && now != null) {
                 val at = SystemClock.elapsedRealtime()
@@ -246,7 +280,7 @@ internal class SpotifyRemote private constructor(private val context: Context) {
     }
 
     private fun show(link: RemoteLink) {
-        if (link::class != mutableState.value.link::class) Log.i(TAG, "link: ${link.toString().substringBefore('(')}")
+        if (link::class != mutableState.value.link::class) Log.i(TAG, "link: ${link.name}")
         mutableState.value = mutableState.value.copy(link = link, signInEndsMs = signInEnds())
     }
 
@@ -267,6 +301,9 @@ internal class SpotifyRemote private constructor(private val context: Context) {
 
         /** Waits shorter than this pass without a word. */
         private const val LONG_WAIT_MS = 60_000L
+
+        /** As large as Spotify's covers come. */
+        private const val COVER_PX = 640
 
         /** Refreshing doesn't extend it: after this long, Spotify wants the user's OK again. */
         private val SIGN_IN_LASTS_MS = TimeUnit.DAYS.toMillis(180)

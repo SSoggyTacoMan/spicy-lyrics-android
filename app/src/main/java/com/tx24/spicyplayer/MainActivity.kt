@@ -200,6 +200,7 @@ import com.tx24.spicyplayer.ui.nowplaying.PipDock
 import com.tx24.spicyplayer.ui.settings.PipWithoutLyrics
 import com.tx24.spicyplayer.ui.settings.debugReport
 import com.tx24.spicyplayer.ui.nowplaying.MotionCoverQuery
+import com.tx24.spicyplayer.ui.nowplaying.IdleNotice
 import com.tx24.spicyplayer.ui.nowplaying.LocalPlayingOn
 import com.tx24.spicyplayer.ui.nowplaying.NowPlayingInfo
 import com.tx24.spicyplayer.ui.nowplaying.PlayingOn
@@ -2357,7 +2358,7 @@ private fun LyricsPanelContent(
     visible: () -> Boolean = { true },
 ) {
     when (lyrics) {
-        LyricsState.Idle -> LyricsNotice("Waiting for a song", modifier, bottomPx = noticeBottomPx, compact = noticeActions == null)
+        LyricsState.Idle -> IdleNotice(modifier, noticeBottomPx, compact = noticeActions == null)
         LyricsState.Loading -> Unit
         is LyricsState.Error -> LyricsNotice(lyrics, noticeActions, noticeBottomPx, modifier)
         is LyricsState.Ready -> {

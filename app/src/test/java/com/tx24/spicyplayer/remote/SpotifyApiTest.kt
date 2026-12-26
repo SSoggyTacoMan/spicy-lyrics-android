@@ -2,7 +2,6 @@ package com.tx24.spicyplayer.remote
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,7 +88,8 @@ class SpotifyApiTest {
 
     @Test fun commandsGoToTheirEndpoints() = runBlocking {
         repeat(5) { spotify.answer(204) }
-        assertTrue(api.play() && api.pause() && api.next() && api.previous() && api.seek(25_000))
+        listOf(RemoteCommand.Play, RemoteCommand.Pause, RemoteCommand.Next, RemoteCommand.Previous, RemoteCommand.Seek(25_000))
+            .forEach { assertTrue(it.toString(), api.command(it) is ApiResult.Playback) }
         assertEquals(
             listOf("PUT /play", "PUT /pause", "POST /next", "POST /previous", "PUT /seek?position_ms=25000"),
             spotify.requests.map { "${it.method} " + it.url.toString().removePrefix("https://api.spotify.com/v1/me/player") },
@@ -98,9 +98,14 @@ class SpotifyApiTest {
 
     @Test fun commandFailureDoesNotThrow() = runBlocking {
         spotify.answer(403).answer(404).noNetwork()
-        assertFalse(api.play())
-        assertFalse(api.next())
-        assertFalse(api.seek(1))
+        assertEquals(ApiResult.Refused, api.command(RemoteCommand.Play))
+        assertEquals(ApiResult.Offline, api.command(RemoteCommand.Next))
+        assertEquals(ApiResult.Offline, api.command(RemoteCommand.Seek(1)))
         assertEquals(tokens(), store.tokens)
+    }
+
+    @Test fun aCommandCarriesItsWait() = runBlocking {
+        spotify.answer(429, retryAfter = "20")
+        assertEquals(ApiResult.Wait(20_000, quota = false), api.command(RemoteCommand.Pause))
     }
 }

@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.remote
 
 import java.io.IOException
+import java.util.Collections
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -13,11 +14,18 @@ internal class FakeSpotify {
     private class Answer(val status: Int, val body: String, val retryAfter: String?)
 
     private val answers = ArrayDeque<Answer?>()
-    val requests = mutableListOf<Request>()
+    private var player: Answer? = null
+    private var commands: Answer? = null
+    val requests: MutableList<Request> = Collections.synchronizedList(mutableListOf())
 
     val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
         requests += chain.request()
-        val answer = answers.removeFirst() ?: throw IOException("no network")
+        val command = chain.request().url.host == "api.spotify.com" && chain.request().method != "GET"
+        val answer = when {
+            command && commands != null -> commands
+            answers.isNotEmpty() -> answers.removeFirst()
+            else -> player
+        } ?: throw IOException("no network")
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
             .code(answer.status).message("fake").body(answer.body.toResponseBody())
             .apply { answer.retryAfter?.let { header("Retry-After", it) } }
@@ -27,6 +35,14 @@ internal class FakeSpotify {
     fun answer(status: Int, body: String = "", retryAfter: String? = null) = apply { answers += Answer(status, body, retryAfter) }
 
     fun noNetwork() = apply { answers += null }
+
+    /** What's answered once the list has run out; no network until this is called. */
+    fun always(status: Int, body: String = "", retryAfter: String? = null) = apply { player = Answer(status, body, retryAfter) }
+
+    fun neverAgain() = apply { player = null }
+
+    /** What every command is answered, whatever the list says. */
+    fun commands(status: Int, retryAfter: String? = null) = apply { commands = Answer(status, "", retryAfter) }
 
     fun form(index: Int): Map<String, String> =
         (requests[index].body as FormBody).let { form -> (0 until form.size).associate { form.name(it) to form.value(it) } }

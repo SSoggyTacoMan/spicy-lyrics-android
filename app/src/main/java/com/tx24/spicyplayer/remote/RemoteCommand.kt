@@ -15,6 +15,9 @@ internal fun RemotePlayback.after(elapsedMs: Long): RemotePlayback = if (!isPlay
     copy(positionMs = (positionMs + elapsedMs).let { if (track.durationMs > 0L) it.coerceAtMost(track.durationMs) else it })
 }
 
+/** A song that should be playing has run to its end. */
+internal val RemotePlayback.ended: Boolean get() = isPlaying && track.durationMs > 0L && positionMs >= track.durationMs
+
 /** What [now] turns into once Spotify has taken this command; null when only Spotify can say. */
 internal fun RemoteCommand.applied(now: RemotePlayback): RemotePlayback? = when (this) {
     RemoteCommand.Play -> now.copy(isPlaying = true)

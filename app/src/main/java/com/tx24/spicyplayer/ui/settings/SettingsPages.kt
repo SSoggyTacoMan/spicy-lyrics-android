@@ -305,6 +305,7 @@ internal fun MoreOptions(summary: String, content: @Composable () -> Unit) {
             if (open) "Fewer options" else "More options",
             summary,
             trailing = if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            expanded = open,
         ) { open = !open }
     }
     AnimatedVisibility(

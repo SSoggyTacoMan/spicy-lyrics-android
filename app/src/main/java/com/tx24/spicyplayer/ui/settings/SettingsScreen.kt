@@ -132,6 +132,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -600,10 +603,10 @@ private fun Page(
             if (SpicyColors.brand != null) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SpicyBrandLine()
-                    Text(title, style = SpicyType.Title.copy(fontSize = BrandTitleSize, lineHeight = 1.1.em, letterSpacing = (-0.025f).em))
+                    Text(title, Modifier.semantics { heading() }, style = SpicyType.Title.copy(fontSize = BrandTitleSize, lineHeight = 1.1.em, letterSpacing = (-0.025f).em))
                 }
             } else {
-                Text(title, Modifier.weight(1f), style = SpicyType.Title.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = SpicyType.Title.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
             }
             Spacer(Modifier.size(SpicySpacing.S3))
             PeekButton()
@@ -784,6 +787,8 @@ internal fun GroupRow(
     label: String,
     summary: String,
     trailing: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+    /** For a row that folds something open under it: whether it's open, for screen readers. */
+    expanded: Boolean? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -799,6 +804,7 @@ internal fun GroupRow(
             .background(background)
             .focusRing(RectangleShape)
             .clickable(interaction, indication = null, role = Role.Button, onClick = withHaptic(HapticFeedbackType.ContextClick, onClick))
+            .semantics { if (expanded != null) stateDescription = if (expanded) "Expanded" else "Collapsed" }
             .padding(horizontal = 14.dp, vertical = SpicySpacing.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {

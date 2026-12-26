@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.ArrowOutward
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -238,7 +239,7 @@ fun SectionTitle(text: String, divider: Boolean = true) {
         Text(
             text,
             style = SpicyType.Headline.copy(letterSpacing = (-0.005).em),
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = if (divider) SpicySpacing.S4 else SpicySpacing.S2, bottom = SpicySpacing.S2),
+            modifier = Modifier.semantics { heading() }.padding(start = 2.dp, end = 2.dp, top = if (divider) SpicySpacing.S4 else SpicySpacing.S2, bottom = SpicySpacing.S2),
         )
     }
 }
@@ -834,6 +835,8 @@ fun SpicyTextField(
     multiline: Boolean = false,
     /** Something to say about what was typed, joined to the field under a hairline. */
     notice: (@Composable () -> Unit)? = null,
+    /** The keyboard to ask for; [onSearch] brings its own. */
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val state = rememberTextFieldState(value)
     val latestValue by rememberUpdatedState(value)
@@ -891,7 +894,7 @@ fun SpicyTextField(
             state = state,
             modifier = fieldModifier,
             textStyle = SpicyType.Body,
-            keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
+            keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else keyboard,
             onKeyboardAction = onKeyboardAction,
             lineLimits = if (multiline) TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6) else TextFieldLineLimits.SingleLine,
             cursorBrush = cursorBrush,
