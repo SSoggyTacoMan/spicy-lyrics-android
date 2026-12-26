@@ -14,25 +14,29 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
- * How the watch should look, decided on the phone: what the phone's own settings suggest
- * ([PhoneLookDefaults]), under what's picked for the watch on Settings → Device → Watch. Kept in the
- * `wear_look` store, on the device. Main thread.
+ * The watch's settings, shown and set on the phone: what the watch has, what was picked for it on
+ * Settings → Device → Watch, and what the phone's own settings suggest ([PhoneLookDefaults]). Kept in
+ * the `wear_look` store, on the device. Main thread.
  */
 internal class WatchLooks(private val context: Context, private val onChange: () -> Unit) {
     /**
-     * [fromPhone]: what the phone's settings suggest; [picked]: what was chosen for the watch.
-     * [fontName]: the font picked on the phone, if any; [fontTooBig]: it can't be sent.
+     * [fromPhone]: what the phone's settings suggest; [picked]: what was chosen for the watch, and
+     * when. [onWatch]: what the watch last said it has, with what was picked since. [fontName]: the
+     * font picked on the phone, if any; [fontTooBig]: it can't be sent.
      */
     data class State(
         val fromPhone: WatchLook = WatchLook(),
         val picked: WatchLook = WatchLook(),
+        val pickedAt: Map<String, Long> = emptyMap(),
+        val onWatch: WatchLook? = null,
         val follow: Boolean = true,
         val replacedAt: Long = 0L,
         val fontName: String? = null,
         val fontTooBig: Boolean = false,
     ) {
-        val look: WatchLook get() = fromPhone.plus(picked)
-        val sent: PhoneLook get() = PhoneLook(look, follow, replacedAt)
+        /** The watch's own settings where it has told them, else what it would start with. */
+        val look: WatchLook get() = onWatch ?: fromPhone.plus(picked)
+        val sent: PhoneLook get() = PhoneLook(fromPhone.plus(picked), follow, replacedAt, pickedAt)
     }
 
     private val prefs = context.getSharedPreferences("wear_look", 0)
@@ -49,10 +53,25 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
     /** The phone's font, where one is picked. */
     val fontFile: File? get() = LyricsFontFile.file(context, (ui.all["customFontFile"] as? String).orEmpty())
 
-    fun <T : Any> pick(setting: LookSetting<T>, value: T?) {
-        val picked = state.value.picked.with(setting, value)
-        prefs.edit().apply { if (value == null) remove(setting.key) else putString(setting.key, setting.encode(value)) }.apply()
-        change(state.value.copy(picked = picked))
+    /** Sets [setting] on the watch, now or once it's back. */
+    fun <T : Any> pick(setting: LookSetting<T>, value: T) {
+        val now = state.value
+        val at = maxOf(System.currentTimeMillis(), (now.pickedAt.values.maxOrNull() ?: 0L) + 1L)
+        val onWatch = now.onWatch?.with(setting, value)
+        prefs.edit().putString(setting.key, setting.encode(value)).putLong(AT + setting.key, at).apply()
+        saveOnWatch(onWatch)
+        change(now.copy(picked = now.picked.with(setting, value), pickedAt = now.pickedAt + (setting.key to at), onWatch = onWatch))
+    }
+
+    /** The watch's settings, as it tells them on opening and as they change there. */
+    fun onWatch(look: WatchLook) {
+        saveOnWatch(look)
+        // Nothing to send back: it's what the watch has.
+        mutableState.value = state.value.copy(onWatch = look)
+    }
+
+    private fun saveOnWatch(look: WatchLook?) {
+        if (look != null) prefs.edit().putStringSet(ON_WATCH, look.values.map { "${it.key}=${it.value}" }.toSet()).apply()
     }
 
     fun setFollow(follow: Boolean) {
@@ -60,11 +79,17 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
         change(state.value.copy(follow = follow))
     }
 
-    /** "Send to watch": the watch takes this look in full, over what was changed on it. */
-    fun replace() {
-        val at = maxOf(System.currentTimeMillis(), state.value.replacedAt + 1L)
-        prefs.edit().putLong(REPLACED_AT, at).apply()
-        change(state.value.copy(replacedAt = at))
+    /** "Match this phone": every setting goes back to what the phone's own suggest, or its default. */
+    fun matchPhone() {
+        val now = state.value
+        val at = maxOf(System.currentTimeMillis(), now.replacedAt + 1L)
+        val onWatch = now.onWatch?.let { WatchLook(LookSettings.all.associate { it.key to it.encodedDefault }).plus(now.fromPhone) }
+        prefs.edit().apply {
+            now.picked.values.keys.forEach { remove(it).remove(AT + it) }
+            putLong(REPLACED_AT, at)
+        }.apply()
+        saveOnWatch(onWatch)
+        change(now.copy(picked = WatchLook(), pickedAt = emptyMap(), replacedAt = at, onWatch = onWatch))
     }
 
     private fun refresh() = change(read())
@@ -82,6 +107,9 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
         return State(
             fromPhone = PhoneLookDefaults.of(ui.all, canSendFont = sendable),
             picked = WatchLook(LookSettings.all.mapNotNull { s -> (stored[s.key] as? String)?.takeIf { s.decode(it) != null }?.let { s.key to it } }.toMap()),
+            pickedAt = LookSettings.all.mapNotNull { s -> (stored[AT + s.key] as? Long)?.let { s.key to it } }.toMap(),
+            onWatch = (stored[ON_WATCH] as? Set<*>)?.mapNotNull { (it as? String)?.split('=', limit = 2)?.takeIf { p -> p.size == 2 }?.let { (k, v) -> k to v } }
+                ?.toMap()?.let(::WatchLook),
             follow = stored[FOLLOW] as? Boolean ?: true,
             replacedAt = stored[REPLACED_AT] as? Long ?: 0L,
             fontName = file?.let { (ui.all["customFontName"] as? String)?.takeIf(String::isNotBlank) ?: "Custom font" },
@@ -92,5 +120,8 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
     private companion object {
         const val FOLLOW = "follow"
         const val REPLACED_AT = "replacedAt"
+        const val ON_WATCH = "onWatch"
+        /** Before a setting's key: when it was picked. */
+        const val AT = "at."
     }
 }

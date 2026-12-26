@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.MotionPhotosPaused
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Sync
@@ -101,62 +102,51 @@ import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.WatchLook
 import kotlinx.coroutines.delay
 
-/** How the watch looks, shown and chosen here: Settings → Device → Watch → How it looks. */
+/** The watch's settings, shown as they are on it and changed from here: Settings → Device → Watch. */
 @Composable
-internal fun WatchLookSection(state: PlayerUiState, watch: WatchState, enabled: Boolean) {
+internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled: Boolean) {
     val looks = WearBridge.looks
-    val look by looks.state.collectAsState()
-    SettingsSection("How it looks") {
-        WatchPreview(look, state)
-        WatchStatusText.lookNote(watch, look)?.let { note ->
+    val state by looks.state.collectAsState()
+    SettingsSection("On the watch") {
+        WatchPreview(state, player)
+        WatchStatusText.lookNote(watch, state)?.let { note ->
             if (LocalSettingsQuery.current.isBlank()) Text(note, style = SpicyType.Caption, color = SpicyColors.TextSecondary, modifier = Modifier.padding(bottom = SpicySpacing.S2))
         }
-        ToggleRow(
-            label = "Keep the watch in step",
-            checked = look.follow,
-            onCheckedChange = looks::setFollow,
-            description = "Changes here, and to your phone's own lyrics settings, reach the watch by themselves. What you change on the watch stays.",
-            searchDescription = "Sync settings to the watch. Follow the phone's look.",
-            icon = Icons.Rounded.Sync,
-            enabled = enabled,
-        )
-        SendRow(looks, enabled)
-        Choice(looks, look, LookSettings.textSize, TextSize.entries, "Text size", "How large the words are on the watch.", Icons.Rounded.FormatSize, enabled) { it.label }
-        FontRow(looks, look, enabled)
-        Choice(looks, look, LookSettings.motionStyle, MotionStyle.entries, "Style", "Bloom fills each line behind one soft edge; Spring lifts word by word.", Icons.Rounded.Style, enabled) { it.label }
-        Choice(looks, look, LookSettings.romanizationMode, RomanizationMode.entries, "Romanization", "Where the pronunciation goes on the watch.", Icons.Rounded.RecordVoiceOver, enabled) { it.label }
-        Choice(looks, look, LookSettings.translationMode, TranslationMode.entries, "Translation", "Where the translation goes on the watch.", Icons.Rounded.Translate, enabled) { it.label }
-        Choice(looks, look, LookSettings.background, BackgroundStyle.entries, "Background", "What is behind the lyrics on the watch.", Icons.Rounded.Wallpaper, enabled) { it.label }
-        MoreOptions("Lines, alignment, motion, glow, dimming, delay, haptics, keeping the screen on") {
-            Choice(looks, look, LookSettings.linesShown, LinesShown.entries, "Lines on screen", "The line being sung, alone or with the ones around it.", Icons.Rounded.Notes, enabled) { it.label }
-            Choice(looks, look, LookSettings.lineWidth, LineWidth.entries, "Line width", "A narrower column wraps sooner.", Icons.Rounded.LinearScale, enabled) { it.label }
-            Choice(looks, look, LookSettings.lineSpacing, LineSpacing.entries, "Line spacing", "The room between lines.", Icons.Rounded.Height, enabled) { it.label }
-            Choice(looks, look, LookSettings.alignment, LyricAlignment.entries, "Alignment", "Which side the lines lean to.", Icons.Rounded.FormatAlignRight, enabled) { it.label }
-            Choice(looks, look, LookSettings.effects, EffectLevel.entries, "Motion", "All of the words' motion, all but the halos, or none.", Icons.Rounded.Animation, enabled) { it.label }
-            Switch(looks, look, LookSettings.glow, "Glow", "Words glow as they are sung.", Icons.Rounded.Flare, enabled)
-            Switch(looks, look, LookSettings.fadePrevious, "Fade sung lines", "Lines already sung fade away.", Icons.Rounded.VisibilityOff, enabled)
-            Switch(looks, look, LookSettings.interludeDots, "Break dots", "Three dots count down a break in the singing.", Icons.Rounded.MotionPhotosPaused, enabled)
-            Switch(looks, look, LookSettings.backgroundVocals, "Background vocals", "Show them under the line they go with.", Icons.Rounded.Layers, enabled)
-            Choice(looks, look, LookSettings.backgroundDim, BackgroundDim.entries, "Dim", "How far the background steps back from the words.", Icons.Rounded.BlurOn, enabled) { it.label }
-            Switch(looks, look, LookSettings.motion, "Moving background", "The background flows with the music. Off saves the watch's battery.", Icons.Rounded.Waves, enabled)
-            SettingRow(
-                label = "Watch lyrics delay",
-                description = "Shifts the lyrics on the watch only, on top of this phone's own delays. Above zero shows them later.",
-                icon = Icons.Rounded.Timer,
-                stacked = true,
-                enabled = enabled,
-            ) {
-                SpicyBipolarSlider(look.look[LookSettings.delayMs], LookSettings.DELAY_RANGE, 50, { looks.set(look, LookSettings.delayMs, it) }, unit = "ms", enabled = enabled)
+        Choice(looks, state, LookSettings.textSize, TextSize.entries, "Text size", Icons.Rounded.FormatSize, enabled) { it.label }
+        FontRow(looks, state, enabled)
+        Choice(looks, state, LookSettings.effects, EffectLevel.entries, "Motion", Icons.Rounded.Animation, enabled) { it.label }
+        Choice(looks, state, LookSettings.romanizationMode, RomanizationMode.entries, "Romanization", Icons.Rounded.RecordVoiceOver, enabled) { it.label }
+        Choice(looks, state, LookSettings.translationMode, TranslationMode.entries, "Translation", Icons.Rounded.Translate, enabled) { it.label }
+        Choice(looks, state, LookSettings.background, BackgroundStyle.entries, "Background", Icons.Rounded.Wallpaper, enabled) { it.label }
+        Switch(looks, state, LookSettings.haptics, "Haptics", Icons.Rounded.TouchApp, enabled)
+        MoreOptions("Style, lines, glow, delay, screen") {
+            Choice(looks, state, LookSettings.motionStyle, MotionStyle.entries, "Style", Icons.Rounded.Style, enabled) { it.label }
+            Choice(looks, state, LookSettings.linesShown, LinesShown.entries, "Lines on screen", Icons.Rounded.Notes, enabled) { it.label }
+            Choice(looks, state, LookSettings.lineWidth, LineWidth.entries, "Line width", Icons.Rounded.LinearScale, enabled) { it.label }
+            Choice(looks, state, LookSettings.lineSpacing, LineSpacing.entries, "Line spacing", Icons.Rounded.Height, enabled) { it.label }
+            Choice(looks, state, LookSettings.alignment, LyricAlignment.entries, "Alignment", Icons.Rounded.FormatAlignRight, enabled) { it.label }
+            Switch(looks, state, LookSettings.glow, "Glow", Icons.Rounded.Flare, enabled)
+            Switch(looks, state, LookSettings.fadePrevious, "Fade sung lines", Icons.Rounded.VisibilityOff, enabled)
+            Switch(looks, state, LookSettings.interludeDots, "Break dots", Icons.Rounded.MotionPhotosPaused, enabled)
+            Switch(looks, state, LookSettings.backgroundVocals, "Background vocals", Icons.Rounded.Layers, enabled)
+            Choice(looks, state, LookSettings.backgroundDim, BackgroundDim.entries, "Background dim", Icons.Rounded.BlurOn, enabled) { it.label }
+            Switch(looks, state, LookSettings.motion, "Moving background", Icons.Rounded.Waves, enabled)
+            SettingRow(label = "Lyrics delay", icon = Icons.Rounded.Timer, stacked = true, enabled = enabled) {
+                SpicyBipolarSlider(state.look[LookSettings.delayMs], LookSettings.DELAY_RANGE, 50, { looks.pick(LookSettings.delayMs, it) }, unit = "ms", enabled = enabled)
             }
-            Switch(looks, look, LookSettings.haptics, "Watch haptics", "A soft tick with each new line, and on the crown and buttons.", Icons.Rounded.TouchApp, enabled)
-            Switch(looks, look, LookSettings.keepScreenOn, "Keep the watch's screen on", "While a song plays with the watch app open.", Icons.Rounded.StayCurrentPortrait, enabled)
+            Switch(looks, state, LookSettings.keepScreenOn, "Keep the screen on", Icons.Rounded.StayCurrentPortrait, enabled)
+            ToggleRow(
+                label = "Follow my phone's lyrics settings",
+                checked = state.follow,
+                onCheckedChange = looks::setFollow,
+                searchDescription = "Sync settings to the watch.",
+                icon = Icons.Rounded.Sync,
+                enabled = enabled,
+            )
+            MatchRow(looks, enabled)
         }
     }
 }
-
-/** What the phone's own settings suggest isn't kept as a choice, so it goes on following them. */
-private fun <T : Any> WatchLooks.set(state: WatchLooks.State, setting: LookSetting<T>, value: T) =
-    pick(setting, value.takeIf { it != state.fromPhone[setting] })
 
 @Composable
 private fun <T : Any> Choice(
@@ -165,50 +155,44 @@ private fun <T : Any> Choice(
     setting: LookSetting<T>,
     options: List<T>,
     label: String,
-    description: String,
     icon: ImageVector,
     enabled: Boolean,
+    description: String? = null,
     name: (T) -> String,
-) = SettingRow(label = label, description = description, icon = icon, enabled = enabled) {
+) = SettingRow(label = label, description = description, icon = icon, enabled = enabled, searchDescription = "Watch") {
     SpicySelect(
         value = setting.encode(state.look[setting]),
         options = options.map(setting::encode),
         labels = options.map(name),
-        onChange = { text -> setting.decode(text)?.let { looks.set(state, setting, it) } },
+        onChange = { text -> setting.decode(text)?.let { looks.pick(setting, it) } },
         enabled = enabled,
     )
 }
 
 @Composable
-private fun Switch(looks: WatchLooks, state: WatchLooks.State, setting: LookSetting<Boolean>, label: String, description: String, icon: ImageVector, enabled: Boolean) =
-    ToggleRow(label, state.look[setting], { looks.set(state, setting, it) }, description = description, icon = icon, enabled = enabled)
+private fun Switch(looks: WatchLooks, state: WatchLooks.State, setting: LookSetting<Boolean>, label: String, icon: ImageVector, enabled: Boolean) =
+    ToggleRow(label, state.look[setting], { looks.pick(setting, it) }, icon = icon, enabled = enabled, searchDescription = "Watch")
 
 @Composable
 private fun FontRow(looks: WatchLooks, state: WatchLooks.State, enabled: Boolean) {
     val offered = FontChoice.entries.filter { it != FontChoice.Phone || state.fontName != null && !state.fontTooBig }
     Choice(
-        looks, state, LookSettings.font, offered, "Font",
-        if (state.fontTooBig) "${state.fontName} is over 6 MB, too big to send to the watch." else "The bundled font, the watch's own, or the one you picked for your phone's lyrics.",
-        Icons.Rounded.FontDownload, enabled,
+        looks, state, LookSettings.font, offered, "Font", Icons.Rounded.FontDownload, enabled,
+        description = if (state.fontTooBig) "${state.fontName} is over 6 MB, too big to send." else null,
     ) { if (it == FontChoice.Phone) state.fontName ?: it.label else if (it == FontChoice.System) "Watch's own" else it.label }
 }
 
 @Composable
-private fun SendRow(looks: WatchLooks, enabled: Boolean) {
-    var sent by remember { mutableStateOf(false) }
-    LaunchedEffect(sent) {
-        if (sent) {
+private fun MatchRow(looks: WatchLooks, enabled: Boolean) {
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(done) {
+        if (done) {
             delay(2_000)
-            sent = false
+            done = false
         }
     }
-    SettingRow(
-        label = "Send to watch",
-        description = "Makes the watch match this once, over anything changed on it. It waits for the watch if it's away.",
-        icon = Icons.Rounded.Sync,
-        enabled = enabled,
-    ) {
-        SpicyButton(if (sent) "Sent" else "Send", onClick = { looks.replace(); sent = true }, enabled = enabled && !sent)
+    SettingRow(label = "Reset to match my phone", searchDescription = "Send to watch", icon = Icons.Rounded.SettingsBackupRestore, enabled = enabled) {
+        SpicyButton(if (done) "Done" else "Reset", onClick = { looks.matchPhone(); done = true }, enabled = enabled && !done)
     }
 }
 

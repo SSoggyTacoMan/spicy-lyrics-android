@@ -54,7 +54,13 @@ internal class LyricsFrame(val style: AnimStyle) {
     val browsing: Boolean get() = manual.holding(nowMs)
 
     /** Nothing is moving: the song is paused or between words, the scroll has settled, no finger. */
-    val quiet: Boolean get() = standing && !browsing && stillFrames > WearAnimator.settleFrames(style)
+    val quiet: Boolean get() = standing && !browsing && stillFrames > WearAnimator.settleFrames(style) && appearing >= 1f
+
+    /** When the column was last put on another line in one step, with motion off. */
+    private var cutAtMs = 0L
+
+    /** 0..1: with motion off a new line fades in where it stands, rather than the screen changing in a frame. */
+    val appearing: Float get() = ((nowMs - cutAtMs) / CUT_FADE_MS).coerceIn(0f, 1f)
 
     /**
      * One frame with the transport up over the lyrics: the ring's clock ticks (so the ring and
@@ -129,13 +135,15 @@ internal class LyricsFrame(val style: AnimStyle) {
                 val duration = RippleScroll.durationFor(room)
                 // The move starts before the line does, as far ahead as it takes, so the words
                 // arrive with the voice rather than after it.
-                val lead = next >= 0 && layout.rows[next].startMs - positionMs <= minOf(duration, room.toFloat())
+                // With motion off the change is one step, so it waits for the line to be over.
+                val lead = motion != Motion.None && next >= 0 && layout.rows[next].startMs - positionMs <= minOf(duration, room.toFloat())
                 val goal = if (lead) next else active
                 val target = focusFor(layout, goal)
                 val current = scroll.offset(goal, nowMs)
                 // A seek or a new song: taken at once, so the whole song doesn't slide past. With
                 // motion off, every line change is.
                 if (motion == Motion.None || seeked || abs(target - current) > viewport * JUMP_VIEWPORTS) {
+                    if (motion == Motion.None && !seeked && abs(target - current) > 1f) cutAtMs = nowMs
                     scroll.jump(target)
                     scrollRow = -1
                 } else if (goal != scrollRow) {
@@ -165,6 +173,9 @@ internal class LyricsFrame(val style: AnimStyle) {
 
     companion object {
         const val FRAME_MS = 16L
+        private const val CUT_FADE_MS = 260f
+        /** How faint the lines start after a step to another. */
+        const val CUT_FROM = 0.25f
         /** A jump in the song this far past the time that went by is a seek. */
         const val SEEK_MS = 1_000L
         /** The phone's lyric size, which Spring's scroll distance is measured in. */

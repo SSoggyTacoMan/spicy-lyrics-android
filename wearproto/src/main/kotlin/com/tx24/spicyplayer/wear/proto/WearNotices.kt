@@ -36,6 +36,7 @@ object WearNotices {
         WearRefusal.NO_ACCESS -> "Your phone needs notification access"
         WearRefusal.NO_PLAYER -> "Nothing is playing on your phone"
         WearRefusal.CANT_SEEK -> "This player doesn't allow seeking"
+        WearRefusal.FIXED_VOLUME -> "This player sets its own volume"
         WearRefusal.UNKNOWN -> "Your phone couldn't do that"
     }
 
@@ -60,7 +61,8 @@ object WearNotices {
 
     /** The level after a turn of the crown, or which way it went for a phone that doesn't say. */
     fun volume(player: WearPlayer?, up: Boolean): String {
-        val share = player?.volumeShare ?: return if (up) "Volume up" else "Volume down"
+        if (player == null) return if (up) "Volume up" else "Volume down"
+        val share = player.volumeShare ?: return of(WearRefusal.FIXED_VOLUME)
         return if (share <= 0f) "Muted" else "Volume ${Math.round(share * 100)}%"
     }
 

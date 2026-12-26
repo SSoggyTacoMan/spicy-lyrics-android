@@ -97,6 +97,7 @@ class LookSetting<T : Any> internal constructor(
     private val write: (T) -> String,
     private val read: (String) -> T?,
 ) {
+    val encodedDefault: String get() = write(default)
     fun encode(value: T): String = write(value)
     /** Null for a value this build doesn't know. */
     fun decode(text: String): T? = read(text)

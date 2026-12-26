@@ -191,8 +191,8 @@ internal object NowPlayingHolder {
         override fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean) = Unit
         override fun onCommand(type: WearCommandType, arg: Long): WearRefusal? {
             when (type) {
-                WearCommandType.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
-                WearCommandType.VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
+                WearCommandType.VOLUME_UP -> if (!adjustVolume(AudioManager.ADJUST_RAISE)) return WearRefusal.FIXED_VOLUME
+                WearCommandType.VOLUME_DOWN -> if (!adjustVolume(AudioManager.ADJUST_LOWER)) return WearRefusal.FIXED_VOLUME
                 // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
                 WearCommandType.OPEN_ON_PHONE -> context?.let { app ->
                     runCatching { app.startActivity(Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -504,9 +504,11 @@ internal object NowPlayingHolder {
 
     /**
      * The watch's crown turning on the transport, like the volume keys: the player's own volume
-     * where it plays elsewhere (Spotify Connect, a cast), else the phone's.
+     * where it plays elsewhere (Spotify Connect, a cast), else the phone's. False where there's
+     * none to turn: the phone's own would change nothing that's heard.
      */
-    fun adjustVolume(direction: Int) {
+    fun adjustVolume(direction: Int): Boolean {
+        if (volume() == null) return false
         runCatching {
             val session = controller
             if (session != null && session.playsElsewhere()) session.adjustVolume(direction, 0)
@@ -514,6 +516,7 @@ internal object NowPlayingHolder {
         }
         // Where the system tells of the change it's told again; a player elsewhere may take a moment.
         publishPlayer()
+        return true
     }
 
     private fun audio(): AudioManager? = context?.getSystemService(AudioManager::class.java)

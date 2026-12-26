@@ -34,6 +34,7 @@ phone, with the transport on the wrist. The phone does the looking up; the watch
 | `/spicy/progress` | Message | how far a lyric lookup has got, for either song | with each step |
 | `/spicy/energy` | DataItem | how loud the song is along its length, one byte every half second | the song has an analysis, and the watch's background moves |
 | `/spicy/settings` | DataItem | the look the phone sets for the watch, as named values | it changes, and on a hello |
+| `/spicy/look` | Message | the settings the watch has now, for the phone to show | from the watch, on opening and when one changes |
 | `/spicy/font` | DataItem | the phone's own lyrics font (up to 6 MB) | another is picked |
 | `/spicy/lyrics` | Message | the lyrics for that song, keyed `watch:<title>\u001f<artist>`: first "looking", then the answer | the phone's answers to a lookup |
 
@@ -62,8 +63,7 @@ the older one:
   older one ignores the DataItems. A newer watch with an older phone shows what it always did: "Volume
   up" without a level, "Looking for lyrics" without the steps, the bundled font, its own settings. The
   look travels as names and values, so a setting, or a choice, only one side knows is left alone.
-  The hello's flags also say whether the background moves, whether the watch can run its shader, and
-  how many settings the watch keeps as its own.
+  The hello's flags also say whether the background moves and whether the watch can run its shader.
 
 **Sending.** One send at a time, packed off the main thread. A clock still waiting is replaced by the
 next one and goes behind the song it belongs to. The cover and the lyrics are packed once and kept
@@ -129,22 +129,21 @@ requires the same package **and** the same signature on both devices.
 
 The watch app is not standalone: it needs the phone app with notification access granted.
 
-## The look, set from the phone
+## The watch's settings, on the phone
 
-Settings → Device → Watch → How it looks, on the phone, shows the watch's screen with the song that's
-on and sets everything the two share (`LookSettings` in `:wearproto`: text size, font, style,
-romanization and translation, background, and under More options the lines, alignment, motion, glow,
-dimming, delay, haptics and keeping the screen on). `LookMetrics` gives both sides the same sizes, so
-the preview is honest.
+Settings → Device → Watch shows the watch's screen with the song that's on, and under it the watch's own
+settings as they are now, to change from there. `LookSettings` in `:wearproto` lists the ones both sides
+know; `LookMetrics` gives both the same sizes, so the preview is honest.
 
-- **Where a value comes from.** What's picked for the watch there, else what the phone's own settings
-  suggest (`PhoneLookDefaults`), else the watch's default. Only settings somebody has touched on the
-  phone suggest anything, so a phone left as it came doesn't change the watch.
-- **Following.** "Keep the watch in step" (on by default) sends changes as they're made; they wait on
-  the Data Layer for a watch that's away. Off, the look is only what a new watch app starts with.
-- **The watch's own changes** stay (`LookSync`). `Settings → Phone → Follow the phone's look` on the watch
-  stops following altogether, "Drop N changes made here" goes back to the phone's, and "Send to watch"
-  on the phone overrules both once. A watch app updated from before this keeps what was set on it.
+- **The last change has it.** The watch tells the phone its settings on opening and whenever one changes
+  (`/spicy/look`). A choice made on the phone goes to the watch with the time it was made (`pickedAt`), and
+  the watch takes each once (`LookSync`), so a change on either side stands until the other side makes one.
+  A watch that's away gets it when it's back.
+- **Following the phone.** What the phone's own lyrics settings suggest (`PhoneLookDefaults`) is where a new
+  watch app starts, and with "Follow my phone's lyrics settings" on it goes on applying to whatever nobody has set for
+  the watch. Only settings somebody has touched on the phone suggest anything. The watch can stop following
+  too (`Settings → Phone`). "Reset to match my phone" drops every choice made for the watch, on both sides.
+- **An updated watch app** from before this keeps what was set on it.
 - **The font.** The font file picked for the phone's lyrics goes over once and is kept on the watch; until
   it has come, or if it's over 6 MB, the bundled face is drawn.
 
@@ -214,8 +213,9 @@ the preview is honest.
 - Ambient (wrist down) shows the current line and the time, plain on black, whichever page was up,
   moved a few dp each minute where the screen asks for burn-in protection. Paused, or with no
   synced words, nothing wakes it on a timer.
-- With "Remove animations" or the watch's battery saver on, words and scrolling don't animate and
-  the background holds still; the saved settings aren't touched.
+- With "Remove animations" or the watch's battery saver on, or Motion set to None, nothing moves or grows and
+  the background holds still. Words still fill as they're sung and a new line fades in where it stands: switched
+  on and off in a frame, they flicker. The saved settings aren't touched.
 
 The background is the phone's Kawarp shader, run on the watch from the blurred cover the phone
 sends. It is the phone's AGSL (domain warp, vignette, saturation, dithering and the CSS grading)

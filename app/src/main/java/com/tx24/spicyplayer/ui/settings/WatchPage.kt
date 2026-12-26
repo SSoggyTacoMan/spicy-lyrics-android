@@ -83,31 +83,14 @@ internal fun WatchContent(player: PlayerUiState) {
         label = "Send lyrics to the watch",
         checked = state.enabled,
         onCheckedChange = WearBridge::setEnabled,
-        description = "The Spicy Lyrics watch app shows what's playing here, word by word, with the transport on your wrist.",
+        searchDescription = "The Spicy Lyrics watch app shows what's playing here, word by word, with the transport on your wrist.",
         icon = Icons.Rounded.DevicesOther,
     )
     WatchLookSection(player, state, enabled = state.enabled)
-    MoreOptions("What the watch is sent, how it stays in time, and which builds pair") {
-        Note(
-            "The phone finds the lyrics and sends them with the song's position; the watch keeps time from " +
-                "its own clock, so it stays in step even with the phone in a pocket. A song's lyrics are only " +
-                "looked up while the watch app is open, and nothing is sent while it's closed.",
-        )
-        Note(
-            "Both halves must be the same build: debug talks to debug, release to release, and the two " +
-                "must share the app's signature. The phone app on GitHub Releases is signed with the release key, " +
-                "so a watch app built locally (which uses the debug key) pairs with a local debug or release " +
-                "build from this repository, not with the GitHub APK.",
-        )
-        Note(
-            "An older watch app still gets the lyrics from a newer phone app, and the other way round, but without " +
-                "what came later: how it looks, the volume, the next song. Update both halves together.",
-        )
-        Note(
-            "The watch follows this phone's player, Spotify Connect included. Music played on the watch itself is " +
-                "followed once the watch may read its own players (Settings → Now there says how), and this phone " +
-                "looks its lyrics up.",
-        )
+    MoreOptions("Help") {
+        Note("Both apps must be the same build: debug with debug, release with release.")
+        Note("Lyrics are only looked up while the watch app is open.")
+        Note("Music played on the watch itself is followed too, once the watch allows it: Settings → Now there says how.")
     }
 }
 

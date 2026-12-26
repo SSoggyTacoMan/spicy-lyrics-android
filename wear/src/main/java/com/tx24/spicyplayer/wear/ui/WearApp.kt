@@ -751,7 +751,11 @@ private fun LyricsPage(
                 onTap = { onControls(true) },
                 onLongPress = onOpenSettings,
                 rotaryActive = rotaryActive,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = lyricAlpha * entering.value },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    // Read here for the frame's tick, so a fade redraws the layer alone.
+                    frame.posesVersion
+                    alpha = lyricAlpha * entering.value * (LyricsFrame.CUT_FROM + (1f - LyricsFrame.CUT_FROM) * frame.appearing)
+                },
             )
             staticPage && timeline != null -> StaticLyrics(
                 timeline = timeline,

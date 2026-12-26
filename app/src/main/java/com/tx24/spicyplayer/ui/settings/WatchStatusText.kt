@@ -27,11 +27,10 @@ internal object WatchStatusText {
             WatchStatus.Disabled -> "Nothing is sent to the watch, and its app says so."
             WatchStatus.NeedsNotificationAccess ->
                 "Spicy Lyrics needs notification access to see what's playing. Without it there's no song to send."
-            WatchStatus.Connected -> "Spicy Lyrics is open on $name and follows this phone."
+            WatchStatus.Connected -> "$name follows this phone."
             WatchStatus.WatchAppFoundClosed -> "Open Spicy Lyrics on $name and the lyrics follow."
             WatchStatus.WatchConnectedNoApp ->
-                "${name.replaceFirstChar(Char::uppercase)} is connected, but no Spicy Lyrics app on it answers. Install the watch app that " +
-                    "matches this one: the same build, signed with the same key."
+                "${name.replaceFirstChar(Char::uppercase)} is connected, but no Spicy Lyrics app on it answers. Install the same build as this one."
             WatchStatus.NoWatchFound ->
                 "Check that Bluetooth is on and the watch is connected in its own app." +
                     (state.lastSeen?.name?.takeIf(String::isNotBlank)?.let { " Last seen: $it." } ?: "")
@@ -46,19 +45,16 @@ internal object WatchStatusText {
     /** What the two apps being of different versions means; null when they agree. */
     fun versionNote(state: WatchState): String? = when {
         !state.watchOpen || !state.protocolDiffers -> null
-        state.protocolVersion!! < WearProtocol.VERSION -> "The watch app is older than this one. Update it too: until then it gets the lyrics but not what's newer."
+        state.protocolVersion!! < WearProtocol.VERSION -> "The watch app is older than this one. Update it too."
         else -> "The watch app is newer than this one. Update this one too."
     }
 
-    /** What there is to know about the look reaching the watch as it's shown here; null when it does. */
+    /** What keeps the watch from looking as it's shown here; null when nothing does. */
     fun lookNote(state: WatchState, look: WatchLooks.State): String? = when {
         !state.watchOpen -> null
-        !state.takesExtras -> "The watch app is too old to take its look from the phone. Update it."
+        !state.takesExtras -> "Update the watch app to set these from here."
         state.helloFlags and WearCommand.NO_SHADER != 0 && look.look[LookSettings.background] == BackgroundStyle.Kawarp ->
-            "This watch can't run the flowing background: it shows the blurred cover instead, drifting slowly."
-        state.helloFlags and WearCommand.LOOK_NOT_FOLLOWED != 0 -> "The watch is set not to follow the phone. Send to watch still works."
-        state.ownSettings > 0 && look.follow ->
-            "${state.ownSettings} ${if (state.ownSettings == 1) "setting was" else "settings were"} changed on the watch and ${if (state.ownSettings == 1) "stays" else "stay"} that way. Send to watch replaces ${if (state.ownSettings == 1) "it" else "them"}."
+            "This watch shows Kawarp as a still cover."
         else -> null
     }
 

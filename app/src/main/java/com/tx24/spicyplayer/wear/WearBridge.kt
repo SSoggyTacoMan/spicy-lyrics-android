@@ -280,6 +280,10 @@ internal object WearBridge : WatchFeed {
             WearCodec.decodeLookup(payload)?.let { onLookup(nodeId, it) } ?: Log.w(TAG, "unreadable lookup")
             return
         }
+        if (path == WearPaths.LOOK) {
+            WearCodec.decodeWatchLook(payload)?.let(looks::onWatch)
+            return
+        }
         val command = WearCodec.decodeCommand(payload) ?: run {
             Log.w(TAG, "unreadable command on $path")
             return

@@ -49,6 +49,27 @@ class LookSyncTest {
     }
 
     @Test
+    fun `whichever side changed a setting last has it`() {
+        val size = large.first
+        val own = LookSync().take(phone(large)).next.changed(size)
+        // Picked for the watch on the phone afterwards: it's taken, though the watch had its own.
+        val picked = phone(size to "Giant").copy(pickedAt = mapOf(size to 10L))
+        val taken = own.take(picked)
+        assertEquals(mapOf(size to "Giant"), taken.values)
+        assertEquals(emptySet<String>(), taken.next.own)
+        // Changed on the watch again, the same choice heard once more doesn't undo it.
+        assertEquals(emptyMap<String, String>(), taken.next.changed(size).take(picked).values)
+    }
+
+    @Test
+    fun `a choice for the watch is taken even by one that doesn't follow the phone`() {
+        val alone = LookSync().take(phone(large)).next.stopFollowing()
+        val step = alone.take(phone(large, spring, follow = false).copy(pickedAt = mapOf(spring.first to 3L)))
+        assertEquals(mapOf(spring), step.values)
+        assertEquals(emptySet<String>(), step.defaults)
+    }
+
+    @Test
     fun `sent outright, the phone's look replaces the watch's changes, once`() {
         val own = LookSync().take(phone(large)).next.changed(large.first).changed(LookSettings.glow.key).stopFollowing()
         val step = own.take(phone(large, replacedAt = 5L))

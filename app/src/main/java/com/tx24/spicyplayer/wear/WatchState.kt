@@ -64,9 +64,6 @@ internal data class WatchState(
     /** The watch's background moves with the music. */
     val wantsEnergy: Boolean get() = takesExtras && helloFlags and WearCommand.WANTS_ENERGY != 0
 
-    /** How many settings the watch keeps as changed on it. */
-    val ownSettings: Int get() = if (takesExtras) (helloFlags ushr WearCommand.OWN_SETTINGS_SHIFT) and 0xFF else 0
-
     /** The watch's app is from before this phone app, or after it. */
     val protocolDiffers: Boolean get() = protocolVersion != null && protocolVersion != WearProtocol.VERSION
 

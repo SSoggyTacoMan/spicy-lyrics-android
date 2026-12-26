@@ -293,12 +293,40 @@ object WearCodec {
             out.writeUTF(key)
             out.writeUTF(value)
         }
+        out.writeVarLong(phone.pickedAt.size.toLong())
+        phone.pickedAt.toSortedMap().forEach { (key, at) ->
+            out.writeUTF(key)
+            out.writeLong(at)
+        }
     }
 
     fun decodeLook(bytes: ByteArray): PhoneLook? = read(bytes) { input ->
         val follow = input.readBoolean()
         val replacedAt = input.readLong()
-        PhoneLook(WatchLook(List(input.readCount()) { input.readUTF() to input.readUTF() }.toMap()), follow, replacedAt)
+        PhoneLook(
+            look = WatchLook(List(input.readCount()) { input.readUTF() to input.readUTF() }.toMap()),
+            follow = follow,
+            replacedAt = replacedAt,
+            pickedAt = List(input.readCount()) { input.readUTF() to input.readLong() }.toMap(),
+        )
+    }
+
+    /**
+     * The settings the watch has, for the phone to show. A phone reads a Message it doesn't know as
+     * a command, so this starts with a byte that's none.
+     */
+    fun encodeWatchLook(look: WatchLook): ByteArray = write { out ->
+        out.writeByte(NOT_A_COMMAND)
+        out.writeVarLong(look.values.size.toLong())
+        look.values.toSortedMap().forEach { (key, value) ->
+            out.writeUTF(key)
+            out.writeUTF(value)
+        }
+    }
+
+    fun decodeWatchLook(bytes: ByteArray): WatchLook? = read(bytes) { input ->
+        require(input.readUnsignedByte() == NOT_A_COMMAND) { "not a look" }
+        WatchLook(List(input.readCount()) { input.readUTF() to input.readUTF() }.toMap())
     }
 
     fun encodeFont(font: WearFont): ByteArray = write { out ->
@@ -308,6 +336,7 @@ object WearCodec {
 
     fun decodeFont(bytes: ByteArray): WearFont? = read(bytes) { input -> WearFont(input.readUTF(), input.readLong()) }
 
+    private const val NOT_A_COMMAND = 0xFF
     private const val LOOKUP_ROMANIZE = 1
     private const val LOOKUP_RETRY = 2
 

@@ -23,6 +23,8 @@ object WearPaths {
     const val ENERGY = "/spicy/energy"
     /** DataItem: the phone's [com.tx24.spicyplayer.wear.settings.PhoneLook] for the watch. */
     const val SETTINGS = "/spicy/settings"
+    /** Message, watch → phone: the [com.tx24.spicyplayer.wear.settings.WatchLook] the watch has now. */
+    const val LOOK = "/spicy/look"
     /** DataItem: the phone's own lyrics font, a [WearFont] and its file ([KEY_FONT]). */
     const val FONT = "/spicy/font"
     /** Capability the watch app advertises (res/values/wear.xml). */
@@ -313,7 +315,7 @@ enum class WearCommandType {
 }
 
 /** Why the phone didn't carry out a command. Appended only: the ordinal travels. */
-enum class WearRefusal { UNKNOWN, DISABLED, NO_ACCESS, NO_PLAYER, CANT_SEEK }
+enum class WearRefusal { UNKNOWN, DISABLED, NO_ACCESS, NO_PLAYER, CANT_SEEK, FIXED_VOLUME }
 
 /** [arg]: the seek target (lyric ms), or the song's length (LOOKUP). [flags]: what the watch shows (HELLO). */
 data class WearCommand(
@@ -331,10 +333,6 @@ data class WearCommand(
         const val WANTS_ENERGY = 2
         /** HELLO flag: this watch can't run the moving background's shader and shows a still instead. */
         const val NO_SHADER = 4
-        /** HELLO flag: the watch was told not to follow the phone's look. */
-        const val LOOK_NOT_FOLLOWED = 8
-        /** HELLO flags: how many settings the watch keeps as changed on it, from this bit up. */
-        const val OWN_SETTINGS_SHIFT = 8
 
         fun lookup(title: String, artist: String, durationMs: Long) =
             WearCommand(WearCommandType.LOOKUP, arg = durationMs.coerceAtLeast(0L), title = title, artist = artist)

@@ -12,7 +12,10 @@ import kotlin.math.roundToLong
 /** Where a word, a dot or a whole line is in its own singing. */
 enum class ElementState { NotSung, Active, Sung }
 
-/** How much of the motion the watch draws: all of it, all but the halos, or none. */
+/**
+ * How much of the motion the watch draws: all of it, all but the halos, or none. With none, words
+ * still fill and lines still fade, since switching them on and off flickers; nothing moves or grows.
+ */
 enum class Motion { Full, Lite, None }
 
 /** Which of the phone's renderers the watch follows. */
@@ -169,69 +172,12 @@ class WearAnimator {
         } else {
             positionMs
         }
-        if (motion == Motion.None) return nonePoses(lines, position, out)
         val dt = deltaSeconds.coerceIn(0f, MAX_STEP_S)
         return if (style == AnimStyle.Bloom) {
             bloomPoses(lines, position, motion, textPx, fadePrevious, out)
         } else {
             springPoses(lines, position, dt, motion, out)
         }
-    }
-
-    /**
-     * No motion at all: every element sits at its state's own pose, with nothing eased, lifted
-     * or glowing. Words and whole lines simply light as their time comes.
-     */
-    private fun nonePoses(
-        lines: List<AnimLine>,
-        positionMs: Long,
-        out: MutableList<LinePose>?,
-    ): List<LinePose> {
-        val poses = out ?: ArrayList(lines.size)
-        poses.clear()
-        // Like Bloom's, only the rows near the song get real poses; the rest share one.
-        val focusRow = focusRowOf(lines, positionMs)
-        val far = farPose(-50f)
-        for (line in lines) {
-            if (focusRow != null && abs(line.row - focusRow) > ANIMATED_ROWS) {
-                poses += far
-                continue
-            }
-            val state = stateAt(positionMs, line.startMs, line.endMs)
-            val active = state == ElementState.Active
-            val rest = if (line.background) REST_BACKGROUND else REST_OPACITY
-            val words = if (line.words.isEmpty()) NO_WORDS else line.words.map { span ->
-                WordPose(
-                    fill = if (positionMs >= span.startMs) 100f else -50f,
-                    scale = 1f,
-                    lift = 0f,
-                    glow = 0f,
-                )
-            }
-            val dots = if (line.dots.isEmpty()) NO_DOTS else line.dots.map { span ->
-                DotPose(
-                    scale = 1f,
-                    lift = 0f,
-                    lit = if (positionMs >= span.endMs) 1f else if (positionMs >= span.startMs) 0.7f else 0.35f,
-                    glow = 0f,
-                )
-            }
-            poses += LinePose(
-                state = state,
-                opacity = if (line.dots.isNotEmpty()) (if (active) 1f else 0f) else if (active) 1f else rest,
-                scale = if (line.dots.isNotEmpty()) (if (active) 1f else 0f) else 1f,
-                blur = 0f,
-                fill = when {
-                    line.lineTimed && state == ElementState.Active -> -50f + 150f * progressAt(positionMs, line.startMs, line.endMs)
-                    state == ElementState.Sung -> 100f
-                    else -> -50f
-                },
-                glow = 0f,
-                words = words,
-                dots = dots,
-            )
-        }
-        return poses
     }
 
     // ── Bloom ──────────────────────────────────────────────────────────────────────────
@@ -301,9 +247,9 @@ class WearAnimator {
                 }
             }
             val scale = if (line.dots.isNotEmpty()) {
-                if (positionMs < line.startMs) 0f else bloomDotGroup(positionMs, line).scale
+                if (positionMs < line.startMs) 0f else if (motion == Motion.None) 1f else bloomDotGroup(positionMs, line).scale
             } else {
-                bloomLineScale(positionMs, line, state)
+                if (motion == Motion.None) 1f else bloomLineScale(positionMs, line, state)
             }
             var fill = -50f
             var glow = 0f
@@ -497,7 +443,7 @@ class WearAnimator {
                 opacity = opacityAt(index, line, state, dt),
                 scale = when {
                     line.dots.isNotEmpty() -> dotsScale(index, line, active, positionMs, dt)
-                    line.lineTimed -> lineScale(index, active, dt)
+                    line.lineTimed && motion != Motion.None -> lineScale(index, active, dt)
                     else -> 1f
                 },
                 blur = if (active || motion != Motion.Full || activeRow < 0) 0f

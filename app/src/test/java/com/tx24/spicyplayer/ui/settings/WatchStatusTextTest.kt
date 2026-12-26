@@ -68,14 +68,10 @@ class WatchStatusTextTest {
         val look = WatchLooks.State()
         assertNull(WatchStatusText.lookNote(open, look))
         assertNull(WatchStatusText.lookNote(open.copy(open = emptyMap(), protocolVersion = 1), look))
-        assertTrue("too old" in WatchStatusText.lookNote(open.copy(protocolVersion = 1), look)!!)
+        assertTrue("Update the watch app" in WatchStatusText.lookNote(open.copy(protocolVersion = 1), look)!!)
         val stillOnly = open.copy(helloFlags = WearCommand.NO_SHADER)
-        assertTrue("can't run" in WatchStatusText.lookNote(stillOnly, look)!!)
+        assertTrue("still cover" in WatchStatusText.lookNote(stillOnly, look)!!)
         assertNull(WatchStatusText.lookNote(stillOnly, look.copy(picked = WatchLook().with(LookSettings.background, BackgroundStyle.Black))))
-        assertTrue("not to follow" in WatchStatusText.lookNote(open.copy(helloFlags = WearCommand.LOOK_NOT_FOLLOWED), look)!!)
-        val own = open.copy(helloFlags = 2 shl WearCommand.OWN_SETTINGS_SHIFT)
-        assertTrue(WatchStatusText.lookNote(own, look)!!.startsWith("2 settings were changed"))
-        assertNull(WatchStatusText.lookNote(own, look.copy(follow = false)))
     }
 
     @Test

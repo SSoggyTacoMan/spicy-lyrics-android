@@ -42,6 +42,7 @@ import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearTrack
 import com.tx24.spicyplayer.wear.settings.PhoneFont
+import com.tx24.spicyplayer.wear.settings.WatchLook
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -394,9 +395,18 @@ internal class WatchRepository private constructor(private val context: Context)
     private fun onPhoneHello(version: Int) {
         phoneProtocol = version
         phone = phone.copy(phoneProtocol = version)
+        look?.let(::tellLook)
         if (!phone.phoneOff) return
         phone = phone.copy(phoneOff = false)
         askForState()
+    }
+
+    private var look: WatchLook? = null
+
+    /** Tells a phone that shows them what the watch's settings are now. */
+    fun tellLook(look: WatchLook) {
+        this.look = look
+        if (listening && !demo && phoneProtocol >= WearProtocol.EXTRAS) send(WearPaths.LOOK, WearCodec.encodeWatchLook(look), quiet = true)
     }
 
     private fun onRefused(command: WearCommand) {

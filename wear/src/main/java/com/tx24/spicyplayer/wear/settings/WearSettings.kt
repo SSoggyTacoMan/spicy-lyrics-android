@@ -133,6 +133,9 @@ internal class WearSettings private constructor(context: Context) {
         }
     }
 
+    /** Every shared setting as it is now, for the phone to show. Reads Compose state. */
+    fun look(): WatchLook = WatchLook(looks.mapValues { (_, pref) -> pref.text() })
+
     /** Takes [phone]'s look up, as far as the watch follows it. */
     fun takeFromPhone(phone: PhoneLook) {
         prefs.edit().putString(PHONE_LOOK, Base64.encodeToString(WearCodec.encodeLook(phone), Base64.NO_WRAP)).apply()
@@ -164,6 +167,7 @@ internal class WearSettings private constructor(context: Context) {
             .putBoolean("look_follows", next.follows)
             .putBoolean("look_started", next.started)
             .putLong("look_replaced_at", next.replacedAt)
+            .putLong("look_picked_at", next.pickedAt)
             .apply()
     }
 
@@ -177,6 +181,7 @@ internal class WearSettings private constructor(context: Context) {
             follows = prefs.getBoolean("look_follows", true),
             started = prefs.getBoolean("look_started", false),
             replacedAt = prefs.getLong("look_replaced_at", 0L),
+            pickedAt = prefs.getLong("look_picked_at", 0L),
         )
     }
 
@@ -207,7 +212,7 @@ internal class WearSettings private constructor(context: Context) {
         powerMode = Defaults.powerMode
         motion = Defaults.motion
         followFontScale = Defaults.followFontScale
-        keep(LookSync(follows = sync.follows, replacedAt = sync.replacedAt))
+        keep(LookSync(follows = sync.follows, replacedAt = sync.replacedAt, pickedAt = sync.pickedAt))
         phoneLook?.let { carryOut(sync.take(it)) }
     }
 
@@ -248,6 +253,8 @@ internal class WearSettings private constructor(context: Context) {
 
         /** The phone's [text], or the default for null. */
         fun take(text: String?) = set(text?.let(setting::decode) ?: setting.default)
+
+        fun text(): String = setting.encode(get())
 
         fun changed(): Boolean = prefs.contains(setting.key) && get() != setting.default
     }

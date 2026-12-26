@@ -12,7 +12,7 @@ import org.junit.Test
 /** What version 2 of the protocol added, and how it sits beside version 1. */
 class WearExtrasTest {
     private val player = WearPlayer("song", volume = 9, volumeMax = 25, buffering = true, nextTitle = "次の曲", nextArtist = "Artist")
-    private val look = PhoneLook(WatchLook().with(LookSettings.textSize, TextSize.Huge).with(LookSettings.delayMs, 150), follow = false, replacedAt = 42L)
+    private val look = PhoneLook(WatchLook().with(LookSettings.textSize, TextSize.Huge).with(LookSettings.delayMs, 150), follow = false, replacedAt = 42L, pickedAt = mapOf("text_size" to 7L))
     private val energy = WearEnergy("song", 500, byteArrayOf(0, 127, -1))
 
     @Test
@@ -28,6 +28,14 @@ class WearExtrasTest {
         assertEquals("song", back.key)
         assertEquals(500, back.stepMs)
         assertArrayEquals(energy.levels, back.levels)
+    }
+
+    @Test
+    fun `the watch's settings reach the phone, and no older phone takes them for a command`() {
+        val packed = WearCodec.encodeWatchLook(look.look)
+        assertEquals(look.look, WearCodec.decodeWatchLook(packed))
+        assertNull(WearCodec.decodeCommand(packed))
+        assertNull(WearCodec.decodeWatchLook(WearCodec.encodeCommand(WearCommand(WearCommandType.NEXT))))
     }
 
     @Test
@@ -54,12 +62,12 @@ class WearExtrasTest {
     fun `a hello's new flags leave the old one readable`() {
         val hello = WearCommand(
             WearCommandType.HELLO, arg = WearProtocol.VERSION.toLong(),
-            flags = WearCommand.WANTS_ROMANIZATION or WearCommand.WANTS_ENERGY or (3 shl WearCommand.OWN_SETTINGS_SHIFT),
+            flags = WearCommand.WANTS_ROMANIZATION or WearCommand.WANTS_ENERGY,
         )
         val read = WearCodec.decodeCommand(WearCodec.encodeCommand(hello))!!
         // All a version 1 phone looks at.
         assertEquals(WearCommand.WANTS_ROMANIZATION, read.flags and 1)
-        assertEquals(3, read.flags ushr WearCommand.OWN_SETTINGS_SHIFT)
+        assertEquals(WearCommand.WANTS_ENERGY, read.flags and WearCommand.WANTS_ENERGY)
     }
 
     @Test
@@ -85,7 +93,7 @@ class WearExtrasTest {
         assertEquals("Volume 36%", WearNotices.volume(player, up = true))
         assertEquals("Muted", WearNotices.volume(player.copy(volume = 0), up = false))
         assertEquals("Volume up", WearNotices.volume(null, up = true))
-        assertEquals("Volume down", WearNotices.volume(WearPlayer("song"), up = false))
+        assertEquals("This player sets its own volume", WearNotices.volume(WearPlayer("song"), up = false))
         assertEquals("Next: 次の曲 · Artist", WearNotices.next(player))
         assertEquals("Next: 次の曲", WearNotices.next(player.copy(nextArtist = "")))
         assertNull(WearNotices.next(player.copy(nextTitle = null)))

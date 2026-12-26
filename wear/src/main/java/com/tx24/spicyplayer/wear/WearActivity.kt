@@ -94,9 +94,7 @@ class WearActivity : ComponentActivity() {
     private fun helloFlags(settings: WearSettings): Int {
         val moving = settings.motion && settings.powerMode.backdropFps > 0 && settings.background != BackgroundStyle.Black
         return (if (moving) WearCommand.WANTS_ENERGY else 0) or
-            (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0) or
-            (if (settings.sync.follows) 0 else WearCommand.LOOK_NOT_FOLLOWED) or
-            (settings.sync.own.size.coerceAtMost(0xFF) shl WearCommand.OWN_SETTINGS_SHIFT)
+            (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -175,7 +173,10 @@ class WearActivity : ComponentActivity() {
                 repo.romanizationWanted = settings.romanizationMode != com.tx24.spicyplayer.wear.settings.RomanizationMode.Off
                 if (settings.romanizationMode != initialRomanization) repo.askForState()
             }
-            // The phone hears of what it should send, and of how far its look is followed.
+            // The phone's Watch page shows the watch's settings as they are.
+            val look = settings.look()
+            LaunchedEffect(look) { repo.tellLook(look) }
+            // The phone hears of what it should send.
             val flags = helloFlags(settings)
             val initialFlags = remember(settings) { flags }
             LaunchedEffect(flags) {
