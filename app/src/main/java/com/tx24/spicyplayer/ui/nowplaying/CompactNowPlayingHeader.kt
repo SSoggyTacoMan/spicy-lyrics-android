@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.ui.nowplaying
 
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import android.os.Build
@@ -435,7 +436,8 @@ internal fun HeaderMetadata(
         alpha.animateTo(1f, tween(METADATA_FADE_MS, easing = CssEase))
     }
     Column(
-        modifier = modifier.graphicsLayer { this.alpha = alpha.value },
+        // Read by a screen reader as one: the name, then the artists.
+        modifier = modifier.semantics(mergeDescendants = true) {}.graphicsLayer { this.alpha = alpha.value },
         // Centred on the cover, compact or expanded.
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = when {
@@ -498,6 +500,7 @@ private fun ArtistsRow(artists: String, year: YearLabel?, style: TextStyle, colo
             Modifier
                 .width(with(density) { yearWidth.toDp() })
                 .height(with(density) { height.toDp() })
+                .semantics { if (year.shown) contentDescription = year.text }
                 .graphicsLayer { alpha = if (year.shown) 1f else 0f },
         ) {
             val dotTop = (size.height - dotLayout.size.height) / 2f
@@ -573,7 +576,9 @@ internal fun MarqueeLine(
     Canvas(
         Modifier
             .width(with(density) { elementWidth.toDp() })
-            .height(with(density) { layout.size.height.toDp() }),
+            .height(with(density) { layout.size.height.toDp() })
+            // Drawn, so said for a screen reader.
+            .semantics { contentDescription = text },
     ) {
         val textLeft = padStart + HeaderMarquee.offsetPx(phase, containerWidthPx, spanWidth)
         // Cut off at the sides only: glyphs from a fallback font (CJK, emoji) can reach past the

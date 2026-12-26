@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.lyrics.spicy.canvas
 
+import com.tx24.spicyplayer.lyrics.spicy.models.FooterLine
 import com.tx24.spicyplayer.lyrics.spicy.models.Word
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,6 +14,14 @@ class SpokenTextTest {
 
     @Test fun syllablesJoinAndWordsAreSpaced() {
         assertEquals("Hello there", spokenText(words, romanized = false))
+    }
+
+    @Test fun creditsReadWithTheirPeople() {
+        val maker = FooterLine("Made by @ana", FooterLine.Kind.CONTRIBUTOR)
+        assertEquals(
+            "Written by: Bo. Community lyrics, Made by @ana",
+            spokenCredits(listOf(FooterLine("Written by: Bo", FooterLine.Kind.WRITERS), FooterLine("Community lyrics", FooterLine.Kind.COMMUNITY, parts = listOf(maker)))),
+        )
     }
 
     @Test fun theRomanizationShownIsRead() {

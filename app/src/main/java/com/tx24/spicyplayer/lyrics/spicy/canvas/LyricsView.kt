@@ -822,6 +822,13 @@ fun LyricsView(
                 wake.trySend(Unit)
             },
             onSeek = if (isStatic) null else { layout -> seekTo(layout.line) },
+            credits = footerLines,
+            creditsTop = {
+                centerY + scrollManager.animScrollY + (if (config.isBloom) ripple.offset(lineLayouts.size) else 0f) +
+                    (footerRowTops().firstOrNull() ?: 0f)
+            },
+            creditsHeight = footerHeight,
+            onProfile = { viewState?.requestProfile(it) },
         )
     }
 }

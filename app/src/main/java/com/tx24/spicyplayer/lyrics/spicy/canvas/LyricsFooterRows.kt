@@ -507,6 +507,7 @@ fun PinnedLyricsFooter(
             Modifier
                 .fillMaxWidth()
                 .height(with(LocalDensity.current) { height.toDp() })
+                .creditsSemantics(lines, state::requestProfile.takeIf { tappable })
                 .then(
                     if (!tappable) Modifier else Modifier
                         .keepsControlsHidden(tapsOnly = true) {

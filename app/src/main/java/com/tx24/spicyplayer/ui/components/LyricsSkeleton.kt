@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.ui.components
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -64,7 +66,7 @@ fun LyricsSkeleton(
         while (true) withFrameNanos { elapsedMs = (it - start) / 1_000_000L }
     }
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize().semantics { contentDescription = "Getting the lyrics" }) {
         val heightPx = constraints.maxHeight.toFloat()
         Canvas(
             Modifier

@@ -1,5 +1,8 @@
 package com.tx24.spicyplayer.lyrics.spicy.canvas
 
+import com.tx24.spicyplayer.lyrics.spicy.models.FooterLine
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +43,11 @@ internal fun LyricsAccessibilityLines(
     onScrollBy: (Float) -> Unit,
     /** Null where lines can't be sought (lyrics without timing). */
     onSeek: ((LineLayout) -> Unit)?,
+    /** The credits after the lyrics, and where they're drawn. */
+    credits: List<FooterLine>,
+    creditsTop: () -> Float,
+    creditsHeight: Float,
+    onProfile: (FooterLine) -> Unit,
 ) {
     val density = LocalDensity.current
     val active = activeLine()
@@ -73,7 +81,31 @@ internal fun LyricsAccessibilityLines(
                 )
             }
         }
+        if (credits.isNotEmpty()) Box(
+            Modifier
+                .offset { IntOffset(0, creditsTop().roundToInt()) }
+                .fillMaxWidth()
+                .height(with(density) { creditsHeight.toDp() })
+                .creditsSemantics(credits, onProfile),
+        )
     }
+}
+
+/** [lines] read aloud, with an action for each profile they link to. */
+internal fun Modifier.creditsSemantics(lines: List<FooterLine>, onProfile: ((FooterLine) -> Unit)?): Modifier = semantics {
+    contentDescription = spokenCredits(lines)
+    if (onProfile != null) {
+        customActions = lines.flatMap { it.parts.ifEmpty { listOf(it) } }.filter { it.profileUrl != null }.map { credit ->
+            CustomAccessibilityAction(credit.name?.let { "Open @$it's profile" } ?: "Open the profile") {
+                onProfile(credit)
+                true
+            }
+        }
+    }
+}
+
+internal fun spokenCredits(lines: List<FooterLine>): String = lines.joinToString(". ") { line ->
+    (listOf(line.text) + line.parts.map { it.text }).filter(String::isNotBlank).joinToString(", ")
 }
 
 /** A line's words as read aloud: glued syllables joined, the rest spaced. */
