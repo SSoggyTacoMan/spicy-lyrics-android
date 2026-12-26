@@ -1229,16 +1229,16 @@ private fun Player(
                 drawRect(ROLL_FADE, blendMode = BlendMode.DstIn)
             }
             .basicMarquee(iterations = 2, initialDelayMillis = 1_500)
-            .padding(horizontal = d * 0.03f)
+            .padding(horizontal = d * 0.015f)
         Text(
             // While the ring is dragged, where it is and the line sung there stand in for the names.
             text = title,
             style = SpicyText.Title.copy(
-                color = ink.primary, fontSize = (15.5f * metrics.scale).sp, letterSpacing = (-0.01).em, textAlign = TextAlign.Center,
+                color = ink.primary, fontSize = (15f * metrics.scale).sp, letterSpacing = (-0.01).em, textAlign = TextAlign.Center,
             ),
             maxLines = 1,
             overflow = if (settings.reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(d * 0.68f).then(roll),
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(d * 0.66f).then(roll),
         )
         Text(
             text = artist,
@@ -1545,7 +1545,7 @@ private const val HINT_MS = 5_000L
 /** How long the song has to be on its way before the play button says so. */
 private const val BUFFERING_AFTER_MS = 400L
 private const val VOLUME_ARC_DP = 5f
-private val ROLL_FADE = Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.Black, 0.96f to Color.Black, 1f to Color.Transparent)
+private val ROLL_FADE = Brush.horizontalGradient(0f to Color.Transparent, 0.025f to Color.Black, 0.975f to Color.Black, 1f to Color.Transparent)
 private const val VOLUME_ARC_SWEEP = 70f
 private const val PLAYER_MAX_FONT_SCALE = 1.15f
 /** Below this the player has no room for a second title line, the source or a larger font. */
