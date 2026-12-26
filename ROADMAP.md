@@ -472,8 +472,10 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
 
 ### P0 — prove it on the real watch (next)
 
-- [ ] Pair the debug phone build with the debug watch build; play Spotify on the phone and open
-      the watch app. *Watch half done (2026-12-19): `./gradlew :wear:assembleDebug` then
+- [x] Pair the debug phone build with the debug watch build; play Spotify on the phone and open
+      the watch app. *Done 2026-12-26 (Pixel 9 and Galaxy Watch 6): the watch showed the lyrics of
+      the song playing on the phone. The transport, seeking and Spotify Connect still need trying
+      by hand. Earlier: watch half done (2026-12-19): `./gradlew :wear:assembleDebug` then
       `adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk`; the package shows
       `WatchPlayerListener`, `LyricsTileService` and `NowPlayingComplicationService` registered
       (`dumpsys package com.tx24.spicyplayer.next.debug`). No phone appears in `adb devices -l`.
@@ -489,15 +491,16 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
       background costs 1–3 ms.** This is over the 4 ms line, though the screen still holds
       60 fps with 0.33% janky frames. The backdrop already redraws at 24 fps, so 20 fps alone
       saves little. The half-resolution warp is the open follow-up below.
-- [ ] Kawarp over budget *(3.19: the warp now really renders at a third size, offscreen;
-      re-measure)*: try a half-resolution warp (render at 216×216 and scale up) and
+- [x] Kawarp over budget *(3.19: the warp now really renders at a third size, offscreen.
+      Re-measured 2026-12-26: within budget, see below)*: try a half-resolution warp (render at 216×216 and scale up) and
       re-measure with `tools/wear_measure.sh`.
 - [ ] Check ambient: wrist down shows one line, wrist up resumes; check burn-in shift
       *(implemented 3.19; one line and wake seen on the emulator, the wrist gesture and burn-in shift
       not)*.
       *Needs the user (see below).*
 - [ ] Check the tile and complication on a real watch face; confirm they refresh on song change.
-      *Tile rendered over adb (see below); the complication and refresh on song change need the user.*
+      *Tile with the phone's song, refreshed after a song change, seen 2026-12-26; its button and
+      the complication still need a hand. Earlier: tile rendered over adb (see below); the complication and refresh on song change need the user.*
 - [ ] Battery: an hour of lyrics with the screen on, and an hour with the app closed.
       *Needs the user.*
 - [x] Settings page redraws at the demo tick *(Fixed, 3.19: the page follows the state without the
@@ -506,6 +509,23 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
       (96–98% janky, GPU p50 5 ms). Find what invalidates the list each tick (state, the
       `Preview`, or `TimeText`) and make it redraw only on change. Stripping the clock from the
       state passed in did not help (measured, reverted).
+
+#### Re-measured (Galaxy Watch 6, 2026-12-26)
+
+Profile build from `mobile/phone-polish`, `tools/wear_measure.sh`, 20 s a run, on a wireless
+charger.
+
+| Run | Frames | Janky | Frame p50 / p99 | GPU p50 |
+| --- | --- | --- | --- | --- |
+| Lyrics, Kawarp moving | 1221 | 0.16% | 25 / 38 ms | 13 ms |
+| Lyrics, Kawarp still | 1248 | 0.00% | 34 / 38 ms | 14 ms |
+| Lyrics, black background | 1220 | 0.08% | 25 / 38 ms | 14 ms |
+| Transport | 1270 | 0.08% | 32 / 38 ms | 14 ms |
+| Settings | 0 | - | - | - |
+
+The moving background now costs no more GPU time than black, and the idle settings page draws
+nothing. RenderThread time per frame reads higher than on 2026-12-19 (about 15 ms against 5 ms)
+with the frame rate unchanged; the cause hasn't been looked into.
 
 #### P0 measurements (Galaxy Watch 6, 2026-12-19)
 
@@ -1010,9 +1030,9 @@ docs/wear/*.png                                screenshots
 
 A pass over the phone half (`:app` and `:core`) after read-only audits of the renderer, lookup,
 UI/UX, accessibility, widgets and Wear bridge, and a comparison with Spicy Lyrics on desktop.
-Checked on the JVM, with debug and R8 release builds, and partly on an Android 15 emulator (a
-silent test player, and a test accessibility service standing in for TalkBack). Nothing here has
-been seen on a phone.
+Checked on the JVM, with debug and R8 release builds, on an Android 15 emulator (a silent test
+player, and a test accessibility service standing in for TalkBack), and for smoothness and the
+watch bridge on a Pixel 9 and a Galaxy Watch 6.
 
 ### Done
 
@@ -1055,10 +1075,13 @@ been seen on a phone.
 - [ ] "Remove animations" on: that lines jump and words stay put, by eye.
 - [ ] With "Translate automatically" on and the phone's screen off, the watch shows the next
       song's translation.
-- [ ] Smoothness and startup time on a release build (`dumpsys gfxinfo`); the per-frame
-      allocations in the lyrics draw path are untouched until that measures them. The emulator
-      missed Android's startup deadline once, in the Sentry setup, with the Mac at a load
-      average near 100, which says nothing about a phone.
+- [x] Smoothness on a minified build (Pixel 9, 2026-12-26): 27105 frames, 61 missed their
+      deadline (0.23%), frame p50 11 ms and p99 29 ms, GPU p50 3 ms. Paused with the moving
+      background and an animated cover it keeps drawing at 60 fps, as designed.
+- [ ] Startup time on a release build. A debug build started in the background right after an
+      update missed Android's deadline once, while still loading its code.
+- [ ] With lyrics up and playing, one background thread held about 20% of a core besides the
+      render and main threads. Worth profiling for battery.
 
 ### Needs the Spicy Lyrics client key
 
