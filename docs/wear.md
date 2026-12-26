@@ -30,6 +30,11 @@ phone, with the transport on the wrist. The phone does the looking up; the watch
 | `/spicy/clock` | Message, and now and then a DataItem | position, speed and playing | play, pause, seek, and every few seconds while the watch is open; stored on a change and every 30 s |
 | `/spicy/cmd` | Message | play/pause, next, previous, seek, volume up/down, hello, bye, ping, open on phone, retry; the phone answers with pong, hello, ack and nack | from the watch, and the phone's answers |
 | `/spicy/lookup` | Message | title, artist, album and length of a song playing on the watch, whether to romanize it, and whether to ask past what's kept | from the watch |
+| `/spicy/player` | Message | the player's volume and its highest step, whether it's buffering, and the next song in its queue | any of it changes, and on a hello |
+| `/spicy/progress` | Message | how far a lyric lookup has got, for either song | with each step |
+| `/spicy/energy` | DataItem | how loud the song is along its length, one byte every half second | the song has an analysis, and the watch's background moves |
+| `/spicy/settings` | DataItem | the look the phone sets for the watch, as named values | it changes, and on a hello |
+| `/spicy/font` | DataItem | the phone's own lyrics font (up to 6 MB) | another is picked |
 | `/spicy/lyrics` | Message | the lyrics for that song, keyed `watch:<title>\u001f<artist>`: first "looking", then the answer | the phone's answers to a lookup |
 
 Letter times come from the source when it times syllables; for word-synced lyrics the phone
@@ -51,6 +56,14 @@ the older one:
 - A lookup is laid out as a command, since an older phone reads every message as one whatever its
   path and would otherwise take it for a transport command. The answer is a Message rather than the
   `/spicy/lyrics` DataItem, so the phone song's lyrics stay where they are.
+
+- Version 2 added `/spicy/player`, `/spicy/progress`, `/spicy/energy`, `/spicy/settings` and
+  `/spicy/font`, all from the phone. The Messages go only to a watch that says it's version 2, and an
+  older one ignores the DataItems. A newer watch with an older phone shows what it always did: "Volume
+  up" without a level, "Looking for lyrics" without the steps, the bundled font, its own settings. The
+  look travels as names and values, so a setting, or a choice, only one side knows is left alone.
+  The hello's flags also say whether the background moves, whether the watch can run its shader, and
+  how many settings the watch keeps as its own.
 
 **Sending.** One send at a time, packed off the main thread. A clock still waiting is replaced by the
 next one and goes behind the song it belongs to. The cover and the lyrics are packed once and kept
@@ -116,6 +129,25 @@ requires the same package **and** the same signature on both devices.
 
 The watch app is not standalone: it needs the phone app with notification access granted.
 
+## The look, set from the phone
+
+Settings → Device → Watch → How it looks, on the phone, shows the watch's screen with the song that's
+on and sets everything the two share (`LookSettings` in `:wearproto`: text size, font, style,
+romanization and translation, background, and under More options the lines, alignment, motion, glow,
+dimming, delay, haptics and keeping the screen on). `LookMetrics` gives both sides the same sizes, so
+the preview is honest.
+
+- **Where a value comes from.** What's picked for the watch there, else what the phone's own settings
+  suggest (`PhoneLookDefaults`), else the watch's default. Only settings somebody has touched on the
+  phone suggest anything, so a phone left as it came doesn't change the watch.
+- **Following.** "Keep the watch in step" (on by default) sends changes as they're made; they wait on
+  the Data Layer for a watch that's away. Off, the look is only what a new watch app starts with.
+- **The watch's own changes** stay (`LookSync`). `Settings → Phone → Follow the phone's look` on the watch
+  stops following altogether, "Drop N changes made here" goes back to the phone's, and "Send to watch"
+  on the phone overrules both once. A watch app updated from before this keeps what was set on it.
+- **The font.** The font file picked for the phone's lyrics goes over once and is kept on the watch; until
+  it has come, or if it's over 6 MB, the bundled face is drawn.
+
 ## The screen
 
 - The line being sung sits a little above the middle (exactly the middle when only one line is
@@ -166,10 +198,14 @@ The watch app is not standalone: it needs the phone app with notification access
   and `ui/theme/SpicyTokens.kt` in `:app`. It opens with a spring scale and fade over the lyrics,
   and closes after nine seconds. A tap closes it; a long press opens the settings, the same long
   press the lyrics take. The second page of the pager is
-  the same transport full-screen; there the crown turns the phone's volume (one step per detent,
-  with "Volume up" or "Volume down" shown), and there are also an "Open on phone" button and the
+  the same transport full-screen; there the crown turns the volume (one step per detent, with the
+  level shown beside the crown and in words), the player's own where it plays elsewhere, such as
+  Spotify Connect. Under the times is the next song, where the player shares its queue, and there are also an "Open on phone" button and the
   lyrics' source and timing. Dragging the ring shows the time and the line sung there, ticking as
   it crosses lines; tapping the times swaps the song's length for the time left.
+- While the player is buffering an arc turns round the pause button, once it has taken 0.4 s. While
+  lyrics are being looked for, the notice says how it's going: what's saved on the phone, how many
+  sources have answered of how many asked, or that they're found and being made ready.
 - A failed command (or no phone to send it to) says so in a short line at the bottom for a few
   seconds instead of failing silently; a heartbeat ping that isn't answered is not an error and
   says nothing.
@@ -184,7 +220,10 @@ The watch app is not standalone: it needs the phone app with notification access
 The background is the phone's Kawarp shader, run on the watch from the blurred cover the phone
 sends. It is the phone's AGSL (domain warp, vignette, saturation, dithering and the CSS grading)
 with the two finest noise fields dropped, which is what a watch's GPU can afford, and the warp
-clock slowed for a wrist. Watches without a GPU canvas (or a software
+clock slowed for a wrist. The clock is the phone's (`MotionClock` in `:core`): with the song's loudness
+from the phone it runs faster and swells through loud passages, and it nearly stops with the music. The
+phone looks the loudness up only while the watch app is open with a moving background, and not at all with
+its own Beat reactive background off. Watches without a GPU canvas (or a software
 emulator) get the blurred cover itself, drifting slowly; with no cover at all the song's colour is
 built into a few soft fields. `Settings → Background` offers Kawarp, the still cover, the song's
 colours and black, plus its dim and motion.
@@ -293,8 +332,8 @@ Each section has an icon, and the field at the top filters the settings by their
 section's name.
 
 - **Lyrics**: text size (Small to Giant), following the watch's font size (off by default), line width (Narrow / Normal / Wide), line spacing,
-  lines on screen (one / three / five), alignment, font (the bundled Spicy face or the watch's
-  own).
+  lines on screen (one / three / five), alignment, font (the bundled Spicy face, the watch's
+  own, or the phone's once it has sent one).
 - **Motion**: Bloom or Spring, amount (Full / Lite / Off), glow, distance blur, fade sung lines,
   break dots.
 - **Words**: romanization (off / under each line / replace the line), translation (off / under /
@@ -304,7 +343,7 @@ section's name.
 - **Timing**: lyric delay as a −/+ stepper (50 ms taps, both directions), tap a line to seek,
   keep the screen on, haptics (and "Try the haptics": a detent, a line, a choice, a refusal).
 - **Gestures**: every gesture the app takes.
-- **Phone**: connection state, ask the phone again (with a "Asking the phone…" / "Looking for the
+- **Phone**: connection state, following the phone's look and dropping what was changed here, ask the phone again (with a "Asking the phone…" / "Looking for the
   phone…" note), open the phone's lyrics screen, ping it and see the round trip, reset the
   settings (a second tap confirms). Debug and profile builds can copy diagnostics, which are also
   logged under `SpicyWear`.
@@ -335,11 +374,13 @@ are live regions. Cover accents are lightened until they read on black (4.5:1).
 | Kawarp background, still cover, song colours, black | Adapted: fewer noise fields, a third resolution |
 | Lyric sources, Lyrics Manager, per-song choice | On the phone; the watch shows the answer |
 | Lyric delay | The phone's, plus the watch's own nudge |
-| Tap a line to seek, transport, volume | Supported; volume has no level read-out |
-| Custom lyric font | Not yet: bundled or system font |
-| Settings sync from the phone | Not yet: the watch keeps its own |
-| Loudness-driven background, animated covers | Not yet |
-| Queue, credits pages, share cards | Not on the watch |
+| Tap a line to seek, transport, volume | Supported, with the volume's level |
+| Custom lyric font | Supported up to 6 MB; bundled or system font otherwise |
+| Settings sync from the phone | Supported for the look they share; the watch's own changes stay |
+| Loudness-driven background | Supported, slower for a wrist |
+| Animated covers, Spotify Canvas | Not on the watch |
+| Queue | The next song only |
+| Credits pages, share cards | Not on the watch |
 
 ## Which build talks to which
 
