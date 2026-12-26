@@ -163,6 +163,8 @@ internal object WearBridge : WatchFeed {
             runCatching { Wearable.getCapabilityClient(app).removeListener(listener) }
         }
         outbox.clear()
+        // It may have been waiting there.
+        sentFont = null
         lookups.clear()
         heard.forEach { answer(it, WearCommand.nack(WearCommandType.HELLO, WearRefusal.DISABLED)) }
         NowPlayingHolder.stopUnlessWatched()
@@ -525,7 +527,7 @@ internal object WearBridge : WatchFeed {
     }
 
     private fun send(energy: WearEnergy) {
-        if (!state.value.wantsEnergy) return
+        if (!wanted || !state.value.wantsEnergy) return
         outbox.post("energy") { putItem(WearPaths.ENERGY, stamped = false) { it.putByteArray(WearPaths.KEY_PAYLOAD, WearCodec.encodeEnergy(energy)) } }
     }
 

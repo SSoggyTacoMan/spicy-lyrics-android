@@ -92,7 +92,7 @@ class WearActivity : ComponentActivity() {
     private var flagsChanged = false
 
     private fun helloFlags(settings: WearSettings): Int {
-        val moving = settings.motion && settings.powerMode.backdropFps > 0 && settings.background != BackgroundStyle.Black
+        val moving = settings.shownMotion && settings.background != BackgroundStyle.Black
         return (if (moving) WearCommand.WANTS_ENERGY else 0) or
             (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0)
     }

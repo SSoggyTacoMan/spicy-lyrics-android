@@ -32,10 +32,15 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
         val follow: Boolean = true,
         val replacedAt: Long = 0L,
         val fontName: String? = null,
+        /** The font's own file: another font may have the same name. */
+        val fontFile: String = "",
         val fontTooBig: Boolean = false,
     ) {
         /** The watch's own settings where it has told them, else what it would start with. */
         val look: WatchLook get() = onWatch ?: fromPhone.plus(picked)
+        /** After everything told so far, even if the phone's clock was put back. */
+        fun nextTime(): Long = maxOf(System.currentTimeMillis(), (pickedAt.values.maxOrNull() ?: 0L) + 1L, replacedAt + 1L)
+
         val sent: PhoneLook get() = PhoneLook(fromPhone.plus(picked), follow, replacedAt, pickedAt)
     }
 
@@ -56,7 +61,7 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
     /** Sets [setting] on the watch, now or once it's back. */
     fun <T : Any> pick(setting: LookSetting<T>, value: T) {
         val now = state.value
-        val at = maxOf(System.currentTimeMillis(), (now.pickedAt.values.maxOrNull() ?: 0L) + 1L)
+        val at = now.nextTime()
         val onWatch = now.onWatch?.with(setting, value)
         prefs.edit().putString(setting.key, setting.encode(value)).putLong(AT + setting.key, at).apply()
         saveOnWatch(onWatch)
@@ -82,7 +87,7 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
     /** "Match this phone": every setting goes back to what the phone's own suggest, or its default. */
     fun matchPhone() {
         val now = state.value
-        val at = maxOf(System.currentTimeMillis(), now.replacedAt + 1L)
+        val at = now.nextTime()
         val onWatch = now.onWatch?.let { WatchLook(LookSettings.all.associate { it.key to it.encodedDefault }).plus(now.fromPhone) }
         prefs.edit().apply {
             now.picked.values.keys.forEach { remove(it).remove(AT + it) }
@@ -113,6 +118,7 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
             follow = stored[FOLLOW] as? Boolean ?: true,
             replacedAt = stored[REPLACED_AT] as? Long ?: 0L,
             fontName = file?.let { (ui.all["customFontName"] as? String)?.takeIf(String::isNotBlank) ?: "Custom font" },
+            fontFile = file?.name.orEmpty(),
             fontTooBig = file != null && !sendable,
         )
     }

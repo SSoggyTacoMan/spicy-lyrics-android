@@ -249,11 +249,10 @@ private fun WatchPreview(state: WatchLooks.State, player: PlayerUiState) {
     val look = state.look
     val lines = remember(player.lyrics) { previewLines((player.lyrics as? LyricsState.Ready)?.lines) }
     val context = LocalContext.current
-    val customFile = remember(state.fontName) { WearBridge.looks.fontFile?.name.orEmpty() }
     val font = when (look[LookSettings.font]) {
         FontChoice.Bundled -> LyricsLayoutCalculator.bundledFontFamily
         FontChoice.System -> FontFamily.Default
-        FontChoice.Phone -> remember(customFile) { LyricsFontFile.family(context, customFile) } ?: LyricsLayoutCalculator.bundledFontFamily
+        FontChoice.Phone -> remember(state.fontFile) { LyricsFontFile.family(context, state.fontFile) } ?: LyricsLayoutCalculator.bundledFontFamily
     }
     val background = look[LookSettings.background]
     val metal = SpicyColors.TextSecondary

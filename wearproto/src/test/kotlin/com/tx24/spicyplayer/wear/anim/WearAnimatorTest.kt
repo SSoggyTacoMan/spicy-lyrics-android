@@ -100,6 +100,17 @@ class WearAnimatorTest {
         assertTrue("the dots have gone", after.opacity < 0.05f)
     }
 
+    @Test fun `with motion turned off a break's dots light and fade without growing`() {
+        val rows = listOf(break_(0, 10_000, 11_000))
+        for (style in AnimStyle.entries) {
+            val animator = WearAnimator()
+            for (at in 9_800L..11_600L step 16L) {
+                val pose = animator.step(rows, at, 0.016f, Motion.None, style)[0]
+                if (pose.opacity > 0.05f) assertEquals("$style at $at", 1f, pose.scale, 0f)
+            }
+        }
+    }
+
     @Test fun `going back over a sung line starts it over`() {
         val rows = listOf(line(0, 10_000, 12_000, word(10_000, 12_000)))
         val animator = WearAnimator()

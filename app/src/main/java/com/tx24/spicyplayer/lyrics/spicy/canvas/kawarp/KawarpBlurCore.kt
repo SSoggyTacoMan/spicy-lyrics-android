@@ -75,6 +75,7 @@ object KawarpBlurCore {
 
     /** Video frames are blurred at this size: they come no bigger, and the blur leaves nothing finer. */
     const val VIDEO_SIZE = BLUR_SIZE / 2
+    private const val VIDEO_MIN_PASSES = 3
 
     /**
      * [process] for video frames, at [VIDEO_SIZE]: a fraction of the work, for a picture that's
@@ -82,9 +83,11 @@ object KawarpBlurCore {
      * as far as [blurPasses] do at the full size ([videoPasses]). A pass's taps sit exactly between
      * texels, so each is a 2×2 average, and clamping is per axis: the pass splits into a horizontal
      * and a vertical one of four reads each, instead of sixteen reads a pixel. Takes no tint (the
-     * background has none), and a video has no alpha to blur.
+     * background has none), and a video has no alpha to blur. Under [VIDEO_MIN_PASSES] the detail
+     * is still there to be lost, so it stays at the full size.
      */
     fun processVideo(src: FloatArray, srcW: Int, srcH: Int, blurPasses: Int): FloatArray {
+        if (blurPasses < VIDEO_MIN_PASSES) return process(src, srcW, srcH, blurPasses, floatArrayOf(0f, 0f, 0f), 0f)
         val n = VIDEO_SIZE
         var read = FloatArray(n * n * 4)
         val sample = FloatArray(4)

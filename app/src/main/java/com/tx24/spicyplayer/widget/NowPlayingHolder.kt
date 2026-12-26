@@ -179,6 +179,7 @@ internal object NowPlayingHolder {
     /** What the player's queue has next (title and artist), and the queue item it was read for. */
     private var next: Pair<String, String>? = null
     private var nextAfter: Long? = null
+    private var nextFrom: MediaSession.Token? = null
     /** Looks up how loud the song is, for the watch's moving background; [energyFor] is the song it was asked for. */
     private var energyJob: Job? = null
     private var energyFor: String? = null
@@ -538,6 +539,7 @@ internal object NowPlayingHolder {
     /** The queue is another process's, so it's read when it or the place in it changes, not on every report. */
     private fun readNext() {
         nextAfter = controller?.playbackState?.activeQueueItemId
+        nextFrom = controller?.sessionToken
         next = if (!WearBridge.wanted) null else runCatching { nextInQueue(controller?.queue.orEmpty(), nextAfter) }.getOrNull()
     }
 
@@ -831,6 +833,8 @@ internal object NowPlayingHolder {
         watchLyrics = null
         lookedUp = null
         translationJob?.cancel()
+        energyJob?.cancel()
+        energyFor = null
         next = null
         nextAfter = null
         this.notice = notice
@@ -968,7 +972,7 @@ internal object NowPlayingHolder {
             else -> null
         }
         WearBridge.onLyrics(key, watchLyrics, status, failure)
-        if (controller?.playbackState?.activeQueueItemId != nextAfter) readNext()
+        if (controller?.playbackState?.activeQueueItemId != nextAfter || controller?.sessionToken != nextFrom) readNext()
         publishPlayer()
         loadEnergy()
         val now = SystemClock.elapsedRealtime()

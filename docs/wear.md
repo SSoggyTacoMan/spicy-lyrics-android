@@ -138,7 +138,7 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
 - **The last change has it.** The watch tells the phone its settings on opening and whenever one changes
   (`/spicy/look`). A choice made on the phone goes to the watch with the time it was made (`pickedAt`), and
   the watch takes each once (`LookSync`), so a change on either side stands until the other side makes one.
-  A watch that's away gets it when it's back.
+  A watch that's away gets it when it's back, over what was changed on it meanwhile: the two clocks aren't compared.
 - **Following the phone.** What the phone's own lyrics settings suggest (`PhoneLookDefaults`) is where a new
   watch app starts, and with "Follow my phone's lyrics settings" on it goes on applying to whatever nobody has set for
   the watch. Only settings somebody has touched on the phone suggest anything. The watch can stop following
@@ -210,8 +210,8 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
 - Ambient (wrist down) shows the current line and the time, plain on black, whichever page was up,
   moved a few dp each minute where the screen asks for burn-in protection. Paused, or with no
   synced words, nothing wakes it on a timer.
-- With "Remove animations" or the watch's battery saver on, or Motion set to None, nothing moves or grows and
-  the background holds still. Words still fill as they're sung and a new line fades in where it stands: switched
+- With "Remove animations" or the watch's battery saver on, nothing moves or grows and the background holds still.
+  Motion set to None does the same for the lyrics alone; "Moving background" is its own switch. Words still fill as they're sung and a new line fades in where it stands: switched
   on and off in a frame, they flicker. The saved settings aren't touched.
 
 The background is the phone's Kawarp shader, run on the watch from the blurred cover the phone

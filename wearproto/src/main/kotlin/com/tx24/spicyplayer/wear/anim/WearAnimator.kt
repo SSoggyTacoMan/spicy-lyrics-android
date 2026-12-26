@@ -442,7 +442,7 @@ class WearAnimator {
                 state = state,
                 opacity = opacityAt(index, line, state, dt),
                 scale = when {
-                    line.dots.isNotEmpty() -> dotsScale(index, line, active, positionMs, dt)
+                    line.dots.isNotEmpty() -> if (motion == Motion.None) 1f else dotsScale(index, line, active, positionMs, dt)
                     line.lineTimed && motion != Motion.None -> lineScale(index, active, dt)
                     else -> 1f
                 },

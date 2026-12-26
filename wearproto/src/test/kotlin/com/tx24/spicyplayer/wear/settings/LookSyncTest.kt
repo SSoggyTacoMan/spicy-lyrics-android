@@ -62,6 +62,27 @@ class LookSyncTest {
     }
 
     @Test
+    fun `dropping what was changed on the watch puts the phone's back, followed or not`() {
+        for (follow in listOf(true, false)) {
+            val phone = phone(large, follow = follow)
+            val own = LookSync().take(phone).next.changed(large.first).changed(spring.first)
+            val step = own.followAgain().take(phone)
+            assertEquals(mapOf(large), step.values)
+            assertEquals(setOf(spring.first), step.defaults)
+            assertTrue(step.next.started)
+        }
+    }
+
+    @Test
+    fun `a value from a newer phone that can't be read leaves the setting be`() {
+        val had = LookSync().take(phone(large)).next
+        val step = had.take(phone(large.first to "Colossal"))
+        assertEquals(emptyMap<String, String>(), step.values)
+        assertEquals(emptySet<String>(), step.defaults)
+        assertEquals(setOf(large.first), step.next.fromPhone)
+    }
+
+    @Test
     fun `a choice for the watch is taken even by one that doesn't follow the phone`() {
         val alone = LookSync().take(phone(large)).next.stopFollowing()
         val step = alone.take(phone(large, spring, follow = false).copy(pickedAt = mapOf(spring.first to 3L)))

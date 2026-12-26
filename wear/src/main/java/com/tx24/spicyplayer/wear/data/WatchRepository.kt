@@ -208,7 +208,7 @@ internal class WatchRepository private constructor(private val context: Context)
                 track = song.track, lyrics = song.lyrics, clock = song.clock,
                 cover = song.cover, backdrop = song.backdrop,
                 source = WatchSource.WATCH, watchAccess = true,
-                player = playback.volume()?.let { (volume, max) -> WearPlayer(song.track.key, volume, max, buffering = playback.buffering(song.session.id)) },
+                player = playback.volume().let { WearPlayer(song.track.key, it?.first, it?.second ?: 0, buffering = playback.buffering(song.session.id)) },
                 energy = null,
             )
         }
@@ -796,9 +796,9 @@ internal class WatchRepository private constructor(private val context: Context)
                 Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset)).inputStream
             }
             // One that couldn't be fetched or drawn leaves the last one be.
-            if (name != null) main.post {
-                WearSettings.of(context).phoneFont = name
-                if (name.isEmpty()) io.launch(decoder) { PhoneFont.forget(context) }
+            if (name != null) {
+                if (name.isEmpty()) PhoneFont.forget(context)
+                main.post { WearSettings.of(context).phoneFont = name }
             }
         }
     }

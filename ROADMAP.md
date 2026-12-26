@@ -1041,6 +1041,8 @@ docs/wear/*.png                                screenshots
 - **The ticker is the phone's session**: if the phone's player reports a stale position, the watch
   follows the phone's corrections, not the audio.
 - **Untested battery** on a real watch; the shader is the main unknown.
+- **Two watches open at once** are both treated as the one that said hello last: with an old and a new
+  watch app, both get what the last one can take.
 
 ---
 

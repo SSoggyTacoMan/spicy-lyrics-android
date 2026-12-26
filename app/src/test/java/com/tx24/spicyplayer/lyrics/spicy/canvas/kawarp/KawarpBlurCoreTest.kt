@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +41,14 @@ class KawarpBlurCoreTest {
         assertEquals(3, four.size)
         assertEquals(0.385f, four.last(), 0.01f)
         assertTrue((1..40).map { KawarpBlurCore.videoPasses(it).sum() }.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun `a weak blur keeps the full size`() {
+        val src = frame(64, 64)
+        for (passes in 1..2) {
+            assertArrayEquals(KawarpBlurCore.process(src, 64, 64, passes, floatArrayOf(0f, 0f, 0f), 0f), KawarpBlurCore.processVideo(src, 64, 64, passes), 0f)
+        }
     }
 
     @Test

@@ -1278,7 +1278,8 @@ private fun Player(
             repository.command(WearCommandType.NEXT)
         }
         // The lyrics' delay takes the lower half while it's being set.
-        var nudging by remember { mutableStateOf(false) }
+        val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY && state.lyrics?.type != WearSyncType.STATIC
+        var nudging by remember(synced) { mutableStateOf(false) }
         val lineStyle = SpicyText.Time.copy(fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center)
         // Where the song is. Read once a second ([secVersion] changes), so the text doesn't rebuild per frame.
         if (duration > 0L && !nudging) {
@@ -1314,7 +1315,6 @@ private fun Player(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.Center).offset(y = d * 0.232f).width(d * 0.66f),
         )
-        val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY && state.lyrics?.type != WearSyncType.STATIC
         val button = d * 0.17f
         if (nudging && synced) {
             fun nudge(by: Int) {

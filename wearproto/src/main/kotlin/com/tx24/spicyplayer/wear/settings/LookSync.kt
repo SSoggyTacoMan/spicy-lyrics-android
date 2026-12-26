@@ -39,8 +39,9 @@ data class LookSync(
     data class Step(val values: Map<String, String>, val defaults: Set<String>, val next: LookSync)
 
     fun take(phone: PhoneLook): Step {
-        // A value this build can't read is as good as not sent.
         val sent = phone.look.values.filter { (key, value) -> LookSettings.byKey(key)?.decode(value) != null }
+        // A value this build can't read changes nothing: what the watch has stays.
+        val unread = phone.look.values.keys - sent.keys
         val picked = phone.pickedAt.filterValues { it > pickedAt }.keys intersect sent.keys
         val replace = phone.replacedAt > replacedAt
         val seen = copy(
@@ -54,15 +55,15 @@ data class LookSync(
         val kept = if (replace) emptySet() else seen.own
         val values = sent - kept
         // Told to match the phone, what was changed on the watch goes too.
-        val dropped = (if (replace) fromPhone + own else fromPhone) - values.keys - kept
-        return Step(values, dropped, seen.copy(own = kept, fromPhone = values.keys.toSet(), started = true))
+        val dropped = (if (replace) fromPhone + own else fromPhone) - values.keys - kept - unread
+        return Step(values, dropped, seen.copy(own = kept, fromPhone = values.keys + (fromPhone intersect unread), started = true))
     }
 
     /** [key] was changed on the watch by hand. */
     fun changed(key: String): LookSync = copy(own = own + key, fromPhone = fromPhone - key)
 
-    /** The watch follows the phone again in everything; [take] its look next. */
-    fun followAgain(): LookSync = copy(follows = true, own = emptySet(), fromPhone = fromPhone + own)
+    /** The watch follows the phone again in everything; [take] its look next, which is taken once even from a phone that doesn't ask to be followed. */
+    fun followAgain(): LookSync = copy(follows = true, own = emptySet(), fromPhone = fromPhone + own, started = false)
 
     fun stopFollowing(): LookSync = copy(follows = false)
 
