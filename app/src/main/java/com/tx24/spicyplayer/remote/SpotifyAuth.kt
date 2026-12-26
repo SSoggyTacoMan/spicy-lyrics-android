@@ -1,6 +1,19 @@
 package com.tx24.spicyplayer.remote
 
+import com.tx24.spicyplayer.network.data.awaitResponse
+import java.io.IOException
+import java.security.SecureRandom
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
 
 internal const val SPOTIFY_REDIRECT = "spicyremote://callback"
 
@@ -43,7 +56,7 @@ internal sealed interface Access {
 }
 
 /** The PKCE code challenge (S256) for [verifier]. */
-internal fun pkceChallenge(verifier: String): String = TODO()
+internal fun pkceChallenge(verifier: String): String = verifier.encodeUtf8().sha256().base64Url().trimEnd('=')
 
 /** Signing in to Spotify with PKCE, so without a client secret, and keeping the access token fresh. */
 internal class SpotifyAuth(
@@ -51,19 +64,113 @@ internal class SpotifyAuth(
     private val http: OkHttpClient,
     private val nowMs: () -> Long,
 ) {
-    /** Starts a sign-in and returns the page to open in the browser. */
-    fun begin(clientId: String): String = TODO()
+    private val refreshing = Mutex()
 
-    fun authorizeUrl(signIn: PendingSignIn): String = TODO()
+    /** Starts a sign-in and returns the page to open in the browser. */
+    fun begin(clientId: String): String =
+        authorizeUrl(PendingSignIn(clientId, state = randomText(16), verifier = randomText(64)).also { store.pending = it })
+
+    /**
+     * Always asks for the user's OK, even for an account that gave it before: browsers only follow
+     * a link back into an app after a tap.
+     */
+    fun authorizeUrl(signIn: PendingSignIn): String = "https://accounts.spotify.com/authorize".toHttpUrl().newBuilder()
+        .addQueryParameter("response_type", "code")
+        .addQueryParameter("client_id", signIn.clientId)
+        .addQueryParameter("scope", "user-read-playback-state user-modify-playback-state")
+        .addQueryParameter("redirect_uri", SPOTIFY_REDIRECT)
+        .addQueryParameter("state", signIn.state)
+        .addQueryParameter("code_challenge_method", "S256")
+        .addQueryParameter("code_challenge", pkceChallenge(signIn.verifier))
+        .addQueryParameter("show_dialog", "true")
+        .build().toString()
 
     /** Takes the link Spotify sent the browser back to. */
-    suspend fun finish(redirect: String): SignIn = TODO()
+    suspend fun finish(redirect: String): SignIn {
+        val pending = store.pending ?: return SignIn.Ignored
+        val answer = "https://localhost/?${redirect.substringAfter('?', "")}".toHttpUrlOrNull()
+        if (answer?.queryParameter("state") != pending.state) return SignIn.Ignored
+        store.pending = null
+        val code = answer.queryParameter("code")
+            ?: return if (answer.queryParameter("error") == "access_denied") SignIn.Declined else SignIn.Failed
+        val reply = requestToken(
+            "grant_type" to "authorization_code", "code" to code, "redirect_uri" to SPOTIFY_REDIRECT,
+            "client_id" to pending.clientId, "code_verifier" to pending.verifier,
+        ) ?: return SignIn.Offline
+        val now = nowMs()
+        store.tokens = reply.tokens(pending.clientId, refresh = null, signedInAtMs = now, nowMs = now) ?: return SignIn.Failed
+        store.expired = false
+        return SignIn.Done
+    }
 
     /** A token to call Spotify with. [rejected] is one it just refused, which is then replaced. */
-    suspend fun accessToken(rejected: String? = null): Access = TODO()
+    suspend fun accessToken(rejected: String? = null): Access = refreshing.withLock {
+        val old = store.tokens ?: return Access.SignedOut
+        if (old.access != rejected && nowMs() < old.accessUntilMs - EXPIRY_MARGIN_MS) return Access.Token(old.access)
+        val reply = requestToken("grant_type" to "refresh_token", "refresh_token" to old.refresh, "client_id" to old.clientId)
+        // Signed out, or in again, while Spotify was asked: this answer is about a sign-in that's gone.
+        if (store.tokens != old) return store.tokens?.let { Access.Token(it.access) } ?: Access.SignedOut
+        if (reply == null) return Access.Unavailable(null)
+        reply.tokens(old.clientId, old.refresh, old.signedInAtMs, nowMs())?.let {
+            store.tokens = it
+            return Access.Token(it.access)
+        }
+        when (jsonObject(reply.body)?.text("error")) {
+            "invalid_grant" -> Access.SignedOut.also { expire() }
+            "invalid_client" -> Access.BadClient
+            else -> Access.Unavailable(reply.retryAfterMs)
+        }
+    }
 
     /** Spotify ended the sign-in: forgets it, and remembers that it wasn't the user's doing. */
-    fun expire(): Unit = TODO()
+    fun expire() {
+        store.tokens = null
+        store.expired = true
+    }
 
-    fun signOut(): Unit = TODO()
+    fun signOut() {
+        store.tokens = null
+        store.pending = null
+        store.expired = false
+    }
+
+    private suspend fun requestToken(vararg form: Pair<String, String>): Reply? = http.send(
+        Request.Builder().url("https://accounts.spotify.com/api/token")
+            .post(FormBody.Builder().apply { form.forEach { (name, value) -> add(name, value) } }.build())
+            .build(),
+    )
+
+    /** The tokens in this answer; [refresh] stays when Spotify sends no new one. */
+    private fun Reply.tokens(clientId: String, refresh: String?, signedInAtMs: Long, nowMs: Long): SpotifyTokens? {
+        val json = if (status == 200) jsonObject(body) else null
+        return SpotifyTokens(
+            clientId = clientId,
+            access = json?.text("access_token") ?: return null,
+            accessUntilMs = nowMs + (json.number("expires_in") ?: 3_600L) * 1_000L,
+            refresh = json.text("refresh_token") ?: refresh ?: return null,
+            signedInAtMs = signedInAtMs,
+        )
+    }
+
+    private fun randomText(bytes: Int): String =
+        ByteArray(bytes).also(SecureRandom()::nextBytes).toByteString().base64Url().trimEnd('=')
+
+    private companion object {
+        /** An access token this close to its end is replaced before it's used. */
+        const val EXPIRY_MARGIN_MS = 60_000L
+    }
+}
+
+/** An answer from Spotify, read to its end. */
+internal class Reply(val status: Int, val body: String, val retryAfterMs: Long?)
+
+/** Sends [request]; null when there's no answer. */
+internal suspend fun OkHttpClient.send(request: Request): Reply? = withContext(Dispatchers.IO) {
+    try {
+        newCall(request).awaitResponse().use { response ->
+            Reply(response.code, response.body.string(), response.header("Retry-After")?.trim()?.toLongOrNull()?.times(1_000L))
+        }
+    } catch (_: IOException) {
+        null
+    }
 }
