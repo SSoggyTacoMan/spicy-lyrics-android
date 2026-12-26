@@ -182,6 +182,7 @@ internal enum class SettingsPage(
     Device("Device"),
     FloatingLyrics("Floating lyrics", parent = Device),
     Advanced("Advanced"),
+    SpotifyRemote("Spotify on other devices", parent = Advanced),
     /** Opened from the About card. */
     Changelog("Changelog", searchable = false),
     ;
@@ -559,6 +560,7 @@ private fun PageContent(
         SettingsPage.Device -> DeviceContent(settings)
         SettingsPage.FloatingLyrics -> FloatingLyricsContent(settings)
         SettingsPage.Advanced -> AdvancedContent(state, viewModel, updater, settings)
+        SettingsPage.SpotifyRemote -> SpotifyRemoteContent()
         SettingsPage.Changelog -> ChangelogContent(updater)
     }
 }
@@ -648,7 +650,8 @@ private fun PageSkeleton(page: SettingsPage) {
         SettingsPage.Sources -> SettingsSkeleton(rows = 8, cards = true)
         SettingsPage.Device -> SettingsSkeleton(rows = 9)
         SettingsPage.FloatingLyrics -> SettingsSkeleton(rows = 8)
-        SettingsPage.Advanced -> SettingsSkeleton(rows = 10)
+        SettingsPage.Advanced -> SettingsSkeleton(rows = 11)
+        SettingsPage.SpotifyRemote -> SettingsSkeleton(rows = 3)
         SettingsPage.Changelog -> SettingsSkeleton(rows = 6, cards = true)
     }
 }
@@ -768,7 +771,7 @@ private fun HomeGroups(state: PlayerUiState, settings: AppSettings, updater: Upd
             ).joinToString(),
         ) { onOpen(SettingsPage.Device) }
         GroupDivider()
-        GroupRow(Icons.Rounded.Tune, SettingsPage.Advanced.title, "Updates, cache and diagnostics") { onOpen(SettingsPage.Advanced) }
+        GroupRow(Icons.Rounded.Tune, SettingsPage.Advanced.title, "Spotify on other devices, cache and diagnostics") { onOpen(SettingsPage.Advanced) }
     }
     Spacer(Modifier.height(SpicySpacing.S6))
     AboutCard(state, updater, settings)

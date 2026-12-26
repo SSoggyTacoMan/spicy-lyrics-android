@@ -832,6 +832,8 @@ fun SpicyTextField(
     onSearch: (() -> Unit)? = null,
     /** Grows to a few lines, Enter adding one. */
     multiline: Boolean = false,
+    /** Something to say about what was typed, joined to the field under a hairline. */
+    notice: (@Composable () -> Unit)? = null,
 ) {
     val state = rememberTextFieldState(value)
     val latestValue by rememberUpdatedState(value)
@@ -848,12 +850,15 @@ fun SpicyTextField(
     val fieldModifier = modifier.onFocusChanged { focused = it.isFocused }
     val onKeyboardAction = onSearch?.let { search -> KeyboardActionHandler { search() } }
     val decorator = TextFieldDecorator { field ->
+        Column(
+            Modifier
+                .clip(shape)
+                .background(if (focused) SpicyColors.TintBgPressed else SpicyColors.TintBg)
+                .border(1.dp, if (focused) SpicyColors.HairlineStrong else SpicyColors.Hairline, shape),
+        ) {
         Row(
             Modifier
                 .heightIn(min = 40.dp)
-                .clip(shape)
-                .background(if (focused) SpicyColors.TintBgPressed else SpicyColors.TintBg)
-                .border(1.dp, if (focused) SpicyColors.HairlineStrong else SpicyColors.Hairline, shape)
                 .padding(horizontal = 10.dp, vertical = if (multiline) 9.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S2),
@@ -864,6 +869,11 @@ fun SpicyTextField(
                 field()
             }
             trailing?.invoke()
+        }
+        if (notice != null) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(SpicyColors.Hairline))
+            notice()
+        }
         }
     }
     val cursorBrush = SolidColor(SpicyColors.TextPrimary)

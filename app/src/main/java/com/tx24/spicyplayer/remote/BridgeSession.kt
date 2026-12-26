@@ -18,7 +18,7 @@ internal class BridgeSession(private val context: Context, private val onCommand
 
     /** Shows [playback] as it was at [atMs] (`elapsedRealtime`). */
     fun show(playback: RemotePlayback, atMs: Long) {
-        val session = session ?: open().also { session = it }
+        val session = this.session ?: open().also { this.session = it }
         if (playback.track != shown) {
             shown = playback.track
             session.setMetadata(playback.track.metadata())
