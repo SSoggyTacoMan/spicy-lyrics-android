@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DevicesOther
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.playback.SessionAccessService
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
 import com.tx24.spicyplayer.ui.components.Searchable
@@ -55,15 +55,11 @@ private const val RECHECK_MS = 15_000L
 
 /**
  * Settings → Device → Watch: how the watch is doing, whether the phone sends it the song and its
- * lyrics, and how they arrive on the wrist.
- *
- * The watch looks after its own screen: its text size, alignment and background are set there
- * (the lyrics' button in the transport opens them). What the phone decides is what it sends.
+ * lyrics, and how they look on the wrist ([WatchLookSection]).
  */
 @Composable
-internal fun WatchContent() {
+internal fun WatchContent(player: PlayerUiState) {
     val state by WearBridge.state.collectAsState()
-    var romanization by remember { mutableStateOf(WearBridge.romanization) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -71,7 +67,6 @@ internal fun WatchContent() {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 WearBridge.refresh()
-                romanization = WearBridge.romanization
                 now = System.currentTimeMillis()
                 delay(RECHECK_MS)
             }
@@ -91,18 +86,7 @@ internal fun WatchContent() {
         description = "The Spicy Lyrics watch app shows what's playing here, word by word, with the transport on your wrist.",
         icon = Icons.Rounded.DevicesOther,
     )
-    ToggleRow(
-        label = "Romanize for the watch",
-        checked = romanization,
-        onCheckedChange = {
-            romanization = it
-            WearBridge.setRomanization(it)
-        },
-        description = "Send Japanese, Chinese and Korean lines with their pronunciation. The watch's own setting takes over when it opens.",
-        searchDescription = "Read the lyrics' pronunciation under Japanese, Chinese or Korean lines. The watch can also ask for this itself.",
-        icon = Icons.Rounded.Translate,
-        enabled = state.enabled,
-    )
+    WatchLookSection(player, state, enabled = state.enabled)
     MoreOptions("What the watch is sent, how it stays in time, and which builds pair") {
         Note(
             "The phone finds the lyrics and sends them with the song's position; the watch keeps time from " +
@@ -116,8 +100,8 @@ internal fun WatchContent() {
                 "build from this repository, not with the GitHub APK.",
         )
         Note(
-            "The wire format is versioned too: an older watch app won't read a newer phone's lyrics " +
-                "(it keeps showing the last ones it could read), so update both halves together.",
+            "An older watch app still gets the lyrics from a newer phone app, and the other way round, but without " +
+                "what came later: how it looks, the volume, the next song. Update both halves together.",
         )
         Note(
             "The watch follows this phone's player, Spotify Connect included. Music played on the watch itself is " +

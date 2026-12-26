@@ -21,6 +21,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -38,7 +39,10 @@ import com.tx24.spicyplayer.lyrics.LocalLyricsStore
 import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.TrackMotion
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
+import com.tx24.spicyplayer.network.data.spotify.LocalTrackMetadata
+import com.tx24.spicyplayer.network.data.spotify.SharedSpotify
 import com.tx24.spicyplayer.playback.AudioOutputProfiles
 import com.tx24.spicyplayer.playback.LyricClock
 import com.tx24.spicyplayer.playback.SessionAccessService
@@ -56,13 +60,19 @@ import com.tx24.spicyplayer.wear.WatchFeed
 import com.tx24.spicyplayer.wear.WatchTrack
 import com.tx24.spicyplayer.wear.WearBridge
 import com.tx24.spicyplayer.wear.proto.WearCommandType
+import com.tx24.spicyplayer.wear.proto.WearEnergy
 import com.tx24.spicyplayer.wear.proto.WearFailure
+import com.tx24.spicyplayer.wear.proto.WearLookupStep
+import com.tx24.spicyplayer.wear.proto.WearPlayer
+import com.tx24.spicyplayer.wear.proto.WearProgress
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -93,6 +103,10 @@ internal object NowPlayingHolder {
     private const val COVER_RADIUS_PX = 14f
     /** How long the followed session may stay stopped before another playing one takes over, as on the lyrics screen. */
     private const val SESSION_SWITCH_GRACE_MS = 2_000L
+    /** Sent by the system as any stream's volume changes. */
+    private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+    /** How long a song has to stay before its loudness is looked up. */
+    private const val ENERGY_SETTLE_MS = 1_500L
     /** The furthest the watch may seek in a song of unknown length. */
     private const val MAX_SEEK_MS = 24 * 60 * 60_000L
 
@@ -162,6 +176,13 @@ internal object NowPlayingHolder {
     /** The song and length the watch was last handed, and its cover. */
     private var watchTrackKey: Pair<String, Long>? = null
     private var watchArt: Bitmap? = null
+    /** What the player's queue has next (title and artist), and the queue item it was read for. */
+    private var next: Pair<String, String>? = null
+    private var nextAfter: Long? = null
+    /** Looks up how loud the song is, for the watch's moving background; [energyFor] is the song it was asked for. */
+    private var energyJob: Job? = null
+    private var energyFor: String? = null
+    private var hearingVolume = false
 
     /** What the watch asks of the holder: the transport. */
     private val watchFeed = object : WatchFeed {
@@ -170,8 +191,8 @@ internal object NowPlayingHolder {
         override fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean) = Unit
         override fun onCommand(type: WearCommandType, arg: Long): WearRefusal? {
             when (type) {
-                WearCommandType.VOLUME_UP -> adjustVolume(android.media.AudioManager.ADJUST_RAISE)
-                WearCommandType.VOLUME_DOWN -> adjustVolume(android.media.AudioManager.ADJUST_LOWER)
+                WearCommandType.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
+                WearCommandType.VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
                 // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
                 WearCommandType.OPEN_ON_PHONE -> context?.let { app ->
                     runCatching { app.startActivity(Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -202,7 +223,17 @@ internal object NowPlayingHolder {
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = update()
         override fun onPlaybackStateChanged(state: PlaybackState?) = refreshSessions()
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
+            readNext()
+            publishPlayer()
+        }
+        override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = publishPlayer()
         override fun onSessionDestroyed() = refreshSessions()
+    }
+
+    /** The phone's own volume moved: its keys, or another app. */
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = publishPlayer()
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -330,6 +361,9 @@ internal object NowPlayingHolder {
         WearBridge.onLookUpAgain = null
         main.removeCallbacks(tick)
         runCatching { app.unregisterReceiver(screenReceiver) }
+        if (hearingVolume) runCatching { app.unregisterReceiver(volumeReceiver) }
+        hearingVolume = false
+        energyFor = null
         (app as? Application)?.unregisterActivityLifecycleCallbacks(activityCallbacks)
         visibility.appCovering = false
         app.unregisterComponentCallbacks(configCallbacks)
@@ -417,6 +451,12 @@ internal object NowPlayingHolder {
         // What it was last handed is forgotten with the bridge's copy.
         watchTrackKey = null
         watchArt = null
+        energyFor = null
+        nextAfter = null
+        context?.takeIf { !hearingVolume }?.let { app ->
+            ContextCompat.registerReceiver(app, volumeReceiver, IntentFilter(VOLUME_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+            hearingVolume = true
+        }
         romanizeForWatch()
     }
 
@@ -462,13 +502,94 @@ internal object NowPlayingHolder {
         if (sessionManager == null) connect(app) else update()
     }
 
-    /** The watch's crown turning on the transport: the phone's own volume, like the volume keys. */
+    /**
+     * The watch's crown turning on the transport, like the volume keys: the player's own volume
+     * where it plays elsewhere (Spotify Connect, a cast), else the phone's.
+     */
     fun adjustVolume(direction: Int) {
         runCatching {
-            val app = context ?: return
-            val audio = app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-            audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, direction, 0)
+            val session = controller
+            if (session != null && session.playsElsewhere()) session.adjustVolume(direction, 0)
+            else audio()?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
         }
+        // Where the system tells of the change it's told again; a player elsewhere may take a moment.
+        publishPlayer()
+    }
+
+    private fun audio(): AudioManager? = context?.getSystemService(AudioManager::class.java)
+
+    private fun MediaController.playsElsewhere() = playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
+
+    /** The volume and its highest step, or null where there's none to turn. */
+    private fun volume(): Pair<Int, Int>? = runCatching {
+        val session = controller
+        if (session != null && session.playsElsewhere()) {
+            val info = session.playbackInfo
+            if (info.volumeControl == android.media.VolumeProvider.VOLUME_CONTROL_FIXED || info.maxVolume <= 0) null
+            else info.currentVolume to info.maxVolume
+        } else audio()?.takeUnless { it.isVolumeFixed }?.let {
+            it.getStreamVolume(AudioManager.STREAM_MUSIC) to it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        }
+    }.getOrNull()
+
+    /** The queue is another process's, so it's read when it or the place in it changes, not on every report. */
+    private fun readNext() {
+        nextAfter = controller?.playbackState?.activeQueueItemId
+        next = if (!WearBridge.wanted) null else runCatching { nextInQueue(controller?.queue.orEmpty(), nextAfter) }.getOrNull()
+    }
+
+    private fun nextInQueue(queue: List<MediaSession.QueueItem>, current: Long?): Pair<String, String>? {
+        val at = queue.indexOfFirst { it.queueId == current }
+        val item = (if (at < 0) null else queue.getOrNull(at + 1)) ?: return null
+        return item.description.title?.toString()?.takeIf(String::isNotBlank)?.let { it to item.description.subtitle?.toString().orEmpty() }
+    }
+
+    private fun publishPlayer() {
+        if (!WearBridge.wanted) return
+        val volume = volume()
+        val state = controller?.playbackState?.state
+        WearBridge.onPlayer(
+            WearPlayer(
+                key = songKey,
+                volume = volume?.first,
+                volumeMax = volume?.second ?: 0,
+                buffering = state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING,
+                nextTitle = next?.first,
+                nextArtist = next?.second,
+            ),
+        )
+    }
+
+    /** How loud the song is along its length, from its Spotify analysis, for a watch whose background moves to it. */
+    private fun loadEnergy() {
+        val app = context ?: return
+        val key = songKey ?: return
+        val asked = request?.takeIf { it.title.isNotBlank() && it.artist.isNotBlank() } ?: return
+        if (!WearBridge.state.value.wantsEnergy || energyFor == key || durationMs <= 0L) return
+        // The phone's own background doesn't follow the music: nor does the watch's.
+        if (app.getSharedPreferences("ui", 0).all["beatReactiveBackground"] == false) return
+        energyFor = key
+        energyJob?.cancel()
+        energyJob = scope?.launch {
+            // Skipping through songs, only the one that stays is looked up.
+            delay(ENERGY_SETTLE_MS)
+            val length = durationMs
+            val energy = withContext(Dispatchers.IO) {
+                runCatching {
+                    val extras = SharedSpotify.extras(app.cacheDir)
+                    val track = LocalTrackMetadata(asked.title, asked.artist, asked.album, length)
+                    val id = extras.trackIds(track, asked.spotifyTrackId).firstOrNull() ?: return@runCatching null
+                    val motion = TrackMotion(extras.audioAnalysis(id) ?: return@runCatching null)
+                    WearEnergy.sample(key, length) { ms -> motion.energyAt(ms / 1_000f) }
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            }
+            if (energy != null && songKey == key) WearBridge.onEnergy(energy)
+        }
+    }
+
+    /** How the lyrics screen's own lookup for song [key] is getting on: the watch says so while it waits. */
+    fun progress(key: String?, step: WearLookupStep, done: Int = 0, total: Int = 0) {
+        if (key != null && key == songKey && running && WearBridge.wanted) WearBridge.onProgress(WearProgress(key, step, done, total))
     }
 
     fun playPause() {
@@ -640,7 +761,9 @@ internal object NowPlayingHolder {
         // An older lookup of the same song (before its Spotify ID was known, say) mustn't land over this one.
         lookupJob?.cancel()
         lookupJob = scope?.launch {
-            val result = lookup.lookUp(request, romanize, manual, force)
+            val result = lookup.lookUp(request, romanize, manual, force) { step, done, total ->
+                main.post { if (leads.isEmpty()) progress(key, step, done, total) }
+            }
             if (songKey != key || leads.isNotEmpty()) return@launch
             when (result) {
                 is BackgroundLyrics.Result.Found -> {
@@ -705,6 +828,8 @@ internal object NowPlayingHolder {
         watchLyrics = null
         lookedUp = null
         translationJob?.cancel()
+        next = null
+        nextAfter = null
         this.notice = notice
         failure = null
         shown = null
@@ -840,6 +965,9 @@ internal object NowPlayingHolder {
             else -> null
         }
         WearBridge.onLyrics(key, watchLyrics, status, failure)
+        if (controller?.playbackState?.activeQueueItemId != nextAfter) readNext()
+        publishPlayer()
+        loadEnergy()
         val now = SystemClock.elapsedRealtime()
         WearBridge.onClock(
             key = key,

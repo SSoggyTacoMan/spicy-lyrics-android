@@ -5,6 +5,8 @@ import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.TimedLine
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.lyrics.spicy.models.LyricsType
+import com.tx24.spicyplayer.network.data.ProviderAttempt
+import com.tx24.spicyplayer.network.data.ProviderAttemptOutcome
 import com.tx24.spicyplayer.wear.proto.WearCredit
 import com.tx24.spicyplayer.wear.proto.WearFailure
 import com.tx24.spicyplayer.wear.proto.WearLetter
@@ -29,6 +31,14 @@ internal object WatchPayloads {
     }
 
     fun failed(key: String, kind: NoticeKind): WearLyrics = WearLyrics(key, statusOf(kind), failure = WearFailure.of(kind))
+
+    /** How many of the sources a lookup asked have answered, and how many it asked. */
+    fun sources(attempts: List<ProviderAttempt>): Pair<Int, Int> {
+        val asked = attempts.filter { it.outcome !in NOT_ASKED }
+        return asked.count { it.outcome != ProviderAttemptOutcome.PENDING } to asked.size
+    }
+
+    private val NOT_ASKED = setOf(ProviderAttemptOutcome.DISABLED, ProviderAttemptOutcome.COOLING_DOWN, ProviderAttemptOutcome.SKIPPED)
 
     /** The status a watch from before [WearFailure] goes by. */
     fun statusOf(kind: NoticeKind): WearStatus = when (kind) {

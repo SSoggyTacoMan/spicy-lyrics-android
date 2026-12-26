@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.wear
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,6 +16,8 @@ import androidx.wear.ambient.AmbientLifecycleObserver.AmbientLifecycleCallback
 import com.tx24.spicyplayer.wear.anim.AmbientShift
 import com.tx24.spicyplayer.wear.data.OngoingSong
 import com.tx24.spicyplayer.wear.data.WatchRepository
+import com.tx24.spicyplayer.wear.proto.WearCommand
+import com.tx24.spicyplayer.wear.settings.BackgroundStyle
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.LocalAmbientShift
 import com.tx24.spicyplayer.wear.ui.WearApp
@@ -86,6 +89,15 @@ class WearActivity : ComponentActivity() {
     private val lessMotion = LessMotion(this) { WearSettings.of(this).reducedMotion = it }
     private var ambientObserver: AmbientLifecycleObserver? = null
     private var repository: WatchRepository? = null
+    private var flagsChanged = false
+
+    private fun helloFlags(settings: WearSettings): Int {
+        val moving = settings.motion && settings.powerMode.backdropFps > 0 && settings.background != BackgroundStyle.Black
+        return (if (moving) WearCommand.WANTS_ENERGY else 0) or
+            (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0) or
+            (if (settings.sync.follows) 0 else WearCommand.LOOK_NOT_FOLLOWED) or
+            (settings.sync.own.size.coerceAtMost(0xFF) shl WearCommand.OWN_SETTINGS_SHIFT)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,6 +106,7 @@ class WearActivity : ComponentActivity() {
         repository = repo
         val settings = WearSettings.of(this)
         repo.romanizationWanted = settings.romanizationMode != com.tx24.spicyplayer.wear.settings.RomanizationMode.Off
+        repo.helloFlags = { helloFlags(settings) }
         // The demo before start(): start() skips the cached song while the demo runs, so the cache
         // (read asynchronously) can't land on top of the made-up one.
         if (intent?.action == ACTION_DEMO) repo.startDemo()
@@ -162,6 +175,16 @@ class WearActivity : ComponentActivity() {
                 repo.romanizationWanted = settings.romanizationMode != com.tx24.spicyplayer.wear.settings.RomanizationMode.Off
                 if (settings.romanizationMode != initialRomanization) repo.askForState()
             }
+            // The phone hears of what it should send, and of how far its look is followed.
+            val flags = helloFlags(settings)
+            val initialFlags = remember(settings) { flags }
+            LaunchedEffect(flags) {
+                if (flags == initialFlags && !flagsChanged) return@LaunchedEffect
+                flagsChanged = true
+                // A run of changes (a reset, the phone's look coming in) is told once.
+                delay(HELLO_SETTLE_MS)
+                repo.askForState()
+            }
             val isAmbient by ambient.collectAsStateWithLifecycle()
             val accent = appAccent(accentColors, settings.accent)
             val shift by ambientShift.collectAsStateWithLifecycle()
@@ -209,5 +232,9 @@ class WearActivity : ComponentActivity() {
         repository?.command(com.tx24.spicyplayer.wear.proto.WearCommandType.BYE)
         OngoingSong.hide(this)
         lessMotion.stop()
+    }
+
+    private companion object {
+        const val HELLO_SETTLE_MS = 600L
     }
 }

@@ -49,6 +49,7 @@ import com.tx24.spicyplayer.wear.anim.Motion
 import com.tx24.spicyplayer.wear.anim.QualityGovernor
 import com.tx24.spicyplayer.wear.anim.RippleScroll
 import com.tx24.spicyplayer.wear.proto.WearTimeline
+import com.tx24.spicyplayer.wear.settings.LookMetrics
 import com.tx24.spicyplayer.wear.settings.Alignment
 import com.tx24.spicyplayer.wear.settings.EffectLevel
 import com.tx24.spicyplayer.wear.settings.LineSpacing
@@ -715,8 +716,8 @@ private fun bandBrush(
 /** The line being sung sits here, as a fraction of the screen's height. */
 private const val FOCUS_Y = 0.47f
 /** The lines beside the song sit back from it, so the eye has one place to be. */
-private const val BESIDE_SCALE = 0.88f
-private const val BESIDE_FADE = 0.55f
+private const val BESIDE_SCALE = LookMetrics.NEIGHBOUR_SCALE
+private const val BESIDE_FADE = LookMetrics.NEIGHBOUR_FADE
 private const val OVERDRAW = 120f
 /** A hair of room above a line's text, so its accents aren't clipped. */
 private const val TOP_GAP = 0.10f

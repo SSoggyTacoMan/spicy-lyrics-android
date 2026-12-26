@@ -3,10 +3,15 @@ package com.tx24.spicyplayer.ui.settings
 import com.tx24.spicyplayer.wear.SeenWatch
 import com.tx24.spicyplayer.wear.SentSong
 import com.tx24.spicyplayer.wear.WatchError
+import com.tx24.spicyplayer.wear.WatchLooks
 import com.tx24.spicyplayer.wear.WatchNode
 import com.tx24.spicyplayer.wear.WatchState
 import com.tx24.spicyplayer.wear.WatchStatus
+import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearProtocol
+import com.tx24.spicyplayer.wear.settings.BackgroundStyle
+import com.tx24.spicyplayer.wear.settings.LookSettings
+import com.tx24.spicyplayer.wear.settings.WatchLook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,6 +61,21 @@ class WatchStatusTextTest {
         assertEquals("Sent just now", WatchStatusText.activity(open.copy(lastSong = null), now))
         assertNull(WatchStatusText.activity(open.copy(lastSong = null, lastSyncAtWallMs = null), now))
         assertNull(WatchStatusText.activity(open.copy(enabled = false), now))
+    }
+
+    @Test
+    fun `what keeps the look from reaching the watch is said`() {
+        val look = WatchLooks.State()
+        assertNull(WatchStatusText.lookNote(open, look))
+        assertNull(WatchStatusText.lookNote(open.copy(open = emptyMap(), protocolVersion = 1), look))
+        assertTrue("too old" in WatchStatusText.lookNote(open.copy(protocolVersion = 1), look)!!)
+        val stillOnly = open.copy(helloFlags = WearCommand.NO_SHADER)
+        assertTrue("can't run" in WatchStatusText.lookNote(stillOnly, look)!!)
+        assertNull(WatchStatusText.lookNote(stillOnly, look.copy(picked = WatchLook().with(LookSettings.background, BackgroundStyle.Black))))
+        assertTrue("not to follow" in WatchStatusText.lookNote(open.copy(helloFlags = WearCommand.LOOK_NOT_FOLLOWED), look)!!)
+        val own = open.copy(helloFlags = 2 shl WearCommand.OWN_SETTINGS_SHIFT)
+        assertTrue(WatchStatusText.lookNote(own, look)!!.startsWith("2 settings were changed"))
+        assertNull(WatchStatusText.lookNote(own, look.copy(follow = false)))
     }
 
     @Test

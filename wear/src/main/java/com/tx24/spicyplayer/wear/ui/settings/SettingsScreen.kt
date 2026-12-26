@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -100,7 +99,6 @@ import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.theme.Glyphs
 import com.tx24.spicyplayer.wear.ui.theme.Ink
-import com.tx24.spicyplayer.wear.ui.theme.LyricsFont
 import com.tx24.spicyplayer.wear.ui.theme.RowShape
 import com.tx24.spicyplayer.wear.ui.theme.SpicyInk
 import com.tx24.spicyplayer.wear.ui.theme.SpicyLabelValue
@@ -116,6 +114,7 @@ import com.tx24.spicyplayer.wear.ui.theme.WatchHaptics
 import com.tx24.spicyplayer.wear.ui.theme.WithInk
 import com.tx24.spicyplayer.wear.ui.theme.drawBrandMark
 import com.tx24.spicyplayer.wear.ui.theme.drawBrandRamp
+import com.tx24.spicyplayer.wear.ui.theme.lyricsFontFamily
 import com.tx24.spicyplayer.wear.ui.timingLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -225,7 +224,7 @@ internal fun SettingsScreen(
                             }
                         }
                         row("Font") {
-                            SpicyPicker("Font", settings.font.label, FontChoice.entries.map { it.label to it }, changed = settings.font != Defaults.font) {
+                            SpicyPicker("Font", settings.font.label, FontChoice.entries.filter { it != FontChoice.Phone || settings.phoneFont.isNotEmpty() || settings.font == it }.map { it.label to it }, changed = settings.font != Defaults.font) {
                                 settings.font = it
                             }
                         }
@@ -315,6 +314,18 @@ internal fun SettingsScreen(
                         section = "Phone"
                         other { SpicySection("Phone", Icons.Filled.Phone) }
                         other { ConnectionCard(state) }
+                        // Only once a phone has sent a look: an older one has none.
+                        if (settings.phoneHasLook) {
+                            row("Follow the phone's look") {
+                                SpicyToggleRow("Follow the phone's look", settings.sync.follows, changed = !settings.sync.follows) {
+                                    if (it) settings.followPhone() else settings.stopFollowingPhone()
+                                }
+                            }
+                            val own = settings.sync.own.size
+                            if (settings.sync.follows && own > 0) other {
+                                SpicyWideButton(if (own == 1) "Drop the change made here" else "Drop $own changes made here") { settings.followPhone() }
+                            }
+                        }
                         other { SpicyWideButton("Ask the phone again") { repository.askAgain() } }
                         other { SpicyWideButton("Open on the phone") { repository.command(WearCommandType.OPEN_ON_PHONE) } }
                         other { PingButton(repository) }
@@ -445,7 +456,7 @@ private fun CopyDiagnosticsButton(repository: WatchRepository) {
         }
     }
     SpicyWideButton(if (copied) "Copied and logged" else "Copy diagnostics") {
-        val report = Diagnostics.report(repository)
+        val report = Diagnostics.report(repository, WearSettings.of(context))
         Log.i("SpicyWear", report)
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Spicy Lyrics watch", report))
         copied = true
@@ -572,10 +583,7 @@ private fun Preview(settings: WearSettings, lyrics: WearLyrics?) {
     val active = lines.getOrNull(middle) ?: "Midnight city, don't you let me go"
     val before = lines.getOrNull(middle - 1) ?: "Waiting in a car"
     val after = lines.getOrNull(middle + 1) ?: "Every light a promise"
-    val font = when (settings.font) {
-        FontChoice.Bundled -> LyricsFont
-        FontChoice.System -> FontFamily.Default
-    }
+    val font = lyricsFontFamily(settings)
     Box(
         Modifier
             .fillMaxWidth()

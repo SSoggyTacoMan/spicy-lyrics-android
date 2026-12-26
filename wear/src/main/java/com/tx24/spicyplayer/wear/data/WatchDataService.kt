@@ -26,6 +26,7 @@ class WatchDataService : WearableListenerService() {
             val path = event.dataItem.uri.path ?: continue
             val payload = DataMapItem.fromDataItem(event.dataItem).dataMap.getByteArray(WearPaths.KEY_PAYLOAD) ?: continue
             when (path) {
+                WearPaths.SETTINGS -> repository.takeLook(payload)
                 // The phone sends the same song again on every hello: only a new one is redrawn.
                 WearPaths.TRACK, WearPaths.LYRICS -> if (repository.cacheIfNew(path, payload)) shownChanged = true
                 WearPaths.CLOCK -> if (WearCodec.decodeClock(payload)?.supersedes(repository.cachedClock()) == true) {

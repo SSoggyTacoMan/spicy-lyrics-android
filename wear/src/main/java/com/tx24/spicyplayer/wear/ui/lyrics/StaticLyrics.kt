@@ -27,6 +27,7 @@ import androidx.wear.compose.material3.Text
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.displayText
 import com.tx24.spicyplayer.wear.proto.WearTimeline
+import com.tx24.spicyplayer.wear.settings.LookMetrics
 import com.tx24.spicyplayer.wear.settings.LineSpacing
 import com.tx24.spicyplayer.wear.settings.RomanizationMode
 import com.tx24.spicyplayer.wear.settings.TranslationMode
@@ -159,6 +160,6 @@ private fun romanizedLine(line: WearLine): String? {
 }
 
 private const val BACKGROUND_SCALE = 0.74f
-private const val UNDER_SCALE = 0.58f
+private const val UNDER_SCALE = LookMetrics.UNDER_SCALE
 private const val LINE_HEIGHT = 1.24f
 private const val GAP_EM = 0.8f

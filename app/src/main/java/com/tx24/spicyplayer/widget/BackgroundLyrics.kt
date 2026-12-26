@@ -16,6 +16,8 @@ import com.tx24.spicyplayer.network.data.ProviderResult
 import com.tx24.spicyplayer.network.data.RemoteLyricsResolution
 import com.tx24.spicyplayer.network.data.RemoteLyricsSelection
 import com.tx24.spicyplayer.playback.RapidSwitchGate
+import com.tx24.spicyplayer.wear.WatchPayloads
+import com.tx24.spicyplayer.wear.proto.WearLookupStep
 import com.tx24.spicyplayer.playback.deviceOffline
 import com.tx24.spicyplayer.playback.savedLyricsFor
 import kotlinx.coroutines.CancellationException
@@ -51,16 +53,31 @@ internal class BackgroundLyrics(context: Context) {
      * [romanize]: romanize on the device too (only when a widget shows it: it loads a large dictionary for Japanese).
      * [manualSpotifyId]: the Spotify ID the user set for the song, whose picks are stored apart.
      * [force]: drop the song's cached pick first, so the sources are asked again.
+     * [onStep] hears how it's getting on, on the lookup's own thread: the step, and for the
+     * sources how many have answered of how many.
      */
-    suspend fun lookUp(request: LyricsLookupRequest, romanize: Boolean, manualSpotifyId: String? = null, force: Boolean = false): Result = try {
-        find(request, romanize, manualSpotifyId, force)
+    suspend fun lookUp(
+        request: LyricsLookupRequest,
+        romanize: Boolean,
+        manualSpotifyId: String? = null,
+        force: Boolean = false,
+        onStep: (WearLookupStep, Int, Int) -> Unit = { _, _, _ -> },
+    ): Result = try {
+        find(request, romanize, manualSpotifyId, force, onStep)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
         Result.Failed(if (context.deviceOffline()) LyricsState.Error(NoticeKind.Offline) else LyricsNotices.lookupFailed(error))
     }
 
-    private suspend fun find(request: LyricsLookupRequest, romanize: Boolean, manualSpotifyId: String?, force: Boolean): Result = withContext(Dispatchers.IO) {
+    private suspend fun find(
+        request: LyricsLookupRequest,
+        romanize: Boolean,
+        manualSpotifyId: String?,
+        force: Boolean,
+        onStep: (WearLookupStep, Int, Int) -> Unit,
+    ): Result = withContext(Dispatchers.IO) {
+        onStep(WearLookupStep.SAVED, 0, 0)
         val folder = LyricsFolder(context, File(context.filesDir, "lyrics-folder-index.json"))
         val store = LocalLyricsStore(File(context.filesDir, "local-lyrics"))
         val writtenRomaji = context.getSharedPreferences("lyrics_sources", 0).getBoolean("writtenRomaji", true)
@@ -79,9 +96,14 @@ internal class BackgroundLyrics(context: Context) {
             return@withContext rendered(selection, request, backend.splitBackgroundVocals, romanize, writtenRomaji)
         }
         delay(gate.waitBeforeNetwork(SystemClock.elapsedRealtime()))
-        val resolution = backend.resolve(request, known)
+        onStep(WearLookupStep.SOURCES, 0, 0)
+        val resolution = backend.resolve(request, known) { update ->
+            val (answered, asked) = WatchPayloads.sources(update.attempts)
+            onStep(WearLookupStep.SOURCES, answered, asked)
+        }
         backend.store(request, resolution, manualSpotifyId)
         val selection = (resolution as? RemoteLyricsResolution.Found)?.selection ?: return@withContext nothing(resolution, backend)
+        onStep(WearLookupStep.PREPARING, 0, 0)
         rendered(selection, request, backend.splitBackgroundVocals, romanize, writtenRomaji)
     }
 

@@ -8,10 +8,10 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import com.tx24.spicyplayer.lyrics.FontTables
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.RandomAccessFile
 
 /** The Lyrics Font setting. */
 enum class LyricsFont(val label: String) {
@@ -51,43 +51,23 @@ object LyricsFontFile {
         Imported(file.name, displayName.substringBeforeLast('.').ifBlank { displayName })
     }
 
+    /** The picked font's file, or null when it has gone. */
+    fun file(context: Context, fileName: String): File? =
+        if (fileName.isBlank()) null else File(dir(context), fileName).takeIf { it.isFile }
+
     /** The picked font as a family, or null when the file has gone. */
     fun family(context: Context, fileName: String): FontFamily? {
-        if (fileName.isBlank()) return null
-        val file = File(dir(context), fileName)
-        if (!file.isFile) return null
+        val file = file(context, fileName) ?: return null
         // A variable font has to be told each weight on its `wght` axis, or every weight draws
         // its default instance. A static one is declared once and bolded by the system.
-        return if (isVariable(file)) {
-            FontFamily(WEIGHTS.map { Font(file, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight))) })
+        return if (FontTables.isVariable(file)) {
+            FontFamily(FontTables.WEIGHTS.map { Font(file, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
         } else {
             FontFamily(Font(file, FontWeight.Normal))
         }
     }
 
     /** An OpenType/TrueType file (or collection) that Android loads as something of its own. */
-    private fun isFont(file: File): Boolean {
-        val tag = runCatching { RandomAccessFile(file, "r").use { it.readInt() } }.getOrNull() ?: return false
-        if (tag !in FONT_TAGS) return false
-        return runCatching { Typeface.createFromFile(file) }.getOrNull().let { it != null && it != Typeface.DEFAULT }
-    }
-
-    /** Whether the font's table directory lists an `fvar` table. Collections count as static. */
-    private fun isVariable(file: File): Boolean = runCatching {
-        RandomAccessFile(file, "r").use { raf ->
-            if (raf.readInt() == TAG_TTCF) return false
-            val tables = raf.readUnsignedShort()
-            raf.seek(12)
-            repeat(tables) {
-                if (raf.readInt() == TAG_FVAR) return true
-                raf.skipBytes(12)
-            }
-            false
-        }
-    }.getOrDefault(false)
-
-    private val WEIGHTS = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black)
-    private const val TAG_TTCF = 0x74746366 // "ttcf"
-    private const val TAG_FVAR = 0x66766172 // "fvar"
-    private val FONT_TAGS = setOf(0x00010000, 0x4F54544F /* OTTO */, 0x74727565 /* true */, TAG_TTCF)
+    private fun isFont(file: File): Boolean = FontTables.looksLikeFont(file) &&
+        runCatching { Typeface.createFromFile(file) }.getOrNull().let { it != null && it != Typeface.DEFAULT }
 }

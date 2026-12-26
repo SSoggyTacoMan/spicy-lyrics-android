@@ -1,9 +1,13 @@
 package com.tx24.spicyplayer.ui.settings
 
 import com.tx24.spicyplayer.wear.WatchError
+import com.tx24.spicyplayer.wear.WatchLooks
 import com.tx24.spicyplayer.wear.WatchState
 import com.tx24.spicyplayer.wear.WatchStatus
+import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearProtocol
+import com.tx24.spicyplayer.wear.settings.BackgroundStyle
+import com.tx24.spicyplayer.wear.settings.LookSettings
 
 /** The Watch page's words for a [WatchState]. No Android code, so they're tested on the JVM. */
 internal object WatchStatusText {
@@ -42,8 +46,20 @@ internal object WatchStatusText {
     /** What the two apps being of different versions means; null when they agree. */
     fun versionNote(state: WatchState): String? = when {
         !state.watchOpen || !state.protocolDiffers -> null
-        state.protocolVersion!! < WearProtocol.VERSION -> "The watch app is older than this one. Update it too, so it can say why lyrics are missing."
+        state.protocolVersion!! < WearProtocol.VERSION -> "The watch app is older than this one. Update it too: until then it gets the lyrics but not what's newer."
         else -> "The watch app is newer than this one. Update this one too."
+    }
+
+    /** What there is to know about the look reaching the watch as it's shown here; null when it does. */
+    fun lookNote(state: WatchState, look: WatchLooks.State): String? = when {
+        !state.watchOpen -> null
+        !state.takesExtras -> "The watch app is too old to take its look from the phone. Update it."
+        state.helloFlags and WearCommand.NO_SHADER != 0 && look.look[LookSettings.background] == BackgroundStyle.Kawarp ->
+            "This watch can't run the flowing background: it shows the blurred cover instead, drifting slowly."
+        state.helloFlags and WearCommand.LOOK_NOT_FOLLOWED != 0 -> "The watch is set not to follow the phone. Send to watch still works."
+        state.ownSettings > 0 && look.follow ->
+            "${state.ownSettings} ${if (state.ownSettings == 1) "setting was" else "settings were"} changed on the watch and ${if (state.ownSettings == 1) "stays" else "stay"} that way. Send to watch replaces ${if (state.ownSettings == 1) "it" else "them"}."
+        else -> null
     }
 
     /** The song and when the watch last got anything; null before there's been either. */

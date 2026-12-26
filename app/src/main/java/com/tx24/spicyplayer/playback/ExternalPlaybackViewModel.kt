@@ -39,6 +39,8 @@ import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.NextLyricsBackend
 import com.tx24.spicyplayer.lyrics.RemoteLyricsAdapter
+import com.tx24.spicyplayer.wear.WatchPayloads
+import com.tx24.spicyplayer.wear.proto.WearLookupStep
 import com.tx24.spicyplayer.widget.NowPlayingHolder
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.RemoteLyricsQuality
@@ -1590,6 +1592,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             if (mutableState.value.lyrics !is LyricsState.Ready) {
                 mutableState.value = mutableState.value.copy(lyrics = LyricsState.Loading, lookupStatus = "Starting lyric lookup…")
             }
+            NowPlayingHolder.progress(identity, WearLookupStep.SAVED)
             // The Lyrics Manager's lyrics beat every source and the cache.
             withContext(Dispatchers.IO) { localLyricsFor(identity, request) }?.let { local ->
                 publish(local, identity, request, final = true)
@@ -1630,6 +1633,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             }
             if (skipping && freshLookup) delay(TRACK_SETTLE_MS)
             delay(networkGate.waitBeforeNetwork(SystemClock.elapsedRealtime(), force))
+            NowPlayingHolder.progress(identity, WearLookupStep.SOURCES)
             // A source that queued the song is asked again on its own for a while ([QueuedRetry]).
             var tries = 0
             while (true) {
@@ -1738,6 +1742,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     ) {
         if (currentLyricsKey != identity) return
         val selection = (resolution as? RemoteLyricsResolution.Found)?.selection
+        if (!final && selection == null) WatchPayloads.sources(resolution.attempts).let { (done, total) ->
+            NowPlayingHolder.progress(identity, WearLookupStep.SOURCES, done, total)
+        }
         val lyrics = when {
             // Nothing picked yet: whatever is up stays up until the lookup ends.
             selection == null && !final -> mutableState.value.lyrics

@@ -29,15 +29,20 @@ import com.tx24.spicyplayer.wear.proto.WearClock
 import com.tx24.spicyplayer.wear.proto.WearCodec
 import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearCommandType
+import com.tx24.spicyplayer.wear.proto.WearEnergy
 import com.tx24.spicyplayer.wear.proto.WearLookup
 import com.tx24.spicyplayer.wear.proto.WearLookupRequest
 import com.tx24.spicyplayer.wear.proto.WearLyrics
 import com.tx24.spicyplayer.wear.proto.WearNotices
 import com.tx24.spicyplayer.wear.proto.WearPaths
+import com.tx24.spicyplayer.wear.proto.WearPlayer
+import com.tx24.spicyplayer.wear.proto.WearProgress
 import com.tx24.spicyplayer.wear.proto.WearProtocol
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearTrack
+import com.tx24.spicyplayer.wear.settings.PhoneFont
+import com.tx24.spicyplayer.wear.settings.WearSettings
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +83,12 @@ internal class WatchRepository private constructor(private val context: Context)
         val source: WatchSource = WatchSource.PHONE,
         /** The watch may read its own players (notification access granted). */
         val watchAccess: Boolean = false,
+        /** What the player of the song shown is up to, from a phone that says. */
+        val player: WearPlayer? = null,
+        /** How far the lookup for the song shown has got, while it's being looked for. */
+        val progress: WearProgress? = null,
+        /** How loud the song shown is along its length, for the background. */
+        val energy: WearEnergy? = null,
     ) {
         /** The lyrics belong to the song being played. */
         val lyricsMatch: Boolean get() = lyrics != null && track != null && lyrics.key == track.key
@@ -87,7 +98,9 @@ internal class WatchRepository private constructor(private val context: Context)
          * last command's error, which change on every tick or every tap and aren't drawn there.
          * Equal snapshots let the page skip recomposing while the song plays on.
          */
-        fun forSettings(): State = copy(clock = null, cover = null, backdrop = null, commandError = null)
+        fun forSettings(): State = copy(
+            clock = null, cover = null, backdrop = null, commandError = null, player = null, progress = null, energy = null,
+        )
     }
 
     private val _state = MutableStateFlow(State())
@@ -168,18 +181,37 @@ internal class WatchRepository private constructor(private val context: Context)
     @Volatile private var demoStatic = false
     val demo: Boolean get() = BuildConfig.DEMO && demoOriginMs != 0L
 
+    /** The lookup last heard of, for either song. */
+    private var progress: WearProgress? = null
+        set(value) {
+            field = value
+            show()
+        }
+
+    /** What the watch wants of the phone besides romanization, and what it says of itself ([WearCommand]'s HELLO flags). */
+    var helloFlags: () -> Int = { 0 }
+
     /** The shown state: the watch's own song over the phone's, while it plays (or is held). */
     private fun show() {
         val song = local?.takeIf { !demo }
-        _state.value = if (song == null) {
-            phone.copy(source = WatchSource.PHONE, watchAccess = playback.granted)
+        val shown = if (song == null) {
+            // What's known of the player and the song's loudness is for the song it came with.
+            val key = phone.track?.key
+            phone.copy(
+                source = WatchSource.PHONE, watchAccess = playback.granted,
+                player = phone.player?.takeIf { it.key == key },
+                energy = phone.energy?.takeIf { it.key == key },
+            )
         } else {
             phone.copy(
                 track = song.track, lyrics = song.lyrics, clock = song.clock,
                 cover = song.cover, backdrop = song.backdrop,
                 source = WatchSource.WATCH, watchAccess = true,
+                player = playback.volume()?.let { (volume, max) -> WearPlayer(song.track.key, volume, max, buffering = playback.buffering(song.session.id)) },
+                energy = null,
             )
         }
+        _state.value = shown.copy(progress = progress?.takeIf { it.key == shown.track?.key && (shown.lyrics?.status ?: WearStatus.LOOKING) == WearStatus.LOOKING })
     }
 
     fun startDemo(static: Boolean = false) {
@@ -281,6 +313,8 @@ internal class WatchRepository private constructor(private val context: Context)
                     WearPaths.LYRICS -> event.data.let { bytes ->
                         io.launch(decoder) { WearCodec.decodeLyrics(bytes)?.let { main.post { onLookupAnswer(it) } } }
                     }
+                    WearPaths.PLAYER -> WearCodec.decodePlayer(event.data)?.let { if (!demo) phone = phone.copy(player = it) }
+                    WearPaths.PROGRESS -> WearCodec.decodeProgress(event.data)?.let(::onProgress)
                     // The phone's answer to a ping, on the command path: its clock, stamped.
                     WearPaths.COMMAND -> {
                         val command = WearCodec.decodeCommand(event.data) ?: return@OnMessageReceivedListener
@@ -351,7 +385,7 @@ internal class WatchRepository private constructor(private val context: Context)
         WearCommand(
             WearCommandType.HELLO,
             arg = WearProtocol.VERSION.toLong(),
-            flags = if (romanizationWanted) WearCommand.WANTS_ROMANIZATION else 0,
+            flags = helloFlags() or if (romanizationWanted) WearCommand.WANTS_ROMANIZATION else 0,
         ),
         quiet,
     )
@@ -409,7 +443,10 @@ internal class WatchRepository private constructor(private val context: Context)
         }
         // The watch's own song: its own player takes the transport (and the crown its volume).
         val song = local
-        if (song != null && playback.command(song.session.id, type, arg)) return
+        if (song != null && playback.command(song.session.id, type, arg)) {
+            if (type == WearCommandType.VOLUME_UP || type == WearCommandType.VOLUME_DOWN) show()
+            return
+        }
         send(WearCommand(type, arg))
         // A phone that acknowledges commands and hasn't this one never got it.
         if (phoneProtocol >= 1 && type in ANSWERED && listening) {
@@ -607,6 +644,16 @@ internal class WatchRepository private constructor(private val context: Context)
         if (song.lyrics.status == WearStatus.LOOKING || song.lyrics.status == WearStatus.FAILED) requestLookup(song.session)
     }
 
+    private fun onProgress(progress: WearProgress) {
+        if (demo) return
+        this.progress = progress
+        // The phone is still at it: a slow source isn't an answer that never came.
+        val song = local ?: return
+        if (progress.key != song.track.key || song.lyrics.status != WearStatus.LOOKING) return
+        main.removeCallbacks(lookupTimeout)
+        main.postDelayed(lookupTimeout, LOOKING_TIMEOUT_MS)
+    }
+
     private fun onLookupAnswer(lyrics: WearLyrics) {
         if (!WearLookup.isWatchKey(lyrics.key)) return
         // A failure isn't kept: the next start of the song asks again.
@@ -686,7 +733,7 @@ internal class WatchRepository private constructor(private val context: Context)
                 return@launch
             }
             // The song before its lyrics and clock, the newest phone's last.
-            val order = listOf(WearPaths.TRACK, WearPaths.LYRICS, WearPaths.CLOCK)
+            val order = listOf(WearPaths.SETTINGS, WearPaths.FONT, WearPaths.TRACK, WearPaths.LYRICS, WearPaths.CLOCK, WearPaths.ENERGY)
             val sorted = items.sortedWith(compareBy({ it.second.getLong(WearPaths.KEY_STAMP) }, { order.indexOf(it.first) }))
             main.post { if (listening && !demo) sorted.forEach { (path, map) -> onItem(path, map) } }
         }
@@ -701,6 +748,7 @@ internal class WatchRepository private constructor(private val context: Context)
         Diagnostics.payloadBytes[path] = payload.size
         val cover = map.getAsset(WearPaths.KEY_COVER)
         val backdrop = map.getAsset(WearPaths.KEY_BACKDROP)
+        if (path == WearPaths.FONT) return onFont(payload, map.getAsset(WearPaths.KEY_FONT))
         io.launch(decoder) {
             when (path) {
                 WearPaths.TRACK -> WearCodec.decodeTrack(payload)?.let { track ->
@@ -712,6 +760,29 @@ internal class WatchRepository private constructor(private val context: Context)
                     main.post { if (!demo) phone = phone.copy(lyrics = lyrics) }
                 }
                 WearPaths.CLOCK -> WearCodec.decodeClock(payload)?.let { clock -> main.post { onClock(clock) } }
+                WearPaths.ENERGY -> WearCodec.decodeEnergy(payload)?.let { energy -> main.post { if (!demo) phone = phone.copy(energy = energy) } }
+                WearPaths.SETTINGS -> takeLook(payload)
+            }
+        }
+    }
+
+    /** The phone's look for the watch, whether or not the app is open. Any thread. */
+    fun takeLook(payload: ByteArray) {
+        val look = WearCodec.decodeLook(payload) ?: return
+        main.post { WearSettings.of(context).takeFromPhone(look) }
+    }
+
+    /** The phone's lyrics font: fetched once and kept, so it's there with the phone away. */
+    private fun onFont(payload: ByteArray, asset: Asset?) {
+        val font = WearCodec.decodeFont(payload) ?: return
+        io.launch(decoder) {
+            val name = if (asset == null) "" else PhoneFont.save(context, asset.digest ?: "${font.name}${font.bytes}") {
+                Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset)).inputStream
+            }
+            // One that couldn't be fetched or drawn leaves the last one be.
+            if (name != null) main.post {
+                WearSettings.of(context).phoneFont = name
+                if (name.isEmpty()) io.launch(decoder) { PhoneFont.forget(context) }
             }
         }
     }

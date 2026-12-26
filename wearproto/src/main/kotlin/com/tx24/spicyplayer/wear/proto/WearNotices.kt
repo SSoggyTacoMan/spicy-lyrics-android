@@ -46,6 +46,24 @@ object WearNotices {
         else -> WearNotice("Update this watch app", "The phone app is newer, so some of it won't work.")
     }
 
+    /** How a lookup is getting on, short enough for the line under "Looking for lyrics"; null for nothing to say. */
+    fun progress(progress: WearProgress): String? = when (progress.step) {
+        WearLookupStep.SAVED -> "Checking your phone\u2026"
+        WearLookupStep.SOURCES -> if (progress.total > 1) "Asked ${progress.total} sources, ${progress.done} answered" else "Asking the sources\u2026"
+        WearLookupStep.PREPARING -> "Found, getting it ready\u2026"
+        WearLookupStep.TRANSLATING, WearLookupStep.DONE -> null
+    }
+
+    /** What the player has next; null where it doesn't say. */
+    fun next(player: WearPlayer?): String? = player?.nextTitle?.takeIf { it.isNotBlank() }
+        ?.let { title -> "Next: $title" + player.nextArtist?.takeIf { it.isNotBlank() }?.let { " \u00b7 $it" }.orEmpty() }
+
+    /** The level after a turn of the crown, or which way it went for a phone that doesn't say. */
+    fun volume(player: WearPlayer?, up: Boolean): String {
+        val share = player?.volumeShare ?: return if (up) "Volume up" else "Volume down"
+        return if (share <= 0f) "Muted" else "Volume ${Math.round(share * 100)}%"
+    }
+
     /** How long ago the phone was last heard, in words. */
     fun ago(ageMs: Long): String = when {
         ageMs < 60_000L -> "just now"

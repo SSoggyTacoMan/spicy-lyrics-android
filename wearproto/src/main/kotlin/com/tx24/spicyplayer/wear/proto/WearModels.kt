@@ -15,6 +15,16 @@ object WearPaths {
     const val COMMAND = "/spicy/cmd"
     /** Message, watch → phone: a [WearLookupRequest] for a song playing on the watch itself. */
     const val LOOKUP = "/spicy/lookup"
+    /** Message, phone → watch: a [WearPlayer], what the player is up to besides the song's clock. */
+    const val PLAYER = "/spicy/player"
+    /** Message, phone → watch: a [WearProgress], how far a lyric lookup has got. */
+    const val PROGRESS = "/spicy/progress"
+    /** DataItem: a [WearEnergy], how loud the song is along its length. */
+    const val ENERGY = "/spicy/energy"
+    /** DataItem: the phone's [com.tx24.spicyplayer.wear.settings.PhoneLook] for the watch. */
+    const val SETTINGS = "/spicy/settings"
+    /** DataItem: the phone's own lyrics font, a [WearFont] and its file ([KEY_FONT]). */
+    const val FONT = "/spicy/font"
     /** Capability the watch app advertises (res/values/wear.xml). */
     const val WATCH_CAPABILITY = "spicy_lyrics_watch"
     /** Capability the phone app advertises. */
@@ -23,6 +33,7 @@ object WearPaths {
     const val KEY_PAYLOAD = "payload"
     const val KEY_COVER = "cover"
     const val KEY_BACKDROP = "backdrop"
+    const val KEY_FONT = "font"
     /** Changes when the phone sends the same payload again on purpose, so the watch hears of it. */
     const val KEY_STAMP = "stamp"
 }
@@ -32,8 +43,13 @@ object WearPaths {
  * phone's answer to it; 0 is a build from before it was sent.
  */
 object WearProtocol {
-    /** 1: HELLO is answered, commands are acknowledged, failures carry a [WearFailure], and `/spicy/lookup`. */
-    const val VERSION = 1
+    /**
+     * 1: HELLO is answered, commands are acknowledged, failures carry a [WearFailure], and `/spicy/lookup`.
+     * 2: the phone sends its look, its font, the song's loudness, the player's state and a lookup's progress.
+     */
+    const val VERSION = 2
+    /** The first version that reads what 2 added; an older watch isn't sent it. */
+    const val EXTRAS = 2
 
     /** The open watch app is heard from this often. */
     const val HEARTBEAT_MS = 18_000L
@@ -186,6 +202,87 @@ data class WearClock(
     }
 }
 
+/**
+ * What the phone's player is up to besides its clock. Sent to an open watch whenever any of it
+ * changes; for the song [key], or null with none.
+ */
+data class WearPlayer(
+    val key: String?,
+    /** The volume and its highest step; null where the player has none to turn. */
+    val volume: Int? = null,
+    val volumeMax: Int = 0,
+    /** The song is on its way: connecting, or waiting for sound. */
+    val buffering: Boolean = false,
+    /** What the player's queue has next, where it shares one. */
+    val nextTitle: String? = null,
+    val nextArtist: String? = null,
+) {
+    /** The volume as 0..1; null where there is none. */
+    val volumeShare: Float? get() = volume?.takeIf { volumeMax > 0 }?.let { (it.toFloat() / volumeMax).coerceIn(0f, 1f) }
+}
+
+/** Where a lyric lookup is. Appended only: the ordinal travels. */
+enum class WearLookupStep {
+    /** Looking through what's saved on the phone. */
+    SAVED,
+    /** Asking the sources: [WearProgress.done] of [WearProgress.total] have answered. */
+    SOURCES,
+    /** Found, and being made ready (romanized, timed). */
+    PREPARING,
+    /** Up already; its translation is on the way. */
+    TRANSLATING,
+    /** Over: the lyrics, or why there are none, say the rest. */
+    DONE,
+}
+
+/** How far the lookup for song [key] has got. */
+data class WearProgress(val key: String, val step: WearLookupStep, val done: Int = 0, val total: Int = 0)
+
+/**
+ * How loud song [key] is along its length, 0 (its own quietest) to 1 (its loudest), one level every
+ * [stepMs]: what the moving background swells to.
+ */
+class WearEnergy(val key: String, val stepMs: Int, val levels: ByteArray) {
+    /** The level at [positionMs], eased between two; 0 outside the song. */
+    fun at(positionMs: Long): Float {
+        if (positionMs < 0L || levels.isEmpty() || stepMs <= 0) return 0f
+        val place = positionMs.toFloat() / stepMs
+        val i = place.toInt()
+        if (i >= levels.size) return 0f
+        val from = level(i)
+        return from + (level(minOf(i + 1, levels.lastIndex)) - from) * (place - i)
+    }
+
+    private fun level(i: Int): Float = (levels[i].toInt() and 0xFF) / 255f
+
+    companion object {
+        const val STEP_MS = 500
+        /** Three hours of song. */
+        const val MAX_LEVELS = 3 * 3_600 * 1_000 / STEP_MS
+
+        /** [level] (0..1 at a time in ms) sampled over [durationMs]: each step its average, so a drum hit doesn't stand for the bar. */
+        fun sample(key: String, durationMs: Long, level: (Long) -> Float): WearEnergy {
+            val count = (durationMs / STEP_MS + 1L).coerceIn(1L, MAX_LEVELS.toLong()).toInt()
+            return WearEnergy(key, STEP_MS, ByteArray(count) { i ->
+                val start = i * STEP_MS.toLong()
+                var sum = 0f
+                for (s in 0 until SAMPLES) sum += level(start + s * STEP_MS / SAMPLES)
+                (sum / SAMPLES * 255f).toInt().coerceIn(0, 255).toByte()
+            })
+        }
+
+        private const val SAMPLES = 5
+    }
+}
+
+/** The phone's lyrics font: [name] as its owner knows it, blank when none is picked. The file is the item's asset. */
+data class WearFont(val name: String, val bytes: Long) {
+    companion object {
+        /** A bigger file isn't sent: it would take minutes over Bluetooth. */
+        const val MAX_BYTES = 6L * 1024 * 1024
+    }
+}
+
 enum class WearCommandType {
     PLAY_PAUSE, NEXT, PREVIOUS, SEEK, VOLUME_UP, VOLUME_DOWN,
     /**
@@ -230,6 +327,14 @@ data class WearCommand(
     companion object {
         /** HELLO flag: romanize lyrics on the phone. */
         const val WANTS_ROMANIZATION = 1
+        /** HELLO flag: the background moves with the music, so the song's loudness is of use. */
+        const val WANTS_ENERGY = 2
+        /** HELLO flag: this watch can't run the moving background's shader and shows a still instead. */
+        const val NO_SHADER = 4
+        /** HELLO flag: the watch was told not to follow the phone's look. */
+        const val LOOK_NOT_FOLLOWED = 8
+        /** HELLO flags: how many settings the watch keeps as changed on it, from this bit up. */
+        const val OWN_SETTINGS_SHIFT = 8
 
         fun lookup(title: String, artist: String, durationMs: Long) =
             WearCommand(WearCommandType.LOOKUP, arg = durationMs.coerceAtLeast(0L), title = title, artist = artist)

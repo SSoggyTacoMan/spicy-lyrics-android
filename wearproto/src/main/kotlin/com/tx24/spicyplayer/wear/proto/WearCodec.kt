@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.wear.proto
 
+import com.tx24.spicyplayer.wear.settings.PhoneLook
+import com.tx24.spicyplayer.wear.settings.WatchLook
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -235,6 +237,76 @@ object WearCodec {
             retry = flags and LOOKUP_RETRY != 0,
         )
     }
+
+    fun encodePlayer(player: WearPlayer): ByteArray = write { out ->
+        out.writeNullable(player.key)
+        out.writeInt(player.volume ?: -1)
+        out.writeInt(player.volumeMax)
+        out.writeBoolean(player.buffering)
+        out.writeNullable(player.nextTitle)
+        out.writeNullable(player.nextArtist)
+    }
+
+    fun decodePlayer(bytes: ByteArray): WearPlayer? = read(bytes) { input ->
+        WearPlayer(
+            key = input.readNullable(),
+            volume = input.readInt().takeIf { it >= 0 },
+            volumeMax = input.readInt(),
+            buffering = input.readBoolean(),
+            nextTitle = input.readNullable(),
+            nextArtist = input.readNullable(),
+        )
+    }
+
+    fun encodeProgress(progress: WearProgress): ByteArray = write { out ->
+        out.writeUTF(progress.key)
+        out.writeByte(progress.step.ordinal)
+        out.writeInt(progress.done)
+        out.writeInt(progress.total)
+    }
+
+    /** Null for a step this build doesn't know: the lookup goes on without a word about it. */
+    fun decodeProgress(bytes: ByteArray): WearProgress? = read(bytes) { input ->
+        WearProgress(input.readUTF(), WearLookupStep.entries[input.readUnsignedByte()], input.readInt(), input.readInt())
+    }
+
+    fun encodeEnergy(energy: WearEnergy): ByteArray = write { out ->
+        out.writeUTF(energy.key)
+        out.writeInt(energy.stepMs)
+        out.writeInt(energy.levels.size)
+        out.write(energy.levels)
+    }
+
+    fun decodeEnergy(bytes: ByteArray): WearEnergy? = read(bytes) { input ->
+        val key = input.readUTF()
+        val stepMs = input.readInt()
+        val count = input.readInt()
+        require(stepMs > 0 && count in 0..input.available()) { "bad loudness" }
+        WearEnergy(key, stepMs, ByteArray(count).also(input::readFully))
+    }
+
+    fun encodeLook(phone: PhoneLook): ByteArray = write { out ->
+        out.writeBoolean(phone.follow)
+        out.writeLong(phone.replacedAt)
+        out.writeVarLong(phone.look.values.size.toLong())
+        phone.look.values.toSortedMap().forEach { (key, value) ->
+            out.writeUTF(key)
+            out.writeUTF(value)
+        }
+    }
+
+    fun decodeLook(bytes: ByteArray): PhoneLook? = read(bytes) { input ->
+        val follow = input.readBoolean()
+        val replacedAt = input.readLong()
+        PhoneLook(WatchLook(List(input.readCount()) { input.readUTF() to input.readUTF() }.toMap()), follow, replacedAt)
+    }
+
+    fun encodeFont(font: WearFont): ByteArray = write { out ->
+        out.writeUTF(font.name)
+        out.writeLong(font.bytes)
+    }
+
+    fun decodeFont(bytes: ByteArray): WearFont? = read(bytes) { input -> WearFont(input.readUTF(), input.readLong()) }
 
     private const val LOOKUP_ROMANIZE = 1
     private const val LOOKUP_RETRY = 2

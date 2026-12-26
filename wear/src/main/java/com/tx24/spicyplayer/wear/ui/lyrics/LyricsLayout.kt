@@ -21,6 +21,7 @@ import com.tx24.spicyplayer.wear.anim.WordDirection
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.WearTimeline
 import com.tx24.spicyplayer.wear.proto.WearWord
+import com.tx24.spicyplayer.wear.settings.LookMetrics
 import com.tx24.spicyplayer.wear.settings.Alignment
 import com.tx24.spicyplayer.wear.settings.LineSpacing
 import com.tx24.spicyplayer.wear.settings.RomanizationMode
@@ -421,7 +422,7 @@ internal class LyricsLayout(
 
     companion object {
         const val BACKGROUND_SCALE = 0.74f
-        const val UNDER_SCALE = 0.58f
+        const val UNDER_SCALE = LookMetrics.UNDER_SCALE
         const val DOT_SCALE = 0.62f
         const val UNDER_GAP_PX = 6f
         /** How tall a wrapped text row is, as a share of the text size: tighter than the font's own. */

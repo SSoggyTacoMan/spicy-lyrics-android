@@ -2,57 +2,14 @@ package com.tx24.spicyplayer.wear.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Base64
 import com.tx24.spicyplayer.wear.anim.PowerMode
+import com.tx24.spicyplayer.wear.proto.WearCodec
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
-/** How big the words are drawn. [scale] multiplies the size the screen would give them. */
-internal enum class TextSize(val label: String, val scale: Float) {
-    Small("Small", 0.82f),
-    Medium("Medium", 1f),
-    Large("Large", 1.16f),
-    Huge("Huge", 1.32f),
-    Giant("Giant", 1.5f),
-}
-
-internal enum class Alignment(val label: String) {
-    Start("Left"),
-    Center("Centred"),
-    End("Right"),
-}
-
-internal enum class BackgroundStyle(val label: String) {
-    /** The phone's Kawarp background, run on the watch from a still of the cover. */
-    Kawarp("Kawarp"),
-    Cover("Still cover"),
-    Song("Song colours"),
-    Black("Black"),
-}
-
-/** How much room a line leaves under it before the next one. */
-internal enum class LineSpacing(val label: String, val scale: Float) {
-    Compact("Compact", 0.62f),
-    Normal("Normal", 0.88f),
-    Airy("Airy", 1.15f),
-}
-
-/** How many lines show at once: the one being sung, and how many around it. */
-internal enum class LinesShown(val label: String, val beside: Int) {
-    One("Just the line", 0),
-    Three("Three lines", 1),
-    Five("Five lines", 2),
-}
-
-/** How much of the motion the watch draws: all of it, all but the halos, or none. */
-internal enum class EffectLevel(val label: String) {
-    Full("Full"),
-    Lite("Lite"),
-    None("None"),
-}
-
-/** Which of the phone's renderers the watch follows. */
 /** Where the app's one bright colour comes from. */
 internal enum class AccentStyle(val label: String) {
     Song("Song's colours"),
@@ -60,70 +17,32 @@ internal enum class AccentStyle(val label: String) {
     Mono("Monochrome"),
 }
 
-internal enum class MotionStyle(val label: String) {
-    Bloom("Bloom"),
-    Spring("Spring"),
-}
-
-/** Where the pronunciation goes, if it is shown at all. */
-internal enum class RomanizationMode(val label: String) {
-    Off("Off"),
-    Under("Under each line"),
-    Replace("Replace the line"),
-}
-
-internal enum class TranslationMode(val label: String) {
-    Off("Off"),
-    Under("Under each line"),
-    Replace("Replace the line"),
-}
-
-/** How wide the lyric column is: a narrower column wraps sooner and reads larger. */
-internal enum class LineWidth(val label: String, val scale: Float) {
-    Narrow("Narrow", 0.88f),
-    Normal("Normal", 1f),
-    Wide("Wide", 1.1f),
-}
-
-/** Which typeface the lyrics are drawn in: the bundled one, or the watch's own. */
-internal enum class FontChoice(val label: String) {
-    Bundled("Spicy"),
-    System("System"),
-}
-
-/** How far the background steps back from the words. */
-internal enum class BackgroundDim(val label: String, val alpha: Float) {
-    Subtle("Subtle", 0.30f),
-    Normal("Normal", 0.42f),
-    Strong("Strong", 0.56f),
-}
-
 /** What a new install starts with; the settings screen marks the rows that differ. */
 internal object Defaults {
-    val textSize = TextSize.Medium
-    val alignment = Alignment.Center
-    val background = BackgroundStyle.Kawarp
-    val effects = EffectLevel.Full
-    val motionStyle = MotionStyle.Bloom
+    val textSize = LookSettings.textSize.default
+    val alignment = LookSettings.alignment.default
+    val background = LookSettings.background.default
+    val effects = LookSettings.effects.default
+    val motionStyle = LookSettings.motionStyle.default
     val accent = AccentStyle.Song
-    val lineSpacing = LineSpacing.Normal
-    val linesShown = LinesShown.Three
-    val lineWidth = LineWidth.Normal
-    val font = FontChoice.Bundled
-    val backgroundDim = BackgroundDim.Normal
-    val romanizationMode = RomanizationMode.Under
-    val translationMode = TranslationMode.Under
-    const val backgroundVocals = true
-    const val interludeDots = true
-    const val glow = true
+    val lineSpacing = LookSettings.lineSpacing.default
+    val linesShown = LookSettings.linesShown.default
+    val lineWidth = LookSettings.lineWidth.default
+    val font = LookSettings.font.default
+    val backgroundDim = LookSettings.backgroundDim.default
+    val romanizationMode = LookSettings.romanizationMode.default
+    val translationMode = LookSettings.translationMode.default
+    val backgroundVocals = LookSettings.backgroundVocals.default
+    val interludeDots = LookSettings.interludeDots.default
+    val glow = LookSettings.glow.default
     const val distanceBlur = false
-    const val fadePrevious = true
-    const val keepScreenOn = true
+    val fadePrevious = LookSettings.fadePrevious.default
+    val keepScreenOn = LookSettings.keepScreenOn.default
     const val tapToSeek = true
-    const val haptics = true
-    const val delayMs = 0
+    val haptics = LookSettings.haptics.default
+    val delayMs = LookSettings.delayMs.default
     val powerMode = PowerMode.Smooth
-    const val motion = true
+    val motion = LookSettings.motion.default
     const val followFontScale = false
 }
 
@@ -137,30 +56,32 @@ internal object Defaults {
  */
 internal class WearSettings private constructor(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("wear_settings", 0)
+    /** The settings the phone can set too, by key; first, so it exists when they register. */
+    private val looks = HashMap<String, LookPref<*>>()
 
-    var textSize by enumPref("text_size", Defaults.textSize)
-    var alignment by enumPref("alignment", Defaults.alignment)
-    var background by enumPref("background", Defaults.background)
-    var effects by enumPref("effects", Defaults.effects)
-    var motionStyle by enumPref("motion_style", Defaults.motionStyle)
+    var textSize by look(LookSettings.textSize)
+    var alignment by look(LookSettings.alignment)
+    var background by look(LookSettings.background)
+    var effects by look(LookSettings.effects)
+    var motionStyle by look(LookSettings.motionStyle)
     var accent by enumPref("accent", Defaults.accent)
-    var lineSpacing by enumPref("line_spacing", Defaults.lineSpacing)
-    var linesShown by enumPref("lines_shown", Defaults.linesShown)
-    var lineWidth by enumPref("line_width", Defaults.lineWidth)
-    var font by enumPref("font", Defaults.font)
-    var backgroundDim by enumPref("background_dim", Defaults.backgroundDim)
-    var romanizationMode by enumPref("romanization_mode", Defaults.romanizationMode)
-    var translationMode by enumPref("translation_mode", Defaults.translationMode)
-    var backgroundVocals by boolPref("background_vocals", Defaults.backgroundVocals)
-    var interludeDots by boolPref("interlude_dots", Defaults.interludeDots)
-    var glow by boolPref("glow", Defaults.glow)
+    var lineSpacing by look(LookSettings.lineSpacing)
+    var linesShown by look(LookSettings.linesShown)
+    var lineWidth by look(LookSettings.lineWidth)
+    var font by look(LookSettings.font)
+    var backgroundDim by look(LookSettings.backgroundDim)
+    var romanizationMode by look(LookSettings.romanizationMode)
+    var translationMode by look(LookSettings.translationMode)
+    var backgroundVocals by look(LookSettings.backgroundVocals)
+    var interludeDots by look(LookSettings.interludeDots)
+    var glow by look(LookSettings.glow)
     var distanceBlur by boolPref("distance_blur", Defaults.distanceBlur)
-    var fadePrevious by boolPref("fade_previous", Defaults.fadePrevious)
-    var keepScreenOn by boolPref("keep_screen_on", Defaults.keepScreenOn)
+    var fadePrevious by look(LookSettings.fadePrevious)
+    var keepScreenOn by look(LookSettings.keepScreenOn)
     var tapToSeek by boolPref("tap_to_seek", Defaults.tapToSeek)
-    var haptics by boolPref("haptics", Defaults.haptics)
+    var haptics by look(LookSettings.haptics)
     /** The watch's own lyric delay, on top of the phone's: positive shows the lyrics earlier. */
-    var delayMs by intPref("delay_ms", Defaults.delayMs)
+    var delayMs by look(LookSettings.delayMs)
     var powerMode by enumPref("power_mode", Defaults.powerMode)
     /** The lyrics grow and shrink with the watch's font size, as the rest of the app does. */
     var followFontScale by boolPref("follow_font_scale", Defaults.followFontScale)
@@ -169,7 +90,7 @@ internal class WearSettings private constructor(context: Context) {
     /** A song has been shown once, so the first-run checklist is done with. */
     var onboarded by boolPref("onboarded", false)
     /** The background drifts slowly. Off is still, for battery. */
-    var motion by boolPref("motion", Defaults.motion)
+    var motion by look(LookSettings.motion)
 
     /**
      * The watch asks for less movement (its "Remove animations" accessibility setting, or its
@@ -183,6 +104,24 @@ internal class WearSettings private constructor(context: Context) {
     /** Whether the background moves: [motion], unless the watch asks for less or saves power. */
     val shownMotion: Boolean get() = motion && !reducedMotion && powerMode.backdropFps > 0
 
+    /** What's followed of the phone's look, and what was changed here instead. */
+    var sync by mutableStateOf(readSync())
+        private set
+
+    /** The phone's last look, kept so the watch can go back to it with the phone away. */
+    private var phoneLook: PhoneLook? = prefs.getString(PHONE_LOOK, null)
+        ?.let { runCatching { WearCodec.decodeLook(Base64.decode(it, Base64.NO_WRAP)) }.getOrNull() }
+
+    /** Whether a phone has ever sent its look: one that's too old has none to follow. */
+    var phoneHasLook by mutableStateOf(phoneLook != null)
+        private set
+
+    /** The file of the font the phone sent, by name in [PhoneFont]'s folder; blank for none. */
+    var phoneFont by object : StatePref<String>() {
+        override fun load() = prefs.getString("phone_font", null).orEmpty()
+        override fun save(value: String) { prefs.edit().putString("phone_font", value).apply() }
+    }
+
     init {
         // The first builds stored romanization and translation as plain switches; carry those
         // choices into the display modes the settings screen now offers.
@@ -194,7 +133,54 @@ internal class WearSettings private constructor(context: Context) {
         }
     }
 
-    /** Puts every setting back the way it was on a new install. */
+    /** Takes [phone]'s look up, as far as the watch follows it. */
+    fun takeFromPhone(phone: PhoneLook) {
+        prefs.edit().putString(PHONE_LOOK, Base64.encodeToString(WearCodec.encodeLook(phone), Base64.NO_WRAP)).apply()
+        phoneLook = phone
+        phoneHasLook = true
+        carryOut(sync.take(phone))
+    }
+
+    /** Back to the phone's look in everything, whatever was changed here. */
+    fun followPhone() {
+        keep(sync.followAgain())
+        phoneLook?.let { carryOut(sync.take(it)) }
+    }
+
+    fun stopFollowingPhone() = keep(sync.stopFollowing())
+
+    private fun carryOut(step: LookSync.Step) {
+        step.values.forEach { (key, value) -> looks[key]?.take(value) }
+        step.defaults.forEach { looks[it]?.take(null) }
+        keep(step.next)
+    }
+
+    private fun keep(next: LookSync) {
+        if (next == sync) return
+        sync = next
+        prefs.edit()
+            .putStringSet("look_own", next.own)
+            .putStringSet("look_from_phone", next.fromPhone)
+            .putBoolean("look_follows", next.follows)
+            .putBoolean("look_started", next.started)
+            .putLong("look_replaced_at", next.replacedAt)
+            .apply()
+    }
+
+    private fun readSync(): LookSync {
+        // A build from before there was a look to follow: what was changed on it stays as it is.
+        val own = prefs.getStringSet("look_own", null)
+            ?: return LookSync.forExisting(looks.filterValues { it.changed() }.keys)
+        return LookSync(
+            own = own.toSet(),
+            fromPhone = prefs.getStringSet("look_from_phone", null).orEmpty().toSet(),
+            follows = prefs.getBoolean("look_follows", true),
+            started = prefs.getBoolean("look_started", false),
+            replacedAt = prefs.getLong("look_replaced_at", 0L),
+        )
+    }
+
+    /** Puts every setting back the way it was on a new install, which starts from the phone's look. */
     fun reset() {
         textSize = Defaults.textSize
         alignment = Defaults.alignment
@@ -221,6 +207,8 @@ internal class WearSettings private constructor(context: Context) {
         powerMode = Defaults.powerMode
         motion = Defaults.motion
         followFontScale = Defaults.followFontScale
+        keep(LookSync(follows = sync.follows, replacedAt = sync.replacedAt))
+        phoneLook?.let { carryOut(sync.take(it)) }
     }
 
     private fun boolPref(key: String, fallback: Boolean) = object : StatePref<Boolean>() {
@@ -228,9 +216,40 @@ internal class WearSettings private constructor(context: Context) {
         override fun save(value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
     }
 
-    private fun intPref(key: String, fallback: Int) = object : StatePref<Int>() {
-        override fun load() = prefs.getInt(key, fallback)
-        override fun save(value: Int) { prefs.edit().putInt(key, value).apply() }
+    private fun <T : Any> look(setting: LookSetting<T>) = LookPref(setting).also { looks[setting.key] = it }
+
+    /** A setting the phone can set too: changed here, it's the watch's own from then on. */
+    private inner class LookPref<T : Any>(private val setting: LookSetting<T>) : StatePref<T>() {
+        // Stored as they always were: switches and the delay as such, choices by name.
+        @Suppress("UNCHECKED_CAST")
+        override fun load(): T = runCatching {
+            when (val fallback = setting.default) {
+                is Boolean -> prefs.getBoolean(setting.key, fallback) as T
+                is Int -> prefs.getInt(setting.key, fallback) as T
+                else -> prefs.getString(setting.key, null)?.let(setting::decode)
+            }
+        }.getOrNull() ?: setting.default
+
+        override fun save(value: T) {
+            prefs.edit().apply {
+                when (value) {
+                    is Boolean -> putBoolean(setting.key, value)
+                    is Int -> putInt(setting.key, value)
+                    else -> putString(setting.key, setting.encode(value))
+                }
+            }.apply()
+        }
+
+        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) {
+            if (value == getValue(thisRef, property)) return
+            super.setValue(thisRef, property, value)
+            keep(sync.changed(setting.key))
+        }
+
+        /** The phone's [text], or the default for null. */
+        fun take(text: String?) = set(text?.let(setting::decode) ?: setting.default)
+
+        fun changed(): Boolean = prefs.contains(setting.key) && get() != setting.default
     }
 
     private inline fun <reified T : Enum<T>> enumPref(key: String, fallback: T) = object : StatePref<T>() {
@@ -243,7 +262,7 @@ internal class WearSettings private constructor(context: Context) {
     }
 
     /** A preference that is also a Compose state, loaded once and written through on every change. */
-    private abstract class StatePref<T> : kotlin.properties.ReadWriteProperty<Any?, T> {
+    private abstract class StatePref<T : Any> : kotlin.properties.ReadWriteProperty<Any?, T> {
         private val state: MutableState<T> by lazy { mutableStateOf(load()) }
 
         abstract fun load(): T
@@ -251,13 +270,19 @@ internal class WearSettings private constructor(context: Context) {
 
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T = state.value
 
-        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) {
+        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) = set(value)
+
+        fun get(): T = state.value
+
+        fun set(value: T) {
             state.value = value
             save(value)
         }
     }
 
     companion object {
+        private const val PHONE_LOOK = "look_phone"
+
         @Volatile private var instance: WearSettings? = null
 
         fun of(context: Context): WearSettings = instance ?: synchronized(this) {

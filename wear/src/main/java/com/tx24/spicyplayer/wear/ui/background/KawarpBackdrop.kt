@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.BackgroundMotionTuning
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.MotionClock
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.SongEnergy
 import com.tx24.spicyplayer.wear.settings.BackgroundStyle
 import com.tx24.spicyplayer.wear.ui.theme.WearColors
 import kotlin.math.cos
@@ -64,6 +67,37 @@ private const val WARP_LAYER = 1f / 3f
 /** A song change's crossfade, in milliseconds. */
 private const val CROSSFADE_MS = 700L
 
+/** The music the background moves to: whether it plays, and how loud the song is along its length where that's known. */
+internal class BackdropMusic(val playing: Boolean, val energy: SongEnergy?)
+
+/**
+ * The background's own time: it runs faster through loud passages and nearly stops with the music,
+ * on the phone's own clock ([MotionClock]), slowed for a wrist by the shader's speed. Main thread.
+ */
+private class BackdropClock {
+    private val clock = MotionClock()
+    private var lastNs = 0L
+
+    /** Seconds of the background's motion at an unremarkable loudness. */
+    val seconds: Float get() = clock.time / NORMAL_RATE
+    val scale: Float get() = clock.scale
+
+    /** Once for each new [nanos]: drawing the same frame twice moves nothing. */
+    fun advance(nanos: Long, positionSeconds: Float, music: BackdropMusic) {
+        if (nanos == lastNs) return
+        val dt = if (lastNs == 0L) 0f else (nanos - lastNs) / 1_000_000_000f
+        lastNs = nanos
+        clock.step(dt, positionSeconds, music.playing, music.energy)
+    }
+
+    private companion object {
+        const val NORMAL_RATE = BackgroundMotionTuning.RATE_UNANALYZED * BackgroundMotionTuning.MOTION_INTENSITY
+    }
+}
+
+/** One for the app: the lyrics and the song page show the same background, and swiping between them must not jump it. */
+private val SharedClock = BackdropClock()
+
 @Composable
 internal fun SongBackdrop(
     style: BackgroundStyle,
@@ -74,8 +108,11 @@ internal fun SongBackdrop(
     dim: Float,
     /** The page's frame clock, in nanoseconds; read in the draw block so only this canvas redraws. */
     timeNs: () -> Long,
+    music: BackdropMusic,
+    positionSeconds: () -> Float,
     modifier: Modifier = Modifier,
 ) {
+    val clock = SharedClock
     // RuntimeShader needs Android 13+; on older watches the blurred still is drawn instead.
     val renderer = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) KawarpRenderer() else null
@@ -121,7 +158,8 @@ internal fun SongBackdrop(
         ) {
             drawRect(WearColors.Background)
             val nanos = timeNs()
-            val seconds = if (motion) nanos / 1_000_000_000f else 0f
+            if (motion) clock.advance(nanos, positionSeconds(), music)
+            val seconds = if (motion) clock.seconds else 0f
             when (style) {
                 BackgroundStyle.Kawarp -> {
                     // A still background is a still: no shader work, no battery, when the motion
@@ -130,7 +168,7 @@ internal fun SongBackdrop(
                     val blend = if (previous != null) ((nanos - blendStartNs) / (CROSSFADE_MS * 1_000_000f)).coerceIn(0f, 1f) else 0f
                     val warped = motion && p != null &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        renderer?.draw(this, p, seconds, blend, motion = true) == true
+                        renderer?.draw(this, p, seconds, clock.scale, blend) == true
                     when {
                         warped -> Unit
                         still != null -> drawHeldStill(still, seconds, motion, zoom = 1.12f, turn = 1.2f)
@@ -182,12 +220,13 @@ private fun OnChange(value: Any?, block: (old: Any?) -> Unit) {
 private class KawarpRenderer {
     private var failed = false
 
-    fun draw(scope: DrawScope, paint: Paint, seconds: Float, blend: Float, motion: Boolean): Boolean {
+    fun draw(scope: DrawScope, paint: Paint, seconds: Float, zoom: Float, blend: Float): Boolean {
         if (failed) return false
         return runCatching {
             val shader = paint.shader as RuntimeShader
             shader.setFloatUniform("uResolution", scope.size.width, scope.size.height)
-            shader.setFloatUniform("uTime", WARP_START_SECONDS + if (motion) seconds * WARP_SPEED else 0f)
+            shader.setFloatUniform("uTime", WARP_START_SECONDS + seconds * WARP_SPEED)
+            shader.setFloatUniform("uScale", zoom)
             shader.setFloatUniform("uBlend", blend)
             scope.drawIntoCanvas { it.nativeCanvas.drawPaint(paint) }
             true

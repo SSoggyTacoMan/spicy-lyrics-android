@@ -7,7 +7,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -108,6 +112,7 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.SongEnergy
 import com.tx24.spicyplayer.wear.BuildConfig
 import com.tx24.spicyplayer.wear.anim.AnimStyle
 import com.tx24.spicyplayer.wear.anim.Motion
@@ -126,12 +131,12 @@ import com.tx24.spicyplayer.wear.proto.WearSyncType
 import com.tx24.spicyplayer.wear.proto.WearTimeline
 import com.tx24.spicyplayer.wear.proto.displayText
 import com.tx24.spicyplayer.wear.settings.EffectLevel
-import com.tx24.spicyplayer.wear.settings.FontChoice
-import com.tx24.spicyplayer.wear.settings.LinesShown
+import com.tx24.spicyplayer.wear.settings.LookMetrics
 import com.tx24.spicyplayer.wear.settings.MotionStyle
 import com.tx24.spicyplayer.wear.settings.RomanizationMode
 import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.WearSettings
+import com.tx24.spicyplayer.wear.ui.background.BackdropMusic
 import com.tx24.spicyplayer.wear.ui.background.SongBackdrop
 import com.tx24.spicyplayer.wear.ui.lyrics.LyricsCanvas
 import com.tx24.spicyplayer.wear.ui.lyrics.LyricsFrame
@@ -147,6 +152,7 @@ import com.tx24.spicyplayer.wear.ui.theme.Ink
 import com.tx24.spicyplayer.wear.ui.theme.LocalAccent
 import com.tx24.spicyplayer.wear.ui.theme.LocalWatchMetrics
 import com.tx24.spicyplayer.wear.ui.theme.LyricsFont
+import com.tx24.spicyplayer.wear.ui.theme.lyricsFontFamily
 import com.tx24.spicyplayer.wear.ui.theme.PlayPauseGlyph
 import com.tx24.spicyplayer.wear.ui.theme.SkipGlyph
 import com.tx24.spicyplayer.wear.ui.theme.SpicyButton
@@ -292,7 +298,8 @@ private fun LyricsScreen(
     val measurer = rememberTextMeasurer(cacheSize = 256)
     // Measured off the main thread: every line and word at once used to freeze a song change.
     var layout by remember { mutableStateOf<LyricsLayout?>(null) }
-    LaunchedEffect(timeline, state.lyrics?.key, fontSize, settings.alignment, settings.lineSpacing, settings.interludeDots, settings.romanizationMode, settings.translationMode, settings.backgroundVocals, widthPx, animStyle, settings.font) {
+    val fontFamily = lyricsFontFamily(settings)
+    LaunchedEffect(timeline, state.lyrics?.key, fontSize, settings.alignment, settings.lineSpacing, settings.interludeDots, settings.romanizationMode, settings.translationMode, settings.backgroundVocals, widthPx, animStyle, fontFamily) {
         // No lyrics yet (no phone, demo not started): nothing to measure, and no layout to draw.
         // The static page reads the timeline's own text, so its words are never measured either.
         val tl = timeline
@@ -301,7 +308,7 @@ private fun LyricsScreen(
             return@LaunchedEffect
         }
         val built = withContext(Dispatchers.Default) {
-            lyricsLayout(tl, measurer, widthPx, fontSize, settings, density, animStyle)
+            lyricsLayout(tl, measurer, widthPx, fontSize, settings, density, animStyle, fontFamily)
         }
         // The hand's scroll can't leave the song: bounded by the first and last rows' focus.
         frame.manual.min = focusFor(built, 0)
@@ -563,21 +570,17 @@ private fun turnVolume(steps: Int, repository: WatchRepository, haptics: Boolean
 }
 
 private fun lyricFontSize(settings: WearSettings, metrics: WatchMetrics, density: Density): TextUnit {
-    // One line on its own can take the screen; three lines share it. The size comes from the
-    // screen's dp, converted with the font scale left out so a large system font can't blow the
-    // lyrics up.
-    val focus = settings.linesShown == LinesShown.One
-    val share = if (focus) 0.118f else 0.086f
+    // The size comes from the screen's dp, converted with the font scale left out so a large
+    // system font can't blow the lyrics up.
     val system = if (settings.followFontScale) density.fontScale.coerceIn(0.85f, 1.3f) else 1f
-    val px = metrics.diameterDp * share * settings.textSize.scale * system * density.density
+    val px = metrics.diameterDp * LookMetrics.textShare(settings.linesShown, settings.textSize) * system * density.density
     return with(Density(density.density, fontScale = 1f)) { px.toSp() }
 }
 
 /** The lyric column's width comes from the screen, not a fixed dp, and never outgrows the circle. */
 private fun lyricColumnPx(metrics: WatchMetrics, settings: WearSettings, density: Density): Int {
-    val wide = if (settings.linesShown.beside == 0) 1.06f else 1f
     val columnDp = min(
-        metrics.contentWidthDp * settings.lineWidth.scale * wide,
+        metrics.diameterDp * LookMetrics.columnShare(settings.linesShown, settings.lineWidth),
         (metrics.diameterDp - 34).coerceAtLeast(118).toFloat(),
     )
     return with(density) { columnDp.dp.toPx() }.toInt()
@@ -591,6 +594,7 @@ private fun lyricsLayout(
     settings: WearSettings,
     density: Density,
     animStyle: AnimStyle,
+    fontFamily: FontFamily,
 ): LyricsLayout = LyricsLayout(
     timeline = tl,
     measurer = measurer,
@@ -604,10 +608,7 @@ private fun lyricsLayout(
     lineSpacing = settings.lineSpacing,
     // Spring packs its lines a quarter tighter than Bloom, as the phone's layout does.
     gapEm = if (animStyle == AnimStyle.Spring) BloomMotion.SPRING_GAP_EM else BloomMotion.GAP_EM,
-    fontFamily = when (settings.font) {
-        FontChoice.Bundled -> LyricsFont
-        FontChoice.System -> FontFamily.Default
-    },
+    fontFamily = fontFamily,
     interludeDots = settings.interludeDots,
 )
 
@@ -722,7 +723,7 @@ private fun LyricsPage(
                 }
             },
     ) {
-        ScreenBackdrop(state, settings, backdropNs)
+        ScreenBackdrop(state, repository, settings, backdropNs)
         when {
             showsLyrics && timeline != null && layout != null -> LyricsCanvas(
                 layout = layout,
@@ -762,10 +763,7 @@ private fun LyricsPage(
                 backgroundVocals = settings.backgroundVocals,
                 accent = LocalAccent.current,
                 diameterDp = metrics.diameterDp,
-                fontFamily = when (settings.font) {
-                    FontChoice.Bundled -> LyricsFont
-                    FontChoice.System -> FontFamily.Default
-                },
+                fontFamily = lyricsFontFamily(settings),
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = lyricAlpha },
             )
             else -> Notice(
@@ -947,7 +945,7 @@ private fun SongPage(
 ) {
     val metrics = LocalWatchMetrics.current
     Box(Modifier.fillMaxSize().background(WearColors.Background)) {
-        ScreenBackdrop(state, settings, backdropNs)
+        ScreenBackdrop(state, repository, settings, backdropNs)
         Player(
             state = state,
             repository = repository,
@@ -962,7 +960,45 @@ private fun SongPage(
             onSettings = onSettings,
             preview = preview,
         )
-        if (volumeStep != 0) Pill(if (volumeStep > 0) "Volume up" else "Volume down", metrics, Modifier.align(Alignment.BottomCenter))
+        if (volumeStep != 0) {
+            state.player?.volumeShare?.let { VolumeArc(it, Modifier.fillMaxSize()) }
+            Pill(WearNotices.volume(state.player, up = volumeStep > 0), metrics, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** The volume beside the crown, filling from the bottom up. The pill says it in words. */
+@Composable
+private fun VolumeArc(share: Float, modifier: Modifier) {
+    val shown by animateFloatAsState(share, tween(120), label = "volume")
+    Canvas(modifier) {
+        val width = VOLUME_ARC_DP.dp.toPx()
+        val inset = width / 2f + 1.dp.toPx()
+        val arc = Size(size.width - inset * 2, size.height - inset * 2)
+        fun side(sweep: Float, color: Color) = drawArc(
+            color, startAngle = VOLUME_ARC_SWEEP / 2f, sweepAngle = -sweep, useCenter = false,
+            topLeft = Offset(inset, inset), size = arc, style = Stroke(width, cap = StrokeCap.Round),
+        )
+        side(VOLUME_ARC_SWEEP, Color.White.copy(alpha = 0.22f))
+        if (shown > 0.005f) side(VOLUME_ARC_SWEEP * shown, Color.White)
+    }
+}
+
+/** Turns round the play button while the song is on its way; held still when less motion is asked for. */
+@Composable
+private fun BufferingArc(still: Boolean, modifier: Modifier) {
+    val turn = if (still) 0f else {
+        val spin = rememberInfiniteTransition(label = "buffering")
+        spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1_000, easing = LinearEasing)), label = "turn").value
+    }
+    Canvas(modifier.semantics { contentDescription = "Buffering"; liveRegion = LiveRegionMode.Polite }) {
+        val width = 2.dp.toPx()
+        val side = size.minDimension - width
+        drawArc(
+            Color.White.copy(alpha = 0.7f), startAngle = turn, sweepAngle = 80f, useCenter = false,
+            topLeft = Offset((size.width - side) / 2f, (size.height - side) / 2f), size = Size(side, side),
+            style = Stroke(width, cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -996,7 +1032,15 @@ private fun Player(
     val density = LocalDensity.current
     fun tap() { if (haptics) haptic.performHapticFeedback(WatchHaptics.Confirm) }
     val ink = Ink.Neutral
-    val playing = state.clock?.playing == true
+    // Waiting for sound the song still counts as playing: a tap on the button pauses it.
+    val buffering = state.player?.buffering == true
+    val playing = state.clock?.playing == true || buffering
+    // A moment's wait, as at every skip, isn't worth a sign.
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(buffering) {
+        if (buffering) delay(BUFFERING_AFTER_MS)
+        waiting = buffering
+    }
     // With no song there is nothing for the transport to act on.
     val controllable = state.track != null
     val canSeek = state.clock?.canSeek == true
@@ -1233,13 +1277,16 @@ private fun Player(
                     onInteract()
                     repository.command(WearCommandType.PREVIOUS)
                 }
-                TransportButton(
-                    playGlyph, skipWidth * (9.25f / 12f), PAUSE_ASPECT,
-                    (if (playing) "Pause" else "Play") + state.track?.playerName?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
-                    slot, haptics = haptics, enabled = controllable,
-                ) {
-                    onInteract()
-                    repository.command(WearCommandType.PLAY_PAUSE)
+                Box(slot, contentAlignment = Alignment.Center) {
+                    if (waiting) BufferingArc(still = settings.reducedMotion, Modifier.size(minOf(metrics.touchDp.dp, d * 0.2f)))
+                    TransportButton(
+                        playGlyph, skipWidth * (9.25f / 12f), PAUSE_ASPECT,
+                        (if (playing) "Pause" else "Play") + state.track?.playerName?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty(),
+                        Modifier.fillMaxSize(), haptics = haptics, enabled = controllable,
+                    ) {
+                        onInteract()
+                        repository.command(WearCommandType.PLAY_PAUSE)
+                    }
                 }
                 TransportButton(
                     nextGlyph, skipWidth, SKIP_ASPECT, "Next", slot, haptics = haptics, enabled = controllable,
@@ -1270,6 +1317,16 @@ private fun Player(
                         style = timeStyle.copy(color = ink.tertiary), maxLines = 1,
                     )
                 }
+            }
+            // On the song page: what the player has next, where it says.
+            val next = if (overlay || small) null else WearNotices.next(state.player)
+            if (next != null) {
+                Text(
+                    next,
+                    style = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (10f * metrics.scale).sp, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             // On the song page: where the lyrics came from and how finely they're timed.
             // Only where there's room: a small watch keeps the controls and the nudge.
@@ -1388,7 +1445,10 @@ private fun Notice(
         track == null || state.lyrics?.status == WearStatus.WAITING ->
             WearNotice("Play something", "The lyrics follow whatever plays on your phone.")
         state.lyrics?.status == WearStatus.NO_SONG_INFO -> WearNotices.of(WearFailure(WearFailureReason.UNKNOWN_TRACK))
-        state.lyrics == null || state.lyrics?.status == WearStatus.LOOKING -> WearNotice("Looking for lyrics", track.title)
+        state.lyrics == null || state.lyrics?.status == WearStatus.LOOKING -> WearNotice(
+            "Looking for lyrics",
+            listOfNotNull(track.title, state.progress?.let(WearNotices::progress)).joinToString("\n"),
+        )
         !state.lyricsMatch -> WearNotice("Getting the lyrics", track.title)
         state.lyrics?.status == WearStatus.NO_LYRICS -> WearNotices.noLyrics(track.title, track.artist)
         // The phone says why.
@@ -1481,6 +1541,7 @@ private fun QuietLink(text: String, onClick: () -> Unit) {
 @Composable
 private fun ScreenBackdrop(
     state: WatchRepository.State,
+    repository: WatchRepository,
     settings: WearSettings,
     timeNs: () -> Long,
 ) {
@@ -1494,6 +1555,11 @@ private fun ScreenBackdrop(
         motion = settings.shownMotion,
         dim = settings.backgroundDim.alpha,
         timeNs = timeNs,
+        music = remember(state.energy, state.clock?.playing) {
+            val energy = state.energy
+            BackdropMusic(playing = state.clock?.playing == true, energy = energy?.let { SongEnergy { t -> it.at((t * 1_000f).toLong()) } })
+        },
+        positionSeconds = { repository.clock.positionAt(SystemClock.elapsedRealtime()) / 1_000f },
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -1530,6 +1596,10 @@ private const val AMBIENT_STEP_MS = 250L
 private const val ENTER_FROM = 0.25f
 private const val ENTER_MS = 300
 private const val HINT_MS = 5_000L
+/** How long the song has to be on its way before the play button says so. */
+private const val BUFFERING_AFTER_MS = 400L
+private const val VOLUME_ARC_DP = 5f
+private const val VOLUME_ARC_SWEEP = 70f
 private const val PLAYER_MAX_FONT_SCALE = 1.15f
 /** Below this the player has no room for a second title line, the source or a larger font. */
 private const val SMALL_WATCH_DP = 210

@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.wear
 
+import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearProtocol
 
 /** A device on the Wear OS Data Layer. */
@@ -41,6 +42,8 @@ internal data class WatchState(
     val open: Map<String, Long> = emptyMap(),
     /** The [WearProtocol.VERSION] of the last watch that said hello; null before one has. */
     val protocolVersion: Int? = null,
+    /** What that watch said of itself ([WearCommand]'s HELLO flags). */
+    val helloFlags: Int = 0,
     val lastSeen: SeenWatch? = null,
     val lastSong: SentSong? = null,
     /** When something last reached the Data Layer. */
@@ -54,6 +57,15 @@ internal data class WatchState(
     /** The watch to name: the open one, else one with the app, else any that's connected. */
     val watch: WatchNode?
         get() = open.keys.firstNotNullOfOrNull(::nodeOf) ?: appNodes.firstOrNull() ?: nodes.firstOrNull()
+
+    /** The watch reads what [WearProtocol.EXTRAS] added. */
+    val takesExtras: Boolean get() = (protocolVersion ?: 0) >= WearProtocol.EXTRAS
+
+    /** The watch's background moves with the music. */
+    val wantsEnergy: Boolean get() = takesExtras && helloFlags and WearCommand.WANTS_ENERGY != 0
+
+    /** How many settings the watch keeps as changed on it. */
+    val ownSettings: Int get() = if (takesExtras) (helloFlags ushr WearCommand.OWN_SETTINGS_SHIFT) and 0xFF else 0
 
     /** The watch's app is from before this phone app, or after it. */
     val protocolDiffers: Boolean get() = protocolVersion != null && protocolVersion != WearProtocol.VERSION
@@ -83,7 +95,7 @@ internal sealed interface WatchEvent {
     data object Checking : WatchEvent
     /** What Play services answered; null [nodes] or [appNodes]: that part wasn't asked. */
     data class Found(val nodes: List<WatchNode>?, val appNodes: List<WatchNode>?, val atWallMs: Long) : WatchEvent
-    data class Hello(val nodeId: String, val protocolVersion: Int, val atMs: Long, val atWallMs: Long) : WatchEvent
+    data class Hello(val nodeId: String, val protocolVersion: Int, val atMs: Long, val atWallMs: Long, val flags: Int = 0) : WatchEvent
     /** A heartbeat, or any other message from an open watch app. */
     data class Heard(val nodeId: String, val atMs: Long, val atWallMs: Long) : WatchEvent
     data class Bye(val nodeId: String) : WatchEvent
@@ -112,7 +124,7 @@ internal fun WatchState.reduce(event: WatchEvent): WatchState = when (event) {
             ?: found.nodes.firstOrNull { it.id in open }
         if (seen == null) found else found.copy(lastSeen = SeenWatch(seen.id, seen.name, event.atWallMs))
     }
-    is WatchEvent.Hello -> heard(event.nodeId, event.atMs, event.atWallMs).copy(protocolVersion = event.protocolVersion)
+    is WatchEvent.Hello -> heard(event.nodeId, event.atMs, event.atWallMs).copy(protocolVersion = event.protocolVersion, helloFlags = event.flags)
     is WatchEvent.Heard -> heard(event.nodeId, event.atMs, event.atWallMs)
     is WatchEvent.Bye -> copy(open = open - event.nodeId)
     is WatchEvent.Expire -> {
