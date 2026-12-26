@@ -28,6 +28,9 @@ Requires JDK 17+ and Android SDK 37 (`sdk.dir` in git-ignored `local.properties`
 
 # both APKs on connected devices
 ./gradlew :app:installDebug :wear:installDebug
+
+# the full check on GitHub instead (for a pushed branch); also builds matching profile APKs
+gh workflow run android-ci.yml -R SSoggyTacoMan/spicy-lyrics-wearos --ref <branch>
 ```
 
 `.env` at the repo root (git-ignored) supplies `SPICY_LYRICS_CLIENT_KEY` and optional `UMAMI_WEBSITE_ID`; each value must be alone on its line because Gradle validates the whole line. The client key must be publishable `sl_pk_...`, never a secret `sl_sk_...`, and is embedded in the APK. Blank is fine for local work except Spicy Lyrics lookups; release CI requires both variables.
