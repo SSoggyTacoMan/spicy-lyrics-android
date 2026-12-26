@@ -14,8 +14,19 @@ PKG="com.tx24.spicyplayer.next.debug"
 ACT="$PKG/com.tx24.spicyplayer.wear.WearActivity"
 A=(adb -s "$SERIAL")
 
+# A busy emulator now and then drops a connection ("error: closed"): try again before failing.
+retry() {
+  local _
+  for _ in 1 2 3 4; do
+    "$@" && return
+    sleep 5
+  done
+  "$@"
+}
+shot() { "${A[@]}" exec-out screencap -p > "$1"; }
+
 mkdir -p "$OUT"
-"${A[@]}" install -r "$APK" >/dev/null
+retry "${A[@]}" install -r "$APK" >/dev/null
 # Android 13+ asks for it over the first screen.
 "${A[@]}" shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 "${A[@]}" logcat -b crash -c
@@ -25,15 +36,17 @@ show() {
   local name="$1" action="$2"; shift 2
   "${A[@]}" shell am force-stop "$PKG"
   "${A[@]}" shell input keyevent KEYCODE_WAKEUP
-  "${A[@]}" shell am start -W -a "$action" "$@" -n "$ACT" >/dev/null
+  retry "${A[@]}" shell am start -W -a "$action" "$@" -n "$ACT" >/dev/null
   sleep 10
-  "${A[@]}" exec-out screencap -p > "$OUT/$name.png"
+  # A picture to look at; the emulator refusing one isn't the app failing.
+  retry shot "$OUT/$name.png" || echo "$name: no screenshot" >&2
   # Read whole: a pipe into grep -q can fail under pipefail when it did find the crash.
   local crashes
-  crashes="$("${A[@]}" logcat -d -b crash)"
-  if [[ $crashes == *"$PKG"* ]] || ! "${A[@]}" shell pidof "$PKG" >/dev/null; then
+  crashes="$(retry "${A[@]}" logcat -d -b crash)"
+  if [[ $crashes == *"$PKG"* ]] || ! retry "${A[@]}" shell pidof "$PKG" >/dev/null; then
     echo "$name: the watch app crashed or is gone" >&2
     printf '%s\n' "$crashes" >&2
+    "${A[@]}" logcat -d -t 2000 > "$OUT/$name-logcat.txt" || true
     exit 1
   fi
   echo "$name: ok"
