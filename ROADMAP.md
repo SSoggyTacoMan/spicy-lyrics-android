@@ -887,7 +887,7 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
 - [ ] **Custom font as an asset.** *(Needs phone-side work: #18)* Send the phone's chosen lyric font file over the Data Layer
       (`/spicy/font`, size-capped, falls back to Bundled) so the watch can render the phone's custom
       font; list it in the font setting as "From phone".
-- [ ] **Translation as the phone shows it.** *(Needs phone-side work: #18)* Phone computes and sends per-line translations and
+- [x] **Translation as the phone shows it.** *(Phone side on `mobile/phone-polish`: the screen's translation goes to the watch, and "Translate automatically" covers background and watch-song lookups; unseen on a watch)* Phone computes and sends per-line translations and
       romanizations in the lyrics payload when the watch's mode needs them, so Under/Replace work
       for every provider the phone supports without any network call from the watch; cached on disk
       with the existing lyrics cache (bump `CACHE_VERSION` if the payload form changes).
@@ -1053,7 +1053,8 @@ been seen on a phone.
 - [ ] TalkBack walkthrough: lyrics navigation, double-tap to seek, scrolling past the screen,
       pop-ups, the seek bar.
 - [ ] "Remove animations" on: that lines jump and words stay put, by eye.
-- [ ] Watch battery with the lighter clock writes; the tile still right after ten minutes.
+- [ ] With "Translate automatically" on and the phone's screen off, the watch shows the next
+      song's translation.
 - [ ] Smoothness and startup time on a release build (`dumpsys gfxinfo`); the per-frame
       allocations in the lyrics draw path are untouched until that measures them. The emulator
       missed Android's startup deadline once, in the Sentry setup, with the Mac at a load
@@ -1067,10 +1068,15 @@ Builds here had a blank `SPICY_LYRICS_CLIENT_KEY`, so Spicy Lyrics lookups were 
 - [ ] See the queued (503) retry and "Lyrics are on the way" against the real API.
 - [ ] A release APK for daily use (the release workflow requires the key).
 
+### Waiting on a yes to change the watch app
+
+The items in P7 to P9 still marked #18 (settings sync and smart defaults, the phone's font,
+volume level, buffering state, loudness envelope, queue, progress steps, and the phone-side watch
+preview) each need the watch to read something new, and this pass keeps to `:app` and `:core`.
+
 ### Ideas not taken up (owner's call)
 
 - A setting to leave the lyrics area empty, rather than a notice, for songs with no lyrics.
 - Larger touch targets for the widget's buttons (changes the widget's layout).
-- The backlog in section 6: a preview of the watch on the phone, settings synced between the
-  two, and a romanization choice per script are new features, not polish.
+- A romanization choice per script (section 6's backlog) is a new feature, not polish.
 

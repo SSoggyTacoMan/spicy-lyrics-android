@@ -30,6 +30,20 @@ jobs:
             wear/build/outputs/apk/debug/wear-debug.apk
           if-no-files-found: error
           retention-days: 14
+      # Minified, so smoothness can be measured, and signed alike, so the two pair. Started by hand.
+      - name: Build profile APKs
+        if: github.event_name == 'workflow_dispatch'
+        run: ./gradlew --no-daemon :app:assembleProfile :wear:assembleProfile
+      - name: Upload profile APKs
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: spicy-lyrics-profile-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/profile/app-profile.apk
+            wear/build/outputs/apk/profile/wear-profile.apk
+          if-no-files-found: error
+          retention-days: 14
   wear-smoke:
     # The watch app's screens open and stay up on the oldest and newest Wear OS it supports.
     needs: check

@@ -320,9 +320,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     private val translationSession = TranslationSession()
     // An AI service sends nothing until the whole answer is written, so the read timeout (10 s
     // by default) can't be shorter than the call's.
-    private val translationClient = okhttp3.OkHttpClient.Builder().counted().callTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).build()
+    private val translationClient = translationClient()
     private var translationJob: Job? = null
     private var translatedDocument: String? = null
     private var guessedDocument: String? = null
@@ -452,9 +450,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val preferences = mutableState.value.translationPreferences
         val provider = preferences.provider
         val service = if (provider == TranslationProvider.OpenAi) openAiEndpoint(translationStore.ai().baseUrl)?.host else null
-        if (translationStore.disclosed(provider, preferences.humanTranslations, service)) return false
-        // On the phone with no Genius lookup, nothing leaves it: nothing to consent to.
-        if (provider.onDevice && !preferences.humanTranslations) return false
+        if (translationStore.agreed(preferences)) return false
         pendingTranslationAction = action
         // A source notice already on screen finishes first; its answer resumes this action.
         if (mutableState.value.sourceDisclosure != null) return true
@@ -570,20 +566,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                     return@launch
                 }
                 if (translationConsent("resume")) return@launch
-                val translator = when (preferences.provider) {
-                    TranslationProvider.Google -> GoogleTranslator(translationClient)
-                    TranslationProvider.DeepL -> DeepLTranslator(translationClient, translationStore.key())
-                    TranslationProvider.OpenAi -> translationStore.ai().let {
-                        OpenAiTranslator(translationClient, it.baseUrl, translationStore.key(TranslationProvider.OpenAi), it.model)
-                    }
-                    TranslationProvider.Gemini ->
-                        GeminiTranslator(translationClient, translationStore.key(TranslationProvider.Gemini), translationStore.ai().geminiModel)
-                    TranslationProvider.GeminiNano -> GeminiNanoTranslator()
-                }
-                // Google stands in for a slow or busy translator, only once it's been agreed to.
-                val fallback = GoogleTranslator(translationClient).takeIf {
-                    preferences.provider != TranslationProvider.Google && translationStore.disclosed(TranslationProvider.Google, false)
-                }
+                val translator = translationStore.translator(translationClient, preferences.provider)
+                val fallback = translationStore.fallbackTranslator(translationClient, preferences.provider)
                 mutableState.value = mutableState.value.copy(translating = true)
                 val result = try {
                     withContext(Dispatchers.IO) {
@@ -767,7 +751,10 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         }
         // The widget shows the screen's own pick while the screen is up.
         viewModelScope.launch {
-            state.map { it.lyrics }.distinctUntilChanged().collect { NowPlayingHolder.offer(currentLyricsKey, it) }
+            state.map { it.lyrics to it.translation }.distinctUntilChanged().collect { (lyrics, translation) ->
+                // The watch gets the translation on screen; the widget keeps to the lyrics' own.
+                NowPlayingHolder.offer(currentLyricsKey, lyrics, (lyrics as? LyricsState.Ready)?.withTranslation(translation))
+            }
         }
     }
 

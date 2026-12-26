@@ -61,6 +61,12 @@ stamp, so the watch hears of them even if nothing in them changed.
 DataItems wait for the watch when it isn't connected, so the tile and the next launch open on
 the last song. Messages aren't queued: a stale clock is worse than none.
 
+**Translations.** The watch draws the translation each line carries. Besides the source's own,
+the phone sends the one on its lyrics screen, and with "Translate automatically" on it translates
+what it looks up for the watch, with the screen closed too: the same translator, consent and cache
+as the screen (`AutomaticTranslation`), and nothing without them. A song playing on the watch
+itself waits at most 4 s for it. The phone's widget still shows only the source's own.
+
 **Time.** The phone stamps every clock payload with its wall clock. The watch reads the song's
 position from that stamp and its own clock, so Bluetooth delays don't shift the lyrics. The watch
 also pings every 18 s and the phone answers with pong stamped with its `elapsedRealtime`; the

@@ -148,7 +148,10 @@ internal object NowPlayingHolder {
     /** The lyrics screen is up and picks the lyrics itself. */
     private var appShowing = false
     /** Lyrics the screen offered for a song this holder hasn't seen yet. */
-    private var pendingOffer: Pair<String, LyricsState>? = null
+    private var pendingOffer: Offer? = null
+    /** This holder's own lookup, while its lyrics are the ones shown: the watch may want it translated. */
+    private var lookedUp: BackgroundLyrics.Result.Found? = null
+    private var translationJob: Job? = null
     /** Nothing is sent with the screen off or under the full-size lyrics screen. */
     private val visibility = WidgetVisibility()
     /** No lookups for songs that change with the screen off: the current one is looked up once it's on. */
@@ -363,15 +366,43 @@ internal object NowPlayingHolder {
         if (!showing && running && leads.isEmpty() && lookupJob?.isActive != true) lookUpSong()
     }
 
-    /** The lyrics screen's own [lyrics] for song [key] (by [lyricsKey]), over the widget's lookup. */
-    fun offer(key: String?, lyrics: LyricsState) {
+    /**
+     * The lyrics screen's own [lyrics] for song [key] (by [lyricsKey]), over the widget's lookup.
+     * [forWatch] are the same lyrics with the screen's translation.
+     */
+    fun offer(key: String?, lyrics: LyricsState, forWatch: LyricsState.Ready? = null) {
         if (key == null || (lyrics !is LyricsState.Ready && lyrics !is LyricsState.Error)) return
+        val offer = Offer(key, lyrics, forWatch)
         if (!running || key != songKey) {
-            pendingOffer = key to lyrics
+            pendingOffer = offer
             return
         }
-        take(lyrics)
+        take(offer)
         show()
+    }
+
+    private class Offer(val key: String, val lyrics: LyricsState, val forWatch: LyricsState.Ready?)
+
+    private fun take(offer: Offer) {
+        take(offer.lyrics)
+        if (offer.lyrics !is LyricsState.Ready) return
+        lookedUp = null
+        translationJob?.cancel()
+        watchLyrics = offer.forWatch ?: offer.lyrics
+    }
+
+    /** "Translate automatically" for the watch, on lyrics the screen never had. */
+    private fun translateForWatch() {
+        val found = lookedUp ?: return
+        val asked = request ?: return
+        val lookup = lookup ?: return
+        if (!WearBridge.wanted || watchLyrics !== found.lyrics || translationJob?.isActive == true) return
+        translationJob = scope?.launch {
+            val translated = lookup.translated(asked, found, title, artist) ?: return@launch
+            if (lookedUp !== found) return@launch
+            watchLyrics = translated
+            show()
+        }
     }
 
     /** The watch is open: it takes the song, the lyrics and the clock as they change. */
@@ -403,6 +434,7 @@ internal object NowPlayingHolder {
      * that failed, or was never made, is made now; one that's running or has lyrics is left alone.
      */
     private fun lookUpAgain(force: Boolean) {
+        translateForWatch()
         if (songKey == null || leads.isNotEmpty() || request?.let { it.title.isNotBlank() && it.artist.isNotBlank() } != true) return
         val running = lookupJob?.isActive == true
         // No lookup of its own yet: the lyrics screen is up and making it, or the phone's screen was off.
@@ -575,9 +607,9 @@ internal object NowPlayingHolder {
             noLyrics(NoticeKind.UnknownTrack)
             return
         }
-        pendingOffer?.takeIf { it.first == key }?.let { (_, lyrics) ->
+        pendingOffer?.takeIf { it.key == key }?.let { offer ->
             pendingOffer = null
-            take(lyrics)
+            take(offer)
             return
         }
         // While the lyrics screen is up it offers its own lyrics, kept even from before a widget
@@ -602,7 +634,9 @@ internal object NowPlayingHolder {
         if (!screenOffLookup.request(visibility.screenOn || WearBridge.watchOpen)) return
         val romanize = wantsRomanization || WearBridge.wanted && WearBridge.romanization
         val manual = manualSpotifyId
-        lookupJob?.cancel()
+        // A translation of the lyrics being looked up again would only come back over them.
+        lookedUp = null
+        translationJob?.cancel()
         lookupJob = scope?.launch {
             val result = lookup.lookUp(request, romanize, manual, force)
             if (songKey != key || leads.isNotEmpty()) return@launch
@@ -610,6 +644,8 @@ internal object NowPlayingHolder {
                 is BackgroundLyrics.Result.Found -> {
                     take(result.lyrics)
                     lookedUpPlain = !romanize
+                    lookedUp = result
+                    translateForWatch()
                 }
                 BackgroundLyrics.Result.None -> noLyrics(NoticeKind.NoLyrics)
                 is BackgroundLyrics.Result.Failed -> noLyrics(result.notice.kind)
@@ -665,6 +701,8 @@ internal object NowPlayingHolder {
         leads = emptyList()
         synced = false
         watchLyrics = null
+        lookedUp = null
+        translationJob?.cancel()
         this.notice = notice
         failure = null
         shown = null
