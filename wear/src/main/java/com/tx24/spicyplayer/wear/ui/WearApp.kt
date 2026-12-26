@@ -1221,7 +1221,16 @@ private fun Player(
         val title = scrubbing?.let { time(it.coerceIn(0f, 1f) * duration) }
             ?: state.track?.title.orEmpty().ifEmpty { "Nothing playing" }
         val artist = scrubLine?.second ?: state.track?.artist.orEmpty().ifEmpty { state.track?.playerName.orEmpty() }
-        val roll = if (settings.reducedMotion) Modifier else Modifier
+        val titleStyle = SpicyText.Title.copy(
+            color = ink.primary, fontSize = (16f * metrics.scale).sp, letterSpacing = (-0.01).em, textAlign = TextAlign.Center,
+        )
+        val titleWidth = d * 0.68f
+        val titleMeasurer = rememberTextMeasurer()
+        // Measured here: left to itself the marquee also rolls names that fit.
+        val titleFits = remember(title, titleStyle, titleWidth, titleMeasurer) {
+            titleMeasurer.measure(title, titleStyle, maxLines = 1, softWrap = false).size.width <= with(fitted) { titleWidth.toPx() }
+        }
+        val roll = if (settings.reducedMotion || titleFits) Modifier else Modifier
             // A name too long for its line rolls by, fading at both ends.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -1229,16 +1238,14 @@ private fun Player(
                 drawRect(ROLL_FADE, blendMode = BlendMode.DstIn)
             }
             .basicMarquee(iterations = 2, initialDelayMillis = 1_500)
-            .padding(horizontal = d * 0.015f)
+            .padding(horizontal = d * 0.02f)
         Text(
             // While the ring is dragged, where it is and the line sung there stand in for the names.
             text = title,
-            style = SpicyText.Title.copy(
-                color = ink.primary, fontSize = (15f * metrics.scale).sp, letterSpacing = (-0.01).em, textAlign = TextAlign.Center,
-            ),
+            style = titleStyle,
             maxLines = 1,
             overflow = if (settings.reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(d * 0.66f).then(roll),
+            modifier = Modifier.align(Alignment.Center).offset(y = d * -0.285f).width(titleWidth).then(roll),
         )
         Text(
             text = artist,
