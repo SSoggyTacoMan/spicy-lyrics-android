@@ -50,7 +50,7 @@ jobs:
             echo 'Set the UMAMI_WEBSITE_ID repository variable before releasing' >&2
             exit 1
           fi
-          ./gradlew --no-daemon assembleRelease testDebugUnitTest lintRelease
+          ./gradlew --no-daemon assembleRelease testDebugUnitTest :core:test :wearproto:test lintRelease
       - name: Verify and name APKs
         run: |
           apksigner=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
