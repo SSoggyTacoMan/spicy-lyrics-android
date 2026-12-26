@@ -185,23 +185,20 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
 - Lyrics with no timing open as a plain scrolling text page instead: the crown or a finger scrolls
   it, and since no word is ever sung the page steps no poses. The frame loop only moves the
   backdrop, and the whole-song measurement is skipped.
-- The transport is dressed as the phone's controls, in white ink with no colour accent. A white
-  progress ring runs round the edge on a faint track; dragging round it seeks, thickening the ring
-  and showing a white thumb and the target time. Only a touch that starts on the ring scrubs, so
-  the buttons and the pages behind keep their own taps. Inside it, top to bottom: a glass
-  settings button, the song's name (two lines at most) and artist, the phone's bare white
-  previous / play / next glyphs (the skips move on and play morphs into pause, with the phone's
-  press bounce), the elapsed and total time, and a glass −/+ lyric-sync capsule (50 ms taps) when
-  the lyrics are synced. The glyphs and glass are copies of the phone's (`ui/theme/TransportGlyphs.kt`
-  and `ui/theme/SpicyChrome.kt` in `:wear`); keep them in step with `ui/controls/TransportGlyphs.kt`
-  and `ui/theme/SpicyTokens.kt` in `:app`. It opens with a spring scale and fade over the lyrics,
-  and closes after nine seconds. A tap closes it; a long press opens the settings, the same long
-  press the lyrics take. The second page of the pager is
-  the same transport full-screen; there the crown turns the volume (one step per detent, with the
-  level shown beside the crown and in words), the player's own where it plays elsewhere, such as
-  Spotify Connect. Under the times is the next song, where the player shares its queue, and there are also an "Open on phone" button and the
-  lyrics' source and timing. Dragging the ring shows the time and the line sung there, ticking as
-  it crosses lines; tapping the times swaps the song's length for the time left.
+- The transport is laid out on the circle: every part has its own place, measured from the centre as a
+  share of the screen, so a long name moves nothing and the lyrics' transport and the song page match. A
+  white progress ring runs along the rim; dragging it seeks, thickening it and showing a thumb, the
+  target time and the line sung there. Inside it: the song's name (one line, rolling when it's too long)
+  and artist; play on a white disc dead centre, turning into pause, with the phone's skip glyphs either
+  side; the elapsed and total time (a tap swaps the length for what's left); and two round glass buttons,
+  the lyrics' delay (which swaps the lower half for − and +, 50 ms a tap) and the settings, or "Open on
+  phone" on the song page. The glyphs and glass are copies of the phone's (`ui/theme/TransportGlyphs.kt`
+  and `ui/theme/SpicyChrome.kt` in `:wear`); keep them in step with `ui/controls/TransportGlyphs.kt` and
+  `ui/theme/SpicyTokens.kt` in `:app`. It opens with a spring scale and fade over the lyrics and closes
+  after nine seconds, or on a tap; a long press opens the settings, as on the lyrics.
+- On the song page the crown turns the volume (one step per detent, with the level shown beside the crown
+  and in words), the player's own where it plays elsewhere, such as Spotify Connect; a player that sets its own
+  says so. Under the times is the next song, where the player shares its queue.
 - While the player is buffering an arc turns round the pause button, once it has taken 0.4 s. While
   lyrics are being looked for, the notice says how it's going: what's saved on the phone, how many
   sources have answered of how many asked, or that they're found and being made ready.
@@ -321,15 +318,14 @@ with the same state, both protocol versions and when something was last sent, wi
 
 ## Settings
 
-Settings are **on the watch** (the gear in the transport, or a long press on the lyrics), in the
+Settings are on the phone too ([above](#the-watchs-settings-on-the-phone)). On the watch (the gear in the transport, or a long press on the lyrics) they are in the
 same activity as the lyrics (a navigation destination, not a second activity), so opening them
 doesn't tell the phone the watch has gone. Values are Compose state as well as preferences, so a
 change redraws the lyrics behind the settings immediately; they live in one `WearSettings`
 instance. The lyrics group has a live preview at the top. The page wears the phone's purple
 Settings theme: the lavender ramp with the logo's mark in its corner, lavender ink, tinted rows
 with a hairline edge, the phone's toggles, and dark select menus with the chosen option ticked.
-Each section has an icon, and the field at the top filters the settings by their own or their
-section's name.
+The settings people change come first; what's playing, the phone's state and the diagnostics are at the end.
 
 - **Lyrics**: text size (Small to Giant), following the watch's font size (off by default), line width (Narrow / Normal / Wide), line spacing,
   lines on screen (one / three / five), alignment, font (the bundled Spicy face, the watch's

@@ -438,6 +438,24 @@ rotation (P4, owner); whether to localise at all (P10, owner); visual judgement 
 polish, typography at the extremes, duet choreography, tile look, screenshots); and the items marked
 #18 in P8/P9, which need the phone app to send more.
 
+### 3.20 Phone and watch together (2026-12-26)
+
+On branch `mobile/watch-parity`, after #17 (the phone polish, with #16) was merged.
+
+- **Settings, both ways.** The phone's Watch page shows a watch with the lyrics running on it and every setting the
+  watch has, in tabs with one-tap choices. The last change on either side stands. A new watch app starts
+  from the phone's own settings.
+- **From the phone:** its lyrics font, the volume, buffering, the next song, how a lookup is getting on, and
+  the song's loudness for the moving background. Protocol version 2; a version 1 app on either side
+  carries on without them (a new phone app was run with the old watch app on the real pair).
+- **Watch controls laid out again** after trying them on a Galaxy Watch 6: the ring at the rim, play dead centre,
+  larger targets, nothing that shifts. Break dots had grown with the space between lines and were larger
+  than the text; they're the phone's size now.
+- **Motion set to None no longer flashes.** Words lit whole and lines swapped in one frame, up to 0.75 s early.
+- **The thread at 10-20% of a core** (section 9) was the moving background following the animated cover, blurring
+  12 frames a second at 128 px. At 64 px it looks the same: on a Pixel 9's big core a frame went from 2.8 to
+  0.6 ms, and packing it from 1.9 to 0.3 ms.
+
 ### 3.12 Fourth pass
 
 - **No-timing demo** (`DEMO_STATIC` / "Demo, no timing" button) with a romanization and a
@@ -840,7 +858,7 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
       accent; verify AA contrast on the small screen.
 - [x] **Typography at every size.** *(3.19: under 210 dp the transport keeps its base size, one title line and no source line; larger screens cap the font scale at 1.15. Checked at 192 dp with the largest font on an emulator.)* Scale all chrome from `WearDisplay`/`WatchMetrics` so bold
       titles don't clip on 192 dp or at max font scale; test the smallest and largest text settings.
-- [~] **Transport polish.** *(3.19: elapsed/remaining on tap. Parallax, inner shadow and blur are visual work to judge on a watch; a buffering state needs the phone to send it (#18))* Blurred cover and scrim behind the panel; large cover with a short
+- [x] **Transport polish.** *(3.20: laid out again on the circle, with a buffering arc and larger targets; seen in CI's emulator screenshots, see 3.20 for the watch)* Blurred cover and scrim behind the panel; large cover with a short
       parallax/scale when opened; ring with subtle inner shadow and a thumb that grows while
       dragging; elapsed/remaining time swap on tap; pressed/disabled/loading states on prev/play/next
       (spinner while the phone reports buffering/connecting); consistent 48 dp touch targets.
@@ -886,46 +904,46 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
       to the previous line with the explanation pill.
 - [x] **Transport behaviour.** *(3.19: back closes the transport; the lyric view is a saved setting)* Auto-close restarts on any touch (exists); stay open while dragging;
       back closes the transport before leaving the app; remember the preferred lyric view.
-- [ ] **Smart defaults from the phone.** *(Needs the phone to send its preferences: phone work, #18)* On first pairing, mirror the phone's lyric delay,
+- [x] **Smart defaults from the phone.** *(3.20: `PhoneLookDefaults`, from the settings somebody has touched on the phone. The phone's own lyric delay is already in the clock it sends)* On first pairing, mirror the phone's lyric delay,
       romanization and translation preferences into untouched watch defaults; the settings sync
       toggle in P9 covers ongoing changes.
 - [x] **Connectivity honesty.** *(3.19)* Show "Phone not connected · last synced 2 min ago" on the empty
       state and tile; never present a stale line confidently (the 10-minute rule already applies)
       and explain how to refresh.
-- [~] **Volume feedback.** *(3.19: up/down note and open on phone; a level needs the phone to send its volume, #18)* On the transport's full-screen page, the crown's volume steps show a
+- [x] **Volume feedback.** *(3.20: the level beside the crown and in words, the player's own where it plays elsewhere)* On the transport's full-screen page, the crown's volume steps show a
       small level indicator, plus an "Open on phone" affordance so users don't have to leave.
 
 ---
 
 ### P9 — parity with Spicy Lyrics Mobile
 
-- [ ] **Settings sync.** *(Needs phone-side work: #18)* One-way phone → watch sync for the display settings both share (text size,
+- [x] **Settings sync.** *(3.20: both ways, the last change stands; every watch setting is on the phone's Watch page)* One-way phone → watch sync for the display settings both share (text size,
       line width, spacing, lines shown, alignment, motion style/amount, glow, fade, break dots,
       romanization/translation mode, background style/dim/motion, lyric delay, haptics) with a
       master toggle and per-setting override. Send as a compact payload on a queued DataItem
       (`/spicy/settings`) so it arrives when the watch reconnects.
-- [ ] **Custom font as an asset.** *(Needs phone-side work: #18)* Send the phone's chosen lyric font file over the Data Layer
+- [x] **Custom font as an asset.** *(3.20: up to 6 MB, kept on the watch)* Send the phone's chosen lyric font file over the Data Layer
       (`/spicy/font`, size-capped, falls back to Bundled) so the watch can render the phone's custom
       font; list it in the font setting as "From phone".
 - [x] **Translation as the phone shows it.** *(Phone side on `mobile/phone-polish`: the screen's translation goes to the watch, and "Translate automatically" covers background and watch-song lookups; unseen on a watch)* Phone computes and sends per-line translations and
       romanizations in the lyrics payload when the watch's mode needs them, so Under/Replace work
       for every provider the phone supports without any network call from the watch; cached on disk
       with the existing lyrics cache (bump `CACHE_VERSION` if the payload form changes).
-- [ ] **Background energy parity.** *(Needs phone-side work: #18)* Carry the phone's audio-analysis loudness envelope with the
+- [x] **Background energy parity.** *(3.20: `/spicy/energy`, on the phone's own `MotionClock`; no animated covers on the watch)* Carry the phone's audio-analysis loudness envelope with the
       clock/analysis payload so the watch's Kawarp pulses with loud passages like the phone's
       `BackgroundMotion.kt`. Animated covers/Canvas on the watch only if P0/P6 budgets allow;
       otherwise the still cover with a slow drift.
 - [x] **Ambient artwork on fallback watches.** *(The held still already zooms and turns slowly)* For pre-Android-13 or no-GPU watches, replace the
       drifting still with a slow zoom/pan (Ken Burns) so the background still feels alive without
       AGSL.
-- [ ] **Phone-side watch preview.** *(Needs phone-side work: #18)* A watch-sized preview card/screen in the phone app showing how
+- [x] **Phone-side watch preview.** *(3.20: a watch with the lyrics running on it, over the settings)* A watch-sized preview card/screen in the phone app showing how
       the chosen settings will look, with "Send to watch", and notes for options the watch can't do
       (e.g. shader on old watches).
-- [~] **Lyric diagnostics on the watch.** *(Source, timing and Ask again done; progress steps need messages from the phone, #18)* Song page shows which source answered and the sync
+- [x] **Lyric diagnostics on the watch.** *(3.20: how many sources have answered, shown while waiting)* Song page shows which source answered and the sync
       quality (not just the credit); an "Ask the phone again" command clears the phone's cache for
       this song and re-looks up *(done, 3.18)*; "Waiting for lyrics" shows progress steps (matched → syncing) from
       phone messages instead of a bare spinner.
-- [ ] **Queue awareness.** *(Needs phone-side work: #18)* If the phone's MediaSession exposes a queue, show the next track's title
+- [x] **Queue awareness.** *(3.20: the next song on the song page, where the player shares its queue)* If the phone's MediaSession exposes a queue, show the next track's title
       on the song page (no full queue UI unless reliable across Spotify and YouTube Music).
 - [x] **Feature matrix in docs.** *(3.19)* A table in `docs/wear.md` mapping every phone setting/feature to
       watch support (supported / adapted / not planned / not possible), so parity claims stay
@@ -1080,8 +1098,8 @@ watch bridge on a Pixel 9 and a Galaxy Watch 6.
       background and an animated cover it keeps drawing at 60 fps, as designed.
 - [ ] Startup time on a release build. A debug build started in the background right after an
       update missed Android's deadline once, while still loading its code.
-- [ ] With lyrics up and playing, one background thread held about 20% of a core besides the
-      render and main threads. Worth profiling for battery.
+- [x] With lyrics up and playing, one background thread held about 20% of a core besides the
+      render and main threads. *(3.20: the animated cover's frames, blurred at half the size now.)*
 
 ### Needs the Spicy Lyrics client key
 
@@ -1090,12 +1108,6 @@ Builds here had a blank `SPICY_LYRICS_CLIENT_KEY`, so Spicy Lyrics lookups were 
 - [ ] Run `RUN_SPICY_LYRICS_PROVIDER_TEST=1` with the key exported.
 - [ ] See the queued (503) retry and "Lyrics are on the way" against the real API.
 - [ ] A release APK for daily use (the release workflow requires the key).
-
-### Waiting on a yes to change the watch app
-
-The items in P7 to P9 still marked #18 (settings sync and smart defaults, the phone's font,
-volume level, buffering state, loudness envelope, queue, progress steps, and the phone-side watch
-preview) each need the watch to read something new, and this pass keeps to `:app` and `:core`.
 
 ### Ideas not taken up (owner's call)
 

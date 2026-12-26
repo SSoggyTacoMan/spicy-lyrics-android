@@ -91,7 +91,7 @@ class LookSyncTest {
 
     @Test
     fun `an app updated from before there was a look keeps what was set on it`() {
-        val sync = LookSync.forExisting(setOf(large.first, "accent"))
+        val sync = LookSync.forExisting(setOf(large.first, "hinted"))
         assertEquals(setOf(large.first), sync.own)
         assertEquals(mapOf(spring), sync.take(phone(LookSettings.textSize.key to "Small", spring)).values)
     }
