@@ -30,7 +30,7 @@ Kuromoji (Apache-2.0), OkHttp and Retrofit (Apache-2.0), Gson (Apache-2.0), Coil
 
 ## Trademarks
 
-The Spotify name and logo belong to Spotify AB. The logo is shown unaltered on the page that connects to Spotify, under Spotify's [design guidelines](https://developer.spotify.com/documentation/design). It is not covered by this app's license.
+The Spotify name and logo belong to Spotify AB. The logo is shown unaltered on the page that connects to Spotify, and its icon mark on the device line, under Spotify's [design guidelines](https://developer.spotify.com/documentation/design). They are not covered by this app's license.
 
 ## MIT License
 
