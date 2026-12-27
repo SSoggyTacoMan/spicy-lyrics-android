@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,7 +109,7 @@ internal fun PlayingOnLine(
             val color = Color.White.copy(alpha = 0.6f)
             Icon(
                 painterResource(R.drawable.spotify_icon_white),
-                contentDescription = "Spotify",
+                contentDescription = stringResource(R.string.spotify),
                 modifier = Modifier.size(with(LocalDensity.current) { (size * 0.95f).toDp() }),
                 tint = color,
             )

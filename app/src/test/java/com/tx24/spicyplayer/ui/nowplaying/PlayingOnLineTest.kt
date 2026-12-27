@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tx24.spicyplayer.R
 import com.tx24.spicyplayer.ui.components.LocalUiAnimations
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -33,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -66,20 +68,22 @@ class PlayingOnLineTest {
 
     @Test fun leadsWithSpotifyThenNamesTheDevice() {
         val line = playingOn("MacBook Air van Maaren", headerAlpha = null) { opened++ }
+        val spotify = RuntimeEnvironment.getApplication().getString(R.string.spotify)
         assertEquals("MacBook Air van Maaren", line.text)
         assertEquals("MacBook Air van Maaren", line.short)
         show(line)
         compose.onNodeWithText("MacBook Air van Maaren").assertIsDisplayed().assert(hasClickAction()).performClick()
-        compose.onNodeWithContentDescription("Spotify").assertIsDisplayed()
+        compose.onNodeWithContentDescription(spotify).assertIsDisplayed()
         assertEquals(1, opened)
         shoot("playing-on-full")
     }
 
     @Test fun aNarrowLineKeepsTheLogoAndEllipsizesTheNameIfNeeded() {
+        val spotify = RuntimeEnvironment.getApplication().getString(R.string.spotify)
         width = 180.dp
         show(playingOn("MacBook Air van Maaren", headerAlpha = null) {})
         compose.onNodeWithText("MacBook Air van Maaren").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Spotify").assertIsDisplayed()
+        compose.onNodeWithContentDescription(spotify).assertIsDisplayed()
         shoot("playing-on-short")
     }
 
