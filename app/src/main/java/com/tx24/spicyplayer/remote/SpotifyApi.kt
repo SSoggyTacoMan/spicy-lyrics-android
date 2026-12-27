@@ -25,15 +25,17 @@ internal class SpotifyApi(
 ) {
     suspend fun playback(): ApiResult = send("GET", "")
 
-    /** The commands answer whether Spotify took them; it refuses some without Premium or an active device. */
-    suspend fun play(): Boolean = command("PUT", "play")
-    suspend fun pause(): Boolean = command("PUT", "pause")
-    suspend fun next(): Boolean = command("POST", "next")
-    suspend fun previous(): Boolean = command("POST", "previous")
-    suspend fun seek(positionMs: Long): Boolean = command("PUT", "seek", "position_ms" to positionMs.toString())
-
-    private suspend fun command(method: String, path: String, vararg query: Pair<String, String>): Boolean =
-        send(method, path, *query) is ApiResult.Playback
+    /**
+     * Sends [command]. [ApiResult.Playback] means Spotify took it. It only takes them for Premium
+     * accounts, so here [ApiResult.Refused] is about the command, not the account.
+     */
+    suspend fun command(command: RemoteCommand): ApiResult = when (command) {
+        RemoteCommand.Play -> send("PUT", "play")
+        RemoteCommand.Pause -> send("PUT", "pause")
+        RemoteCommand.Next -> send("POST", "next")
+        RemoteCommand.Previous -> send("POST", "previous")
+        is RemoteCommand.Seek -> send("PUT", "seek", "position_ms" to command.positionMs.toString())
+    }
 
     /** Any answer in the 200s is a [ApiResult.Playback]; a command's says nothing about the song. */
     private suspend fun send(method: String, path: String, vararg query: Pair<String, String>): ApiResult {

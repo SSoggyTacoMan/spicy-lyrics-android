@@ -18,15 +18,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Login
@@ -63,16 +64,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.tx24.spicyplayer.BuildConfig
 import com.tx24.spicyplayer.R
+import com.tx24.spicyplayer.remote.LinkStatus
+import com.tx24.spicyplayer.remote.LinkTone
 import com.tx24.spicyplayer.remote.RemoteLink
 import com.tx24.spicyplayer.remote.RemoteState
 import com.tx24.spicyplayer.remote.SPOTIFY_REDIRECT
+import com.tx24.spicyplayer.remote.SignInFailure
 import com.tx24.spicyplayer.remote.SpotifyRemote
 import com.tx24.spicyplayer.remote.clientIdIn
 import com.tx24.spicyplayer.remote.clockTime
+import com.tx24.spicyplayer.remote.status
 import com.tx24.spicyplayer.ui.components.DescriptionStyle
 import com.tx24.spicyplayer.ui.components.LocalSettingsQuery
 import com.tx24.spicyplayer.ui.components.LocalUiAnimations
@@ -90,6 +102,7 @@ import com.tx24.spicyplayer.ui.theme.SpicyType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /*
  * Settings → Advanced → Spotify on other devices: signing in to Spotify, so the lyrics can follow
@@ -97,49 +110,85 @@ import java.util.Locale
  */
 
 private const val DASHBOARD_URL = "https://developer.spotify.com/dashboard"
+private const val BAD_CLIENT_ID = "That isn't a Client ID"
 
 /** The page's card on Advanced, with how the connection stands under its name. */
 @Composable
 internal fun SpotifyRemoteCard() {
     val context = LocalContext.current
     val state by remember { SpotifyRemote.get(context) }.state.collectAsState()
-    SubPageCard { SubPageRow(SettingsPage.SpotifyRemote, Icons.Rounded.Devices, status(state.link, context)?.title ?: "Not set up") }
+    SubPageCard {
+        SubPageRow(SettingsPage.SpotifyRemote, Icons.Rounded.Devices, state.link.status { clockTime(context, it) }?.title ?: "Not set up")
+    }
 }
+
+/** What the page can do. */
+internal class SpotifyRemoteActions(
+    val connect: () -> Unit = {},
+    val openAgain: () -> Unit = {},
+    val cancel: () -> Unit = {},
+    val retry: () -> Unit = {},
+    val disconnect: () -> Unit = {},
+    val useClientId: (String) -> Unit = {},
+    val openDashboard: () -> Unit = {},
+    val showDevice: (PlayingOnPosition) -> Unit = {},
+)
 
 @Composable
 internal fun SpotifyRemoteContent(settings: AppSettings) {
     val context = LocalContext.current
     val remote = remember { SpotifyRemote.get(context) }
     val state by remote.state.collectAsState()
-    val connect = { openInBrowser(context, remote.connect()) }
+    val actions = remember(remote, settings) {
+        fun open(page: String) {
+            if (!openInBrowser(context, page)) remote.noBrowser()
+        }
+        SpotifyRemoteActions(
+            connect = { open(remote.connect()) },
+            openAgain = { open(remote.waitingPage()) },
+            cancel = remote::cancelSignIn,
+            retry = remote::retry,
+            disconnect = remote::disconnect,
+            useClientId = remote::useClientId,
+            openDashboard = { openUrl(context, DASHBOARD_URL) },
+            showDevice = { settings.playingOn = it },
+        )
+    }
+    SpotifyRemotePage(state, builtInClientId = BuildConfig.SPOTIFY_CLIENT_ID.isNotBlank(), settings.playingOn, actions)
+}
+
+/** The page for one [state]; [builtInClientId] is whether this build brings a Client ID of its own. */
+@Composable
+internal fun SpotifyRemotePage(state: RemoteState, builtInClientId: Boolean, playingOn: PlayingOnPosition, actions: SpotifyRemoteActions) {
+    val context = LocalContext.current
     Searchable("Spotify on other devices", "Computer", "Mac", "Connect", "Status", "Web API") {
-        status(state.link, context)?.let { StatusCard(it, state.link, remote, connect) }
+        state.link.status { clockTime(context, it) }?.let { StatusCard(it, state.link, actions) }
     }
     Searchable("How this works", "Spotify Connect", "Privacy", "Computer", "TV", "Speaker") {
         HowItWorks(folded = state.link != RemoteLink.NotSetUp)
     }
     when (state.link) {
-        RemoteLink.NotSetUp -> if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) {
-            SetupSteps(state, remote, connect)
+        RemoteLink.NotSetUp -> if (builtInClientId) {
+            ConnectRow("Connect Spotify", enabled = true, actions)
+            OtherApp(state, actions)
         } else {
-            ConnectRow("Connect Spotify", enabled = true, connect)
-            OtherApp(state, remote, connect)
+            SetupSteps(state, actions)
         }
-        RemoteLink.Waiting, RemoteLink.Declined, is RemoteLink.Failed, RemoteLink.Expired -> OtherApp(state, remote, connect)
-        else -> {
+        RemoteLink.Waiting, RemoteLink.Declined, is RemoteLink.Failed, RemoteLink.Expired -> OtherApp(state, actions)
+        is RemoteLink.Connected, RemoteLink.Offline, is RemoteLink.Paused, RemoteLink.Refused, RemoteLink.BadClient -> {
             SettingRow(
                 label = "Show the device",
                 description = "On touch puts it by the timeline, Always under the artist.",
                 icon = Icons.Rounded.Devices,
             ) {
                 SpicySelect(
-                    value = settings.playingOn.name,
+                    value = playingOn.name,
                     options = PlayingOnPosition.entries.map { it.name },
                     labels = PlayingOnPosition.entries.map { it.label },
-                    onChange = { settings.playingOn = PlayingOnPosition.valueOf(it) },
+                    onChange = { actions.showDevice(PlayingOnPosition.valueOf(it)) },
                 )
             }
-            Account(state, remote, connect)
+            Account(state, actions)
         }
     }
     // Spotify's own logo, unaltered: white on a dark page and 70 wide, its smallest allowed size.
@@ -160,6 +209,7 @@ private fun HowItWorks(folded: Boolean) {
             GroupRow(
                 Icons.AutoMirrored.Rounded.HelpOutline, "How this works", "What it does, and what it can see",
                 trailing = if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                expanded = open,
             ) { open = !open }
         }
         AnimatedVisibility(
@@ -168,20 +218,15 @@ private fun HowItWorks(folded: Boolean) {
             exit = if (animate) shrinkVertically(tween(SpicyMotion.FAST_MS, easing = SpicyMotion.Standard)) + fadeOut(tween(SpicyMotion.FAST_MS)) else ExitTransition.None,
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(SpicySpacing.S3)) {
-                val tint = SpicyColors.TextSecondary
-                StatusText(Status(Icons.Rounded.Devices, tint, "What it does", "Lyrics follow Spotify Connect: music playing on your computer, TV or speaker."))
-                StatusText(
-                    Status(
-                        Icons.Rounded.Smartphone, tint, "Why it's needed",
-                        "Spicy normally reads the Spotify app on this phone, but that can stop updating when the music plays elsewhere.",
-                    ),
+                Answer(Icons.Rounded.Devices, "What it does", "Lyrics follow Spotify Connect: music playing on your computer, TV or speaker.")
+                Answer(
+                    Icons.Rounded.Smartphone, "Why it's needed",
+                    "Spicy normally reads the Spotify app on this phone, but that can stop updating when the music plays elsewhere.",
                 )
-                StatusText(Status(Icons.Rounded.Sync, tint, "How it works", "While lyrics are on screen, Spicy asks Spotify every few seconds what your account is playing."))
-                StatusText(
-                    Status(
-                        Icons.Rounded.Lock, tint, "What it can do",
-                        "See the song, its position and the device, and play, pause, skip or seek. It never sees your password.",
-                    ),
+                Answer(Icons.Rounded.Sync, "How it works", "While lyrics are on screen, Spicy asks Spotify every few seconds what your account is playing.")
+                Answer(
+                    Icons.Rounded.Lock, "What it can do",
+                    "See the song, its position and the device, and play, pause, skip or seek. It never sees your password.",
                 )
             }
         }
@@ -189,21 +234,30 @@ private fun HowItWorks(folded: Boolean) {
 }
 
 @Composable
-private fun OtherApp(state: RemoteState, remote: SpotifyRemote, connect: () -> Unit) {
-    MoreOptions("Use a different Spotify app") { SetupSteps(state, remote, connect) }
+private fun Answer(icon: ImageVector, title: String, text: String) = StatusText(icon, SpicyColors.TextSecondary, title, text)
+
+@Composable
+private fun OtherApp(state: RemoteState, actions: SpotifyRemoteActions) {
+    MoreOptions("Use a different Spotify app") { SetupSteps(state, actions) }
 }
 
 @Composable
-private fun SetupSteps(state: RemoteState, remote: SpotifyRemote, connect: () -> Unit) {
+private fun SetupSteps(state: RemoteState, actions: SpotifyRemoteActions) {
     val context = LocalContext.current
-    var typed by remember { mutableStateOf(state.ownClientId) }
+    var typed by rememberSaveable { mutableStateOf(state.ownClientId) }
     var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
     val clientId = clientIdIn(typed)
     SettingRow(
         label = "1. Open the Spotify dashboard",
         description = "Sign in and tap Create app. Any name works. You need Spotify Premium.",
         icon = Icons.AutoMirrored.Rounded.OpenInNew,
-    ) { SpicyButton("Open", onClick = { openUrl(context, DASHBOARD_URL) }, external = true) }
+    ) { SpicyButton("Open", onClick = actions.openDashboard, external = true) }
     SettingRow(
         label = "2. Copy the redirect link",
         description = "Paste it into Redirect URIs on that page, then save: $SPOTIFY_REDIRECT",
@@ -221,157 +275,144 @@ private fun SetupSteps(state: RemoteState, remote: SpotifyRemote, connect: () ->
         icon = Icons.Rounded.Key,
         stacked = true,
     ) {
+        val wrong = typed.isNotBlank() && clientId == null
         SpicyTextField(
             typed,
             {
                 typed = it
-                remote.useClientId(clientIdIn(it).orEmpty())
+                actions.useClientId(clientIdIn(it).orEmpty())
             },
             placeholder = "32 numbers and letters",
-            modifier = Modifier.fillMaxWidth(),
-            notice = if (typed.isBlank() || clientId != null) null else {
+            modifier = Modifier.fillMaxWidth().semantics { if (wrong) error(BAD_CLIENT_ID) },
+            keyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Ascii, ImeAction.Done),
+            notice = if (!wrong) null else {
                 {
                     // The keyboard is up while it's typed in, and would hide this.
                     val intoView = remember { BringIntoViewRequester() }
                     LaunchedEffect(Unit) { intoView.bringIntoView() }
                     StatusText(
-                        Status(
-                            Icons.Rounded.ErrorOutline, SpicyColors.StatusDanger, "That isn't a Client ID",
-                            "It has 32 characters: numbers and the letters a to f. Copy it from your app's page.",
-                        ),
-                        Modifier.bringIntoViewRequester(intoView).padding(SpicySpacing.S3),
+                        Icons.Rounded.ErrorOutline, SpicyColors.StatusDanger, BAD_CLIENT_ID,
+                        "It has 32 characters: numbers and the letters a to f. Copy it from your app's page.",
+                        Modifier.bringIntoViewRequester(intoView).padding(SpicySpacing.S3).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             },
         )
     }
-    ConnectRow("4. Connect Spotify", enabled = clientId != null, connect)
+    ConnectRow("4. Connect Spotify", enabled = clientId != null, actions)
 }
 
 @Composable
-private fun ConnectRow(label: String, enabled: Boolean, connect: () -> Unit) {
+private fun ConnectRow(label: String, enabled: Boolean, actions: SpotifyRemoteActions) {
     SettingRow(
         label = label,
         description = "Opens your browser. Sign in there and tap Agree.",
         icon = Icons.AutoMirrored.Rounded.Login,
-    ) { SpicyButton("Connect", onClick = connect, enabled = enabled) }
+    ) { SpicyButton("Connect", onClick = actions.connect, enabled = enabled) }
 }
 
 @Composable
-private fun Account(state: RemoteState, remote: SpotifyRemote, connect: () -> Unit) {
+private fun Account(state: RemoteState, actions: SpotifyRemoteActions) {
     SettingsSection("Account") {
         state.signInEndsMs?.let { ends ->
             SettingRow(
                 label = "Sign in again by ${longDate(ends)}",
                 description = "Spotify ends every sign-in after 6 months.",
                 icon = Icons.Rounded.EventBusy,
-            ) { SpicyButton("Sign in", onClick = connect) }
+            ) { SpicyButton("Sign in", onClick = actions.connect) }
         }
         SettingRow(
             label = "Disconnect",
             description = "Forgets the sign-in on this phone. Your Client ID stays.",
             icon = Icons.Rounded.PersonOff,
-        ) { SpicyButton("Disconnect", onClick = remote::disconnect) }
+        ) { SpicyButton("Disconnect", onClick = actions.disconnect) }
     }
 }
 
-private class Status(val icon: ImageVector, val tint: Color, val title: String, val description: String)
-
-/** What the card says about [link]; null before anything was set up. */
-@Composable
-private fun status(link: RemoteLink, context: Context): Status? = when (link) {
-    RemoteLink.NotSetUp -> null
-    RemoteLink.Waiting -> Status(
-        Icons.Rounded.HourglassTop, SpicyColors.StatusInfo, "Waiting for Spotify",
-        "Finish in your browser and you'll come back here. If it says INVALID_CLIENT, check your Client ID and redirect link.",
-    )
-    RemoteLink.Declined -> Status(
-        Icons.Rounded.Block, SpicyColors.StatusWarning, "Not connected", "Spotify wasn't given permission. Nothing was saved.",
-    )
-    is RemoteLink.Failed -> Status(
-        if (link.offline) Icons.Rounded.WifiOff else Icons.Rounded.Block, SpicyColors.StatusWarning, "Not connected",
-        if (link.offline) "Spotify couldn't be reached to finish the sign-in. Check your internet." else "Spotify didn't finish the sign-in. Nothing was saved.",
-    )
-    is RemoteLink.Connected -> Status(
-        Icons.Rounded.CheckCircle, SpicyColors.StatusSuccess,
-        if (link.song == null || link.device.isBlank()) "Connected" else "${if (link.playing) "Following" else "Paused on"} ${link.device}",
-        when {
-            link.checking -> "Checking what's playing…"
-            link.song == null -> "Nothing is playing. Start a song in Spotify on any device."
-            else -> "Spotify Connect · ${link.song}" + if (link.artist.isBlank()) "" else " by ${link.artist}"
-        },
-    )
-    RemoteLink.Expired -> Status(
-        Icons.Rounded.EventBusy, SpicyColors.StatusWarning, "Sign in again",
-        "Your Spotify sign-in ended. This happens every 6 months, or when you remove the app in Spotify.",
-    )
-    RemoteLink.Offline -> Status(
-        Icons.Rounded.WifiOff, SpicyColors.StatusWarning, "Can't reach Spotify", "Check your internet. It keeps trying, and you stay signed in.",
-    )
-    is RemoteLink.Paused -> Status(
-        Icons.Rounded.Schedule, SpicyColors.StatusWarning, "Paused until ${clockTime(context, link.untilMs)}",
-        "Spotify's request limit was reached. It starts again by itself.",
-    )
-    RemoteLink.Refused -> Status(
-        Icons.Rounded.PersonOff, SpicyColors.StatusDanger, "Spotify refused this account",
-        "Add it under User Management in the dashboard. The app's owner also needs Premium.",
-    )
-    RemoteLink.BadClient -> Status(
-        Icons.Rounded.Key, SpicyColors.StatusDanger, "Spotify doesn't know this Client ID",
-        "Its app may be gone from the dashboard. Disconnect, then connect with another Client ID.",
-    )
+private fun RemoteLink.icon(): ImageVector = when (this) {
+    RemoteLink.Waiting -> Icons.Rounded.HourglassTop
+    is RemoteLink.Connected -> Icons.Rounded.CheckCircle
+    RemoteLink.Expired -> Icons.Rounded.EventBusy
+    RemoteLink.Offline -> Icons.Rounded.WifiOff
+    is RemoteLink.Paused -> Icons.Rounded.Schedule
+    RemoteLink.Refused -> Icons.Rounded.PersonOff
+    RemoteLink.BadClient -> Icons.Rounded.Key
+    is RemoteLink.Failed -> if (why == SignInFailure.Offline) Icons.Rounded.WifiOff else Icons.Rounded.Block
+    RemoteLink.Declined, RemoteLink.NotSetUp -> Icons.Rounded.Block
 }
 
-/** What can be done about [link], if anything. */
 @Composable
-private fun LinkButtons(link: RemoteLink, remote: SpotifyRemote, connect: () -> Unit) {
-    val context = LocalContext.current
-    val dashboard = @Composable { SpicyButton("Open dashboard", onClick = { openUrl(context, DASHBOARD_URL) }, external = true) }
-    when (link) {
+private fun LinkTone.color(): Color = when (this) {
+    LinkTone.Info -> SpicyColors.StatusInfo
+    LinkTone.Success -> SpicyColors.StatusSuccess
+    LinkTone.Warning -> SpicyColors.StatusWarning
+    LinkTone.Danger -> SpicyColors.StatusDanger
+}
+
+/** How the connection stands, with what can be done about it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StatusCard(status: LinkStatus, link: RemoteLink, actions: SpotifyRemoteActions) {
+    val buttons: (@Composable () -> Unit)? = when (link) {
         RemoteLink.Waiting -> {
-            SpicyButton("Open again", onClick = { openInBrowser(context, remote.waitingPage()) }, external = true)
-            SpicyButton("Cancel", onClick = remote::cancelSignIn)
+            {
+                SpicyButton("Open again", onClick = actions.openAgain, external = true)
+                SpicyButton("Cancel", onClick = actions.cancel)
+            }
         }
-        RemoteLink.Declined, is RemoteLink.Failed -> SpicyButton("Try again", onClick = connect)
-        RemoteLink.Expired -> SpicyButton("Sign in", onClick = connect)
+        RemoteLink.Declined, is RemoteLink.Failed -> {
+            { SpicyButton("Try again", onClick = actions.connect) }
+        }
+        RemoteLink.Expired -> {
+            { SpicyButton("Sign in", onClick = actions.connect) }
+        }
         RemoteLink.Refused -> {
-            dashboard()
-            SpicyButton("Try again", onClick = remote::retry)
+            {
+                SpicyButton("Open dashboard", onClick = actions.openDashboard, external = true)
+                SpicyButton("Try again", onClick = actions.retry)
+            }
         }
-        RemoteLink.BadClient -> dashboard()
-        else -> {}
+        RemoteLink.BadClient -> {
+            { SpicyButton("Open dashboard", onClick = actions.openDashboard, external = true) }
+        }
+        RemoteLink.NotSetUp, is RemoteLink.Connected, RemoteLink.Offline, is RemoteLink.Paused -> null
     }
-}
-
-@Composable
-private fun StatusCard(status: Status, link: RemoteLink, remote: SpotifyRemote, connect: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = SpicySpacing.S2).outlinedCard(tinted = true).padding(14.dp)) {
-        StatusText(status)
-        // Lined up under the text, past the icon.
-        if (link !is RemoteLink.Connected && link !is RemoteLink.Paused && link != RemoteLink.Offline) {
-            Spacer(Modifier.height(SpicySpacing.S3))
-            Row(Modifier.padding(start = 32.dp), horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S2)) { LinkButtons(link, remote, connect) }
+        StatusText(
+            link.icon(), status.tone.color(), status.title, status.description,
+            // Read out when it changes, but not for every next song.
+            Modifier.semantics { if (link !is RemoteLink.Connected) liveRegion = LiveRegionMode.Polite },
+        )
+        if (buttons != null) {
+            // Lined up under the text, past the icon; one under the other where they don't fit.
+            FlowRow(
+                Modifier.padding(start = 32.dp, top = SpicySpacing.S3),
+                horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S2),
+                verticalArrangement = Arrangement.spacedBy(SpicySpacing.S2),
+            ) { buttons() }
         }
     }
 }
 
+/** An icon, a short title and an explanation, read out as one. */
 @Composable
-private fun StatusText(status: Status, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S3)) {
-        Icon(status.icon, null, tint = status.tint, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+private fun StatusText(icon: ImageVector, tint: Color, title: String, text: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S3)) {
+        Icon(icon, null, tint = tint, modifier = Modifier.padding(top = 1.dp).size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(status.title, style = SpicyType.Body.copy(fontWeight = FontWeight.Medium))
-            Text(status.description, style = DescriptionStyle)
+            Text(title, style = SpicyType.Body.copy(fontWeight = FontWeight.Medium))
+            Text(text, style = DescriptionStyle)
         }
     }
 }
 
-/** Opens [url] in the browser even where the Spotify app takes links to Spotify's sign-in page. */
-private fun openInBrowser(context: Context, url: String) {
-    val page = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+/** Opens [url] in the browser even where the Spotify app takes links to Spotify's sign-in page; false when nothing could. */
+private fun openInBrowser(context: Context, url: String): Boolean {
+    val page = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    val inBrowser = Intent(page).apply {
         selector = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
     }
-    runCatching { context.startActivity(page) }.onFailure { openUrl(context, url) }
+    return listOf(inBrowser, page).any { runCatching { context.startActivity(it) }.isSuccess }
 }
 
 /** "24 June 2027", in the phone's own order. */

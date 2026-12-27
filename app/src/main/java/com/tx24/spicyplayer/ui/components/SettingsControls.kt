@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.ArrowOutward
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -238,7 +239,7 @@ fun SectionTitle(text: String, divider: Boolean = true) {
         Text(
             text,
             style = SpicyType.Headline.copy(letterSpacing = (-0.005).em),
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = if (divider) SpicySpacing.S4 else SpicySpacing.S2, bottom = SpicySpacing.S2),
+            modifier = Modifier.semantics { heading() }.padding(start = 2.dp, end = 2.dp, top = if (divider) SpicySpacing.S4 else SpicySpacing.S2, bottom = SpicySpacing.S2),
         )
     }
 }
@@ -263,7 +264,7 @@ fun SettingRow(
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     RowFrame(
-        label, description, icon, interaction, enabled, stacked,
+        label, description, icon, interaction, enabled, stacked || LargeText,
         modifier.then(
             if (onClick != null && enabled) {
                 Modifier.focusRing(RoundedCornerShape(SpicyRadii.Sm)).clickable(interaction, indication = null) {
@@ -353,8 +354,11 @@ fun RowLabel(label: String, description: String?, modifier: Modifier = Modifier,
     }
 }
 
+/** The text is so large that a control beside it would squeeze it: the control goes under it. */
+internal val LargeText @Composable @ReadOnlyComposable get() = LocalDensity.current.fontScale >= 1.5f
+
 /** A row's description: caption in secondary text at 85%. */
-val DescriptionStyle @Composable @ReadOnlyComposable get() = SpicyType.Caption.copy(color = SpicyColors.TextSecondary.copy(alpha = 0.6f * 0.85f), lineHeight = 1.4.em)
+val DescriptionStyle @Composable @ReadOnlyComposable get() = SpicyType.Caption.copy(color = SpicyColors.TextDescription, lineHeight = 1.4.em)
 
 /**
  * A toggle whose state shows through brightness alone. Off is a dark groove with a cream knob,
@@ -834,6 +838,8 @@ fun SpicyTextField(
     multiline: Boolean = false,
     /** Something to say about what was typed, joined to the field under a hairline. */
     notice: (@Composable () -> Unit)? = null,
+    /** The keyboard to ask for; [onSearch] brings its own. */
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val state = rememberTextFieldState(value)
     val latestValue by rememberUpdatedState(value)
@@ -891,7 +897,7 @@ fun SpicyTextField(
             state = state,
             modifier = fieldModifier,
             textStyle = SpicyType.Body,
-            keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else KeyboardOptions.Default,
+            keyboardOptions = if (onSearch != null) KeyboardOptions(imeAction = ImeAction.Search) else keyboard,
             onKeyboardAction = onKeyboardAction,
             lineLimits = if (multiline) TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6) else TextFieldLineLimits.SingleLine,
             cursorBrush = cursorBrush,

@@ -16,6 +16,13 @@ class RemoteCommandTest {
         assertEquals(200_000L, song.after(500_000).positionMs)
     }
 
+    @Test fun onlyAPlayingSongEnds() {
+        assertFalse(song.ended)
+        assertTrue(song.after(500_000).ended)
+        assertFalse(song.copy(isPlaying = false, positionMs = 200_000).ended)
+        assertFalse(song.copy(track = song.track.copy(durationMs = 0)).after(500_000).ended)
+    }
+
     @Test fun effectsKnownAtOnceAreApplied() {
         assertEquals(song.copy(isPlaying = false), RemoteCommand.Pause.applied(song))
         assertEquals(song.copy(positionMs = 5), RemoteCommand.Seek(5).applied(song))

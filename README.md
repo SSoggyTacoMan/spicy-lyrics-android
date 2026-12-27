@@ -18,6 +18,9 @@
 </div>
 
 > [!NOTE]
+> **This is Spicy Remote**, a personal build whose lyrics also follow Spotify playing on another device, through Spotify's Web API. [What's different, setup and builds](docs/spicy-remote.md). Everything below is about the original app, and its downloads don't include this.
+
+> [!NOTE]
 > **Looking for the offline music player?** The earlier Spicy Player, which plays your own music files, now lives at [Spicy Player (old)](https://github.com/TheX24/spicy-player-old). It is no longer developed.
 
 ## What it is
@@ -128,6 +131,8 @@ The Spicy Lyrics provider needs a publishable `sl_pk_` client key. Copy `.env.ex
 <summary><b>Releases and CI</b></summary>
 
 <br>
+
+This repository builds Spicy Remote with a workflow of its own and makes no releases: see [Build it](docs/spicy-remote.md#build-it). The rest of this section is about the original.
 
 Pull requests and pushes to `main` or `dev` build a debug APK, run unit tests and lint, and keep the APK as a short-lived Actions artifact. These builds use no repository secrets.
 

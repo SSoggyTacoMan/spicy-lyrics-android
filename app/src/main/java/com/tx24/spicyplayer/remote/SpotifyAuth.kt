@@ -4,6 +4,7 @@ import com.tx24.spicyplayer.network.data.awaitResponse
 import java.io.IOException
 import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -103,8 +104,15 @@ internal class SpotifyAuth(
         return SignIn.Done
     }
 
-    /** A token to call Spotify with. [rejected] is one it just refused, which is then replaced. */
-    suspend fun accessToken(rejected: String? = null): Access = refreshing.withLock {
+    /**
+     * A token to call Spotify with. [rejected] is one it just refused, which is then replaced. Once
+     * it's the caller's turn it runs to its end, even when they stop: the answer can hold a new
+     * refresh token that ends the old.
+     */
+    suspend fun accessToken(rejected: String? = null): Access =
+        refreshing.withLock { withContext(NonCancellable) { freshToken(rejected) } }
+
+    private suspend fun freshToken(rejected: String?): Access {
         val old = store.tokens ?: return Access.SignedOut
         if (old.access != rejected && nowMs() < old.accessUntilMs - EXPIRY_MARGIN_MS) return Access.Token(old.access)
         val reply = requestToken("grant_type" to "refresh_token", "refresh_token" to old.refresh, "client_id" to old.clientId)
@@ -115,7 +123,7 @@ internal class SpotifyAuth(
             store.tokens = it
             return Access.Token(it.access)
         }
-        when (jsonObject(reply.body)?.text("error")) {
+        return when (jsonObject(reply.body)?.text("error")) {
             "invalid_grant" -> Access.SignedOut.also { expire() }
             "invalid_client" -> Access.BadClient
             else -> Access.Unavailable(reply.retryAfterMs)
