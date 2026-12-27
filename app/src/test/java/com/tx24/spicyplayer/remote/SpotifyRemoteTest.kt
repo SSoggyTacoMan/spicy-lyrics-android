@@ -155,6 +155,25 @@ class SpotifyRemoteTest {
         assertNull(SpotifyRemote.following.value)
     }
 
+    @Test fun theLongerOfTwoWaitsCounts() {
+        val answer = CountDownLatch(1)
+        spotify.commands(429, retryAfter = "120").always(200, playing())
+        follow()
+        spotify.onRequest = { if (it.url.encodedPath.endsWith("/pause")) answer.await(10, TimeUnit.SECONDS) }
+        remote.send(RemoteCommand.Pause)
+        until("the slow command", stepMs = 1) { spotify.requests.any { it.method == "PUT" } }
+        remote.send(RemoteCommand.Next)
+        until("the first pause", stepMs = 1) { link is RemoteLink.Paused }
+        val first = (link as RemoteLink.Paused).untilMs
+        spotify.commands(429, retryAfter = "1200")
+        answer.countDown()
+        until("the longer pause", stepMs = 1) { (link as RemoteLink.Paused).untilMs > first + 600_000 }
+        val asked = spotify.requests.size
+        repeat(600) { main.idleFor(Duration.ofSeconds(1)) }
+        assertEquals("asked before the longer wait was over", asked, spotify.requests.size)
+        assertEquals("said once: $messages", 1, messages.size)
+    }
+
     @Test fun aLateCommandAnswerSaysNothingAfterDisconnecting() {
         val answer = CountDownLatch(1)
         spotify.commands(429, retryAfter = "600").always(200, playing())

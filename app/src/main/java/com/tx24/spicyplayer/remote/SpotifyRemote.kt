@@ -253,9 +253,12 @@ internal class SpotifyRemote internal constructor(
             val result = api.command(command)
             val taken = result is ApiResult.Playback
             Log.i(TAG, "$command taken=$taken")
-            if (result is ApiResult.Wait) hold(result)
-            // Left, signed out or started over meanwhile: the rest is about what's gone.
-            if (loop !== asking) return@launch
+            // Left, signed out or started over meanwhile: this is about what's gone. A wait still counts,
+            // and one for a sign-in that's still followed is shown too.
+            if (loop !== asking && (loop == null || result !is ApiResult.Wait)) {
+                if (result is ApiResult.Wait) hold(result)
+                return@launch
+            }
             when (result) {
                 is ApiResult.Playback -> {}
                 ApiResult.Refused -> mutableMessages.trySend("Spotify didn't allow that. Its controls need Spotify Premium.")

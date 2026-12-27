@@ -64,6 +64,25 @@ class SpotifyAuthTest {
         assertEquals("refresh-2", store.tokens?.refresh)
     }
 
+    @Test fun aCallerThatStopsInTheQueueAsksNothing() = runBlocking {
+        store.tokens = tokens(untilMs = 0)
+        val asked = CompletableDeferred<Unit>()
+        val answer = CountDownLatch(1)
+        spotify.always(429, retryAfter = "20")
+        spotify.onRequest = {
+            asked.complete(Unit)
+            answer.await(10, TimeUnit.SECONDS)
+        }
+        val first = launch(Dispatchers.Default) { auth.accessToken() }
+        asked.await()
+        val queued = launch(Dispatchers.Unconfined) { auth.accessToken() }
+        queued.cancel()
+        answer.countDown()
+        first.join()
+        queued.join()
+        assertEquals(1, spotify.requests.size)
+    }
+
     @Test fun codeBecomesTokens() = runBlocking {
         val pending = begin()
         store.expired = true

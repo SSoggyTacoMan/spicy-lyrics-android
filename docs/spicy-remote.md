@@ -27,7 +27,7 @@ Play something in Spotify on another device. The lyrics screen names that device
 
 - Songs and seeks on the other device show within about 3 seconds while music plays, and within about 10 seconds after a pause.
 - Play, pause, skip and seek in Spicy control the other device.
-- Music playing on the phone itself always comes first.
+- Music playing on the phone itself comes first, unless the lyrics are already following another device: they stay with that one until it pauses.
 - Podcasts and ads have no lyrics, so they count as nothing playing.
 - Spotify ends every sign-in after 6 months. The page shows the date, and signing in again earlier starts a new 6 months.
 - It only asks Spotify while the lyrics are on screen, floating window included.
@@ -78,10 +78,10 @@ The rest of the app follows that session like any player's. [Architecture](archi
 
 ## Build it
 
-GitHub Actions builds every pull request and every push to `main`, in two jobs:
+GitHub Actions checks every pull request and every push to `main`, in two jobs:
 
 - **checks** runs the unit tests and lint, without secrets or a Client ID. Its `settings-screens` artifact has a picture of the Spotify page and of the lyrics screen's notices, in every state. When it fails, `reports` has the details.
-- **apk**, once those pass, builds the signed release APK, checks its ID and signature and that no Spotify SDK got in, and uploads it **encrypted**, because anyone can download a public repository's artifacts.
+- **apk**, once those pass, builds the signed release APK, checks its ID and signature and that no Spotify SDK got in, and uploads it **encrypted**, because anyone can download a public repository's artifacts. It's skipped for pull requests from forks, which get no signing key.
 
 It needs these in the repository's settings (Secrets and variables → Actions):
 
@@ -103,17 +103,20 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
   -pass file:<file with the keystore password> -in spicy-remote.apk.enc -out spicy-remote.apk
 ```
 
+That's the newest build of `main`. For a pull request, put its branch after `-b`, and check that the run is of its newest commit.
+
 Copy it to the phone and open it, or run `adb install -r spicy-remote.apk`. It installs over an older copy signed with the same key and keeps the settings and the sign-in.
 
 ### Before merging a change
 
-1. Both jobs pass.
+1. Both jobs pass. For a pull request from a fork, push its branch to this repository under another name once you've read it, and start **Remote APK** on that branch: only then is there an APK.
 2. For a change to the Spotify page, look at the pictures in `settings-screens`.
 3. Install the APK on a phone and try what changed. Release builds are shrunk, which can break what the tests can't see.
 
 ### Take in a new version of the original
 
 ```bash
+git remote add upstream https://github.com/spicylyrics/mobile.git   # once
 git fetch upstream && git merge upstream/main
 ```
 

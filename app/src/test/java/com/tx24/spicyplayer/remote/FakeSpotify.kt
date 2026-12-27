@@ -1,7 +1,7 @@
 package com.tx24.spicyplayer.remote
 
 import java.io.IOException
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -18,7 +18,8 @@ internal class FakeSpotify {
     private var commands: Answer? = null
     /** Runs as each request arrives, on its own thread; blocking there holds the answer back. */
     @Volatile var onRequest: (Request) -> Unit = {}
-    val requests: MutableList<Request> = Collections.synchronizedList(mutableListOf())
+    /** Added to from the network's threads while a test reads it. */
+    val requests: MutableList<Request> = CopyOnWriteArrayList()
 
     val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
         requests += chain.request()
