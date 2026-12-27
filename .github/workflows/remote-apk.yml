@@ -11,7 +11,7 @@ permissions:
 
 # A newer push to a pull request makes the older build pointless; builds of main all finish.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -45,6 +45,7 @@ jobs:
           retention-days: 14
 
   apk:
+    needs: checks
     # Pull requests from forks get no secrets, so there is nothing to sign with.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest

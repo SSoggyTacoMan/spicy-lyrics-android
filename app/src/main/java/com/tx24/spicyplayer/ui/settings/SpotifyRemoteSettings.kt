@@ -401,8 +401,7 @@ private fun StatusText(icon: ImageVector, tint: Color, title: String, text: Stri
         Icon(icon, null, tint = tint, modifier = Modifier.padding(top = 1.dp).size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = SpicyType.Body.copy(fontWeight = FontWeight.Medium))
-            // Brighter than a row's description: on a tinted card, that one is hard to read.
-            Text(text, style = DescriptionStyle.copy(color = SpicyColors.TextSecondary))
+            Text(text, style = DescriptionStyle)
         }
     }
 }

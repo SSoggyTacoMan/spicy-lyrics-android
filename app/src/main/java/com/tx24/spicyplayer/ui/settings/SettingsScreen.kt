@@ -106,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import com.tx24.spicyplayer.ui.components.LargeText
 import com.tx24.spicyplayer.ui.components.LocalSettingsPeek
 import com.tx24.spicyplayer.ui.components.SettingsPeek
 import com.tx24.spicyplayer.ui.theme.SpicyRadii
@@ -812,7 +813,7 @@ internal fun GroupRow(
         Spacer(Modifier.size(SpicySpacing.S3))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = SpicyType.Body.copy(fontWeight = FontWeight.Medium))
-            Text(summary, style = SpicyType.Caption.copy(color = SpicyColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(summary, style = SpicyType.Caption.copy(color = SpicyColors.TextSecondary), maxLines = if (LargeText) 3 else 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(trailing, null, tint = SpicyColors.TextTertiary, modifier = Modifier.size(20.dp))
     }

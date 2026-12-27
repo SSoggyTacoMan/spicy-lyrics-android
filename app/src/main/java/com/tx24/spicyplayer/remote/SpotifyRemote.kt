@@ -106,7 +106,7 @@ internal class SpotifyRemote internal constructor(
 
     fun stop() {
         visible = false
-        loop?.cancel()
+        stopAsking()
         forget()
         bridge.close()
     }
@@ -158,7 +158,7 @@ internal class SpotifyRemote internal constructor(
     }
 
     fun disconnect() {
-        loop?.cancel()
+        stopAsking()
         auth.signOut()
         forget()
         show(storedLink())
@@ -167,8 +167,13 @@ internal class SpotifyRemote internal constructor(
     /** Asks Spotify again after an error that stopped it. */
     fun retry() = follow()
 
-    private fun follow() {
+    private fun stopAsking() {
         loop?.cancel()
+        loop = null
+    }
+
+    private fun follow() {
+        stopAsking()
         if (!visible || !signedIn) return
         // Signing in again doesn't lift a long wait.
         val waitMs = waitUntil - SystemClock.elapsedRealtime()
@@ -190,10 +195,10 @@ internal class SpotifyRemote internal constructor(
         when (result) {
             is ApiResult.Playback -> take(result.value, (result.sentAtMs + result.receivedAtMs) / 2)
             is ApiResult.Wait -> {
-                waitUntil = SystemClock.elapsedRealtime() + result.millis
-                Log.w(TAG, "told to wait ${result.millis} ms, quota=${result.quota}")
-                if (result.millis >= LONG_WAIT_MS) {
-                    val until = System.currentTimeMillis() + result.millis
+                hold(result)
+                val waitMs = waitUntil - SystemClock.elapsedRealtime()
+                if (waitMs >= LONG_WAIT_MS) {
+                    val until = System.currentTimeMillis() + waitMs
                     lose(RemoteLink.Paused(until), "Spotify's request limit was reached. Lyrics follow again at ${clockTime(context, until)}.")
                 }
             }
@@ -207,6 +212,12 @@ internal class SpotifyRemote internal constructor(
                 show(RemoteLink.Offline)
             }
         }
+    }
+
+    /** Asks nothing until this wait is over, or a longer one from before. */
+    private fun hold(wait: ApiResult.Wait) {
+        Log.w(TAG, "told to wait ${wait.millis} ms, quota=${wait.quota}")
+        waitUntil = maxOf(waitUntil, SystemClock.elapsedRealtime() + wait.millis)
     }
 
     private fun take(playback: RemotePlayback?, atMs: Long) {
@@ -233,19 +244,35 @@ internal class SpotifyRemote internal constructor(
     internal fun send(command: RemoteCommand) {
         if (last == null) return
         if (SystemClock.elapsedRealtime() < waitUntil) {
-            mutableMessages.trySend("Spotify needs a short break. Try again in a moment.")
+            mutableMessages.trySend(SHORT_BREAK)
             return
         }
         scope.launch {
             val before = lastNow() ?: return@launch
+            val asking = loop
             val result = api.command(command)
             val taken = result is ApiResult.Playback
             Log.i(TAG, "$command taken=$taken")
+            if (result is ApiResult.Wait) hold(result)
+            // Left, signed out or started over meanwhile: the rest is about what's gone.
+            if (loop !== asking) return@launch
             when (result) {
                 is ApiResult.Playback -> {}
                 ApiResult.Refused -> mutableMessages.trySend("Spotify didn't allow that. Its controls need Spotify Premium.")
-                ApiResult.Offline -> mutableMessages.trySend("Spotify didn't take that. Try again.")
-                is ApiResult.Wait, ApiResult.SignedOut, ApiResult.BadClient -> take(result)
+                // It may have worked all the same, so this doesn't say to try again: that could skip twice.
+                ApiResult.Offline -> mutableMessages.trySend("Spotify didn't confirm that. It may not have worked.")
+                is ApiResult.Wait -> {
+                    take(result)
+                    if (mutableState.value.link !is RemoteLink.Paused) mutableMessages.trySend(SHORT_BREAK)
+                    // Drops the question that's still out, whose answer would undo this.
+                    follow()
+                    return@launch
+                }
+                ApiResult.SignedOut, ApiResult.BadClient -> {
+                    stopAsking()
+                    take(result)
+                    return@launch
+                }
             }
             val now = lastNow()
             if (taken && now != null) {
@@ -299,7 +326,9 @@ internal class SpotifyRemote internal constructor(
         /** How long an answer that doesn't show a command yet is put down to Spotify catching up. */
         private const val SETTLE_MS = 2_500L
 
-        /** Waits shorter than this pass without a word. */
+        private const val SHORT_BREAK = "Spotify needs a short break. Try again in a moment."
+
+        /** Waits shorter than this pass without a word, unless they stop a command. */
         private const val LONG_WAIT_MS = 60_000L
 
         /** As large as Spotify's covers come. */

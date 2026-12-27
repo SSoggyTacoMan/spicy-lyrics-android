@@ -3,6 +3,8 @@ package com.tx24.spicyplayer.remote
 import android.app.Application
 import android.os.Looper
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -124,7 +126,47 @@ class SpotifyRemoteTest {
         follow()
         remote.send(RemoteCommand.Next)
         until("a message") { messages.isNotEmpty() }
-        assertEquals("Spotify didn't take that. Try again.", messages.single())
+        assertTrue("could have worked: $messages", "try again" !in messages.single().lowercase())
+    }
+
+    @Test fun aCommandToldToWaitBrieflyIsExplained() {
+        spotify.commands(429, retryAfter = "20").always(200, playing())
+        follow()
+        remote.send(RemoteCommand.Next)
+        until("a message", stepMs = 10) { messages.isNotEmpty() }
+        assertTrue(messages.toString(), "short break" in messages.single())
+        assertTrue("the song stays", link is RemoteLink.Connected)
+        remote.send(RemoteCommand.Next)
+        assertEquals("held back without asking", 1, spotify.requests.count { it.method == "POST" })
+    }
+
+    @Test fun anAnswerStillOnItsWayDoesNotEndTheWait() {
+        val answer = CountDownLatch(1)
+        spotify.commands(429, retryAfter = "600").always(200, playing())
+        follow()
+        val asked = spotify.requests.size
+        spotify.onRequest = { if (it.method == "GET") answer.await(10, TimeUnit.SECONDS) }
+        until("the next question") { spotify.requests.size > asked }
+        remote.send(RemoteCommand.Next)
+        until("the pause", stepMs = 1) { link is RemoteLink.Paused }
+        answer.countDown()
+        repeat(50) { main.idleFor(Duration.ofMillis(100)); Thread.sleep(5) }
+        assertTrue(link.toString(), link is RemoteLink.Paused)
+        assertNull(SpotifyRemote.following.value)
+    }
+
+    @Test fun aLateCommandAnswerSaysNothingAfterDisconnecting() {
+        val answer = CountDownLatch(1)
+        spotify.commands(429, retryAfter = "600").always(200, playing())
+        follow()
+        spotify.onRequest = { if (it.method == "POST") answer.await(10, TimeUnit.SECONDS) }
+        remote.send(RemoteCommand.Next)
+        until("the command", stepMs = 1) { spotify.requests.any { it.method == "POST" } }
+        remote.disconnect()
+        answer.countDown()
+        repeat(50) { main.idleFor(Duration.ofMillis(10)); Thread.sleep(5) }
+        assertEquals(RemoteLink.NotSetUp, link)
+        assertEquals(emptyList<String>(), messages)
     }
 
     @Test fun aCommandOverTheLimitStopsEverything() {

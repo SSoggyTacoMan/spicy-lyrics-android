@@ -4,6 +4,7 @@ import com.tx24.spicyplayer.network.data.awaitResponse
 import java.io.IOException
 import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -103,8 +104,13 @@ internal class SpotifyAuth(
         return SignIn.Done
     }
 
-    /** A token to call Spotify with. [rejected] is one it just refused, which is then replaced. */
-    suspend fun accessToken(rejected: String? = null): Access = refreshing.withLock {
+    /**
+     * A token to call Spotify with. [rejected] is one it just refused, which is then replaced. Runs
+     * to its end even when the caller stops: the answer can hold a new refresh token that ends the old.
+     */
+    suspend fun accessToken(rejected: String? = null): Access = withContext(NonCancellable) { freshToken(rejected) }
+
+    private suspend fun freshToken(rejected: String?): Access = refreshing.withLock {
         val old = store.tokens ?: return Access.SignedOut
         if (old.access != rejected && nowMs() < old.accessUntilMs - EXPIRY_MARGIN_MS) return Access.Token(old.access)
         val reply = requestToken("grant_type" to "refresh_token", "refresh_token" to old.refresh, "client_id" to old.clientId)

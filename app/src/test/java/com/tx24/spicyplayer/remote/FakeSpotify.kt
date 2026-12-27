@@ -16,10 +16,13 @@ internal class FakeSpotify {
     private val answers = ArrayDeque<Answer?>()
     private var player: Answer? = null
     private var commands: Answer? = null
+    /** Runs as each request arrives, on its own thread; blocking there holds the answer back. */
+    @Volatile var onRequest: (Request) -> Unit = {}
     val requests: MutableList<Request> = Collections.synchronizedList(mutableListOf())
 
     val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
         requests += chain.request()
+        onRequest(chain.request())
         val command = chain.request().url.host == "api.spotify.com" && chain.request().method != "GET"
         val answer = when {
             command && commands != null -> commands
@@ -38,8 +41,6 @@ internal class FakeSpotify {
 
     /** What's answered once the list has run out; no network until this is called. */
     fun always(status: Int, body: String = "", retryAfter: String? = null) = apply { player = Answer(status, body, retryAfter) }
-
-    fun neverAgain() = apply { player = null }
 
     /** What every command is answered, whatever the list says. */
     fun commands(status: Int, retryAfter: String? = null) = apply { commands = Answer(status, "", retryAfter) }

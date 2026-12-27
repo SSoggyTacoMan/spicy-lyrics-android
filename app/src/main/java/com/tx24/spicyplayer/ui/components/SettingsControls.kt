@@ -264,7 +264,7 @@ fun SettingRow(
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     RowFrame(
-        label, description, icon, interaction, enabled, stacked,
+        label, description, icon, interaction, enabled, stacked || LargeText,
         modifier.then(
             if (onClick != null && enabled) {
                 Modifier.focusRing(RoundedCornerShape(SpicyRadii.Sm)).clickable(interaction, indication = null) {
@@ -354,8 +354,11 @@ fun RowLabel(label: String, description: String?, modifier: Modifier = Modifier,
     }
 }
 
+/** The text is so large that a control beside it would squeeze it: the control goes under it. */
+internal val LargeText @Composable @ReadOnlyComposable get() = LocalDensity.current.fontScale >= 1.5f
+
 /** A row's description: caption in secondary text at 85%. */
-val DescriptionStyle @Composable @ReadOnlyComposable get() = SpicyType.Caption.copy(color = SpicyColors.TextSecondary.copy(alpha = 0.6f * 0.85f), lineHeight = 1.4.em)
+val DescriptionStyle @Composable @ReadOnlyComposable get() = SpicyType.Caption.copy(color = SpicyColors.TextDescription, lineHeight = 1.4.em)
 
 /**
  * A toggle whose state shows through brightness alone. Off is a dark groove with a cream knob,

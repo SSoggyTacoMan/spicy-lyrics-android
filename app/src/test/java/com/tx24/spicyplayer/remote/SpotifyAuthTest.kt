@@ -1,6 +1,11 @@
 package com.tx24.spicyplayer.remote
 
 import com.tx24.spicyplayer.backup.SettingsBackup
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -40,6 +45,23 @@ class SpotifyAuthTest {
         val second = begin()
         assertNotEquals(first.state, second.state)
         assertNotEquals(first.verifier, second.verifier)
+    }
+
+    @Test fun aNewRefreshTokenIsKeptEvenWhenNobodyWaitsForIt() = runBlocking {
+        store.tokens = tokens(untilMs = 0)
+        val asked = CompletableDeferred<Unit>()
+        val answer = CountDownLatch(1)
+        spotify.answer(200, """{"access_token":"a","expires_in":3600,"refresh_token":"refresh-2"}""")
+        spotify.onRequest = {
+            asked.complete(Unit)
+            answer.await(10, TimeUnit.SECONDS)
+        }
+        val caller = launch(Dispatchers.Default) { auth.accessToken() }
+        asked.await()
+        caller.cancel()
+        answer.countDown()
+        caller.join()
+        assertEquals("refresh-2", store.tokens?.refresh)
     }
 
     @Test fun codeBecomesTokens() = runBlocking {
