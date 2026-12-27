@@ -47,7 +47,10 @@ class LinkStatusTest {
         assertEquals("Spotify Connect · Song", playing.copy(artist = "").status(clock)?.description)
     }
 
-    @Test fun saysWhenItGoesOn() = assertEquals("Paused until 16:40", RemoteLink.Paused(1).status(clock)?.title)
+    @Test fun saysWhenItGoesOn() {
+        assertEquals("Paused until 16:40", RemoteLink.Paused(1).status(clock)?.title)
+        assertEquals("not the music", "Lyrics paused until 16:40", RemoteLink.Paused(1).idleNotice(clock)?.first)
+    }
 
     @Test fun theLyricsScreenExplainsOnlyWhatKeepsItEmpty() {
         val silent = ALL_LINKS.filter { it.idleNotice(clock) == null }

@@ -54,7 +54,8 @@ internal fun RemoteLink.status(clock: (Long) -> String): LinkStatus? = when (thi
  */
 internal fun RemoteLink.idleNotice(clock: (Long) -> String): Pair<String, String>? = when (this) {
     is RemoteLink.Connected -> if (song == null && !checking) "Waiting for a song" to NOTHING_PLAYING else null
-    RemoteLink.Offline, is RemoteLink.Paused -> status(clock)?.let { it.title to it.description }
+    RemoteLink.Offline -> status(clock)?.let { it.title to it.description }
+    is RemoteLink.Paused -> status(clock)?.let { "Lyrics paused until ${clock(untilMs)}" to it.description }
     RemoteLink.Expired -> "Sign in to Spotify again" to "Your Spotify sign-in ended. $IN_SETTINGS"
     RemoteLink.Refused, RemoteLink.BadClient -> status(clock)?.let { it.title to "Lyrics can't follow your other devices until that's fixed. $IN_SETTINGS" }
     RemoteLink.NotSetUp, RemoteLink.Waiting, RemoteLink.Declined, is RemoteLink.Failed -> null

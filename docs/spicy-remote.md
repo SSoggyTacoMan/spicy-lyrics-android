@@ -21,7 +21,7 @@ You need Spotify Premium: Spotify asks for it from the owner of a developer app,
 
 Play something in Spotify on another device. The lyrics screen names that device when you touch it; **Show the device** can keep the name on screen, or hide it.
 
-**Other people:** Spotify lets an app of this kind serve its owner and up to five accounts the owner adds under **User Management** in the dashboard. Everyone else makes their own app, with the same steps.
+**Other people:** an app of this kind is for personal, non-commercial use, by up to five accounts its owner adds under **User Management** in the dashboard. Everyone else makes their own app, with the same steps. Read Spotify's [developer policy](https://developer.spotify.com/policy) before you share a build: among other things it rules out combining Spotify with lyrics from another service, and visuals in time with its music.
 
 ## What to expect
 
@@ -80,8 +80,8 @@ The rest of the app follows that session like any player's. [Architecture](archi
 
 GitHub Actions builds every pull request and every push to `main`, in two jobs:
 
-- **checks** runs the unit tests and lint, without secrets or a Client ID. Its `settings-screens` artifact has a picture of the Spotify page in every state. When it fails, `reports` has the details.
-- **apk** builds the signed release APK, checks its ID and signature and that no Spotify SDK got in, and uploads it **encrypted**, because anyone can download a public repository's artifacts.
+- **checks** runs the unit tests and lint, without secrets or a Client ID. Its `settings-screens` artifact has a picture of the Spotify page and of the lyrics screen's notices, in every state. When it fails, `reports` has the details.
+- **apk**, once those pass, builds the signed release APK, checks its ID and signature and that no Spotify SDK got in, and uploads it **encrypted**, because anyone can download a public repository's artifacts.
 
 It needs these in the repository's settings (Secrets and variables → Actions):
 
