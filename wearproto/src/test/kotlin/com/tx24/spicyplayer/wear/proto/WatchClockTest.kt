@@ -17,6 +17,64 @@ class WatchClockTest {
         assertEquals(40L, sync.bestRttMs)
     }
 
+    @Test fun `a phone that restarted is measured afresh`() {
+        val sync = ClockSync()
+        fun heard(atPhone: Long, wall: Long, watch: Long) = sync.onWallClock(WearClock("k", 0L, atPhone, wall, 1f, true, true, 0), watch, wall)
+        heard(atPhone = 5_000_000, wall = 100_000_000, watch = 1_000_000)
+        sync.onPong(sentWatchMs = 1_000_000, phoneMs = 5_000_010, receivedWatchMs = 1_000_020)
+        assertEquals(4_000_000L, sync.offsetMs)
+        // Two minutes on, the phone has been up for one: its clock starts from nothing.
+        heard(atPhone = 60_000, wall = 100_120_000, watch = 1_120_000)
+        assertEquals(-1_060_000L, sync.offsetMs)
+        // Its first ping is slower than the ones before the restart, and still the one that counts.
+        sync.onPong(sentWatchMs = 1_130_000, phoneMs = 70_100, receivedWatchMs = 1_130_200)
+        assertEquals(-1_060_000L, sync.offsetMs)
+        assertEquals(200L, sync.bestRttMs)
+    }
+
+    @Test fun `setting the phone's clock keeps what the pings measured`() {
+        val sync = ClockSync()
+        fun heard(atPhone: Long, wall: Long, watch: Long) = sync.onWallClock(WearClock("k", 0L, atPhone, wall, 1f, true, true, 0), watch, 100_000_000L + watch)
+        heard(atPhone = 5_000_000, wall = 100_000_000, watch = 1_000_000)
+        sync.onPong(sentWatchMs = 1_000_000, phoneMs = 5_000_010, receivedWatchMs = 1_000_020)
+        // A minute on, and an hour ahead: the phone never restarted.
+        heard(atPhone = 5_060_000, wall = 103_660_000, watch = 1_060_000)
+        assertEquals(4_000_000L, sync.offsetMs)
+        assertTrue(sync.measured)
+    }
+
+    @Test fun `a clock from before the phone restarted, read late, changes nothing`() {
+        val sync = ClockSync()
+        fun heard(atPhone: Long, wall: Long) = sync.onWallClock(WearClock("k", 0L, atPhone, wall, 1f, true, true, 0), 1_000_000L, 100_000_000L)
+        heard(atPhone = 60_000, wall = 100_000_000)
+        // Not measured yet, and then measured: neither gives way to the watch's kept copy.
+        heard(atPhone = 5_000_000, wall = 99_000_000)
+        assertEquals(-940_000L, sync.offsetMs)
+        sync.onPong(sentWatchMs = 1_000_000, phoneMs = 60_010, receivedWatchMs = 1_000_020)
+        heard(atPhone = 30_000, wall = 99_000_000)
+        assertEquals(-940_000L, sync.offsetMs)
+        assertTrue(sync.measured)
+    }
+
+    @Test fun `an answer held up from an earlier ping doesn't move the clock`() {
+        val sync = ClockSync()
+        sync.onPong(sentWatchMs = 0, phoneMs = 10_030, receivedWatchMs = 60)
+        // Stamped 5 s ago and matched to a ping that left 4 ms before it came: the best round trip of all.
+        sync.onPong(sentWatchMs = 18_000, phoneMs = 23_000, receivedWatchMs = 18_004)
+        assertEquals(10_000L, sync.offsetMs)
+        sync.onPong(sentWatchMs = 36_000, phoneMs = 46_025, receivedWatchMs = 36_050)
+        assertEquals(10_000L, sync.offsetMs)
+    }
+
+    @Test fun `two answers that agree outweigh the ones before`() {
+        val sync = ClockSync()
+        sync.onPong(sentWatchMs = 0, phoneMs = 5_002, receivedWatchMs = 4)
+        sync.onPong(sentWatchMs = 18_000, phoneMs = 28_030, receivedWatchMs = 18_060)
+        assertEquals(5_000L, sync.offsetMs)
+        sync.onPong(sentWatchMs = 36_000, phoneMs = 46_035, receivedWatchMs = 36_070)
+        assertEquals(10_000L, sync.offsetMs)
+    }
+
     @Test fun followsThePhone() {
         val watch = WatchClock()
         watch.update(clock(5_000, atPhone = 20_000), offset = 10_000, nowMs = 10_000)

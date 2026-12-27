@@ -64,7 +64,7 @@ The data flows through five layers. `docs/architecture.md` has the detail for ea
 5. **Rendering**: `lyrics/spicy/canvas/`, the word-synced renderer. Backgrounds are in `kawarp/` and `ui/background/`.
 
 The watch app adds three modules: `:wearproto` (plain Kotlin: the Data Layer's wire format, the
-watch's clock, the rows it scrolls and how they animate, including the phone's `BloomMotion`,
+watch's clock, the rows it scrolls and how they animate, on `:core`'s `BloomMotion`,
 tested with `:wearproto:test`), `:wear` (the Wear OS app) and `app/.../wear/` on the phone
 (`WearBridge` writes the song, its lyrics, the clock and the blurred cover to the Data Layer;
 `WearCommandService` takes the watch's commands). `NowPlayingHolder` feeds it through `WatchFeed`

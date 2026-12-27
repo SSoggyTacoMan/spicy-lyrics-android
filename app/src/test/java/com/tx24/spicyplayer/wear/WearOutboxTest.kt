@@ -41,6 +41,17 @@ class WearOutboxTest {
     }
 
     @Test
+    fun `a call Play services cancelled is a failure like any other`() {
+        // Tasks.await throws this for a cancelled task, which isn't this worker being cancelled.
+        val link = CompletableDeferred<Unit>()
+        outbox.post("track") { link.await(); throw java.util.concurrent.CancellationException("Task is already canceled") }
+        link.complete(Unit)
+        assertEquals(listOf("track"), failed)
+        outbox.post("lyrics") { sent += "lyrics" }
+        assertEquals(listOf("lyrics"), sent)
+    }
+
+    @Test
     fun `cleared, only what's under way goes`() {
         val link = CompletableDeferred<Unit>()
         outbox.post("track") { link.await(); sent += "track" }

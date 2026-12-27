@@ -124,6 +124,20 @@ class WatchLookupsTest {
     }
 
     @Test
+    fun `a lookup that breaks is answered as failed, and can be asked again`() {
+        for (error in listOf(IllegalStateException("bad reply"), java.util.concurrent.CancellationException("Task is already canceled"))) {
+            asked.clear()
+            lookups.ask("w1", song("One"))
+            takeReplies()
+            asked[0].second.completeExceptionally(error)
+            assertEquals(listOf(Triple("w1", "One", WearStatus.FAILED)), takeReplies())
+            lookups.ask("w1", song("One"))
+            assertEquals(2, asked.size)
+            lookups.forget("w1")
+        }
+    }
+
+    @Test
     fun `romanized and plain answers are apart`() {
         lookups.ask("w1", song("One"))
         answer(0)

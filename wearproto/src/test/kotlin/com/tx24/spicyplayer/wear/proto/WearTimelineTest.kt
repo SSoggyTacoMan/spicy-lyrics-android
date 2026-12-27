@@ -57,4 +57,13 @@ class WearTimelineTest {
         assertEquals(1, second.background.size)
         assertEquals(7_500L, second.endMs)
     }
+
+    @Test fun `lines out of order are sung in the order of their times`() {
+        val timeline = WearTimeline(
+            WearLyrics("k", WearStatus.READY, WearSyncType.LINE, listOf(line(0, 1_000), line(4_000, 5_000), line(2_000, 3_000), line(6_000, 7_000))),
+        )
+        assertEquals(listOf(0L, 2_000L, 4_000L, 6_000L), timeline.rows.map { it.startMs })
+        assertEquals(1, timeline.activeIndex(2_500))
+        assertEquals(2, timeline.activeIndex(4_500))
+    }
 }

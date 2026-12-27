@@ -55,7 +55,7 @@ gh workflow run android-ci.yml -R SSoggyTacoMan/spicy-lyrics-wearos --ref <branc
 ## Watch app
 
 - The Wear Data Layer needs the same application ID and signature on both sides: debug pairs only with debug, release only with release. A locally built watch APK is debug-signed, so it will not pair with the GitHub-release phone APK.
-- The watch's Bloom motion is a separate plain-Kotlin copy in `wearproto/src/main/kotlin/com/tx24/spicyplayer/wear/anim/BloomMotion.kt`; keep it in step with the phone's `lyrics/spicy/animation/BloomMotion.kt`.
+- The watch and the phone share one `BloomMotion`, in `core/src/main/kotlin/com/tx24/spicyplayer/lyrics/spicy/animation/`: a change there moves both.
 - Demo song in debug/profile builds; for the debug app: `adb shell am start -a com.tx24.spicyplayer.wear.DEMO -n com.tx24.spicyplayer.next.debug/com.tx24.spicyplayer.wear.WearActivity`
 - `:wear:assembleProfile` is the minified, demo-enabled watch build for measuring renderer performance.
 
