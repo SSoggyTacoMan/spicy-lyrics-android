@@ -74,6 +74,8 @@ class WearTimeline(lyrics: WearLyrics) {
                 vocals[0] = Vocal(vocals[0].lead, pendingBackground + vocals[0].background)
             }
             if (!synced) return vocals
+            // [activeIndex] searches by time, and a source may list a line after a later one.
+            vocals.sortBy { it.startMs }
             val rows = ArrayList<Row>()
             var sungUntil = 0L
             for (vocal in vocals) {

@@ -18,7 +18,7 @@ Also set the GitHub Actions repository **variable** `SPICY_LYRICS_CLIENT_KEY` to
 ## Each release
 
 1. Choose the commit to release. Update `versionName` and increase `versionCode` in `app/build.gradle.kts`, and give `wear/build.gradle.kts` the same two values: the watch APK is released with the phone's and signed with the same key, and the validator checks they match. Never reuse a version code or tag.
-2. Run `python tools/validate_release_version.py --tag vX.Y.Z` and `./gradlew assembleDebug testDebugUnitTest :core:test lintDebug` (use `.\gradlew.bat` on Windows).
+2. Run `python tools/validate_release_version.py --tag vX.Y.Z` and `./gradlew assembleDebug testDebugUnitTest :core:test :wearproto:test :wear:assembleDebug :wear:lintDebug lintDebug` (use `.\gradlew.bat` on Windows).
 3. Review changes and draft user-facing release notes. Commit the version bump and push the release commit.
 4. Tag that exact commit with `vX.Y.Z` and push the tag. The release workflow validates the version, builds, checks the signature, and publishes a prerelease with generated notes. Edit the notes to include the reviewed user-facing summary and limitations.
 

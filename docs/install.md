@@ -73,6 +73,19 @@ The menu item only appears after Android has shown the restriction message once.
 
 Release builds ask once, when the app first opens, whether to send anonymous usage stats. They count how many people use the app and which features are used, never what you listen to. You can change your answer any time in Settings → Advanced → Privacy. The README's [Privacy](../README.md#privacy) section lists exactly what is and isn't sent.
 
+## The watch app
+
+Releases that support Wear OS also have `spicy-lyrics-wear-vX.Y.Z.apk`, for a watch on **Wear OS 3 or newer**. Take it from the same release as your phone's APK: the two only talk to each other when they're signed alike, so a watch app you built yourself won't find a phone app from the Releases page.
+
+A watch can't open an APK by itself, so it's installed from a computer with [adb](https://developer.android.com/tools/adb):
+
+1. In the watch's Settings, find its software version (under **About watch** or **System → About**) and tap **Build number** or **Software version** seven times. Then turn on **ADB debugging** and **Wireless debugging** in Developer options.
+2. Under **Wireless debugging**, tap **Pair new device**, and on the computer run `adb pair` with the address it shows. Then run `adb connect` with the address on the Wireless debugging page itself.
+3. Run `adb -s <that address> install -r spicy-lyrics-wear-vX.Y.Z.apk`.
+4. Open Spicy Lyrics on the watch while a song plays on the phone. Turn debugging off again when you're done.
+
+The app's own updates cover only the phone, so to update the watch, turn both debugging switches back on, run `adb connect` again (the address may have changed) and repeat step 3.
+
 ## Supported music apps
 
 Spicy Lyrics Mobile works with Spotify and any other player that publishes an Android media session. Most music apps do this; it's what puts their controls in your notification shade and on the lock screen. If a player shows media controls there, it most likely works.

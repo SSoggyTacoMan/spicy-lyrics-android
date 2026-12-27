@@ -447,6 +447,27 @@ polish, typography at the extremes, duet choreography, tile look, screenshots); 
 - Fix: "Getting the lyrics" notice wins over the no-timing one on a payload mismatch; dropped a
   per-clock-message debug log; README's watch section lists the current feature set.
 
+### 3.21 Away from the screens (2026-12-27)
+
+On branch `wearos-nonui-roadmap`, beside 3.20 and clear of the files it changes. Found by reading
+the code and pinned with JVM tests, except the complication's progress and TalkBack, which the JVM
+can't build; none of it has been seen on a watch.
+
+- **Fixed:** the phone could stop sending to the watch until its app restarted, once Play services
+  cancelled a call: the outbox took that for its own end.
+- **Fixed:** a lookup for a song playing on the watch that broke was never answered, and that song
+  could not be asked for again. It's now a failure like any other.
+- **Fixed:** after the phone restarted, the watch went on using the clock offset from before it, for
+  minutes. An answer to an earlier ping no longer moves the clock either.
+- **Fixed:** the progress complication failed every time it was asked for (a value needs a text or a
+  picture beside it), and the icon one was never offered, its type misnamed in the manifest.
+- **Fixed:** a line listed after a later one could hide the line being sung.
+- **TalkBack** names the tile's play/pause button.
+- **Strings** of the tile, the complication and the ongoing activity are in `strings.xml`.
+- **Budgets:** `WearCodecBudgetTest` holds a song's size on the wire (a DataItem takes 100 kB), its
+  packing and unpacking, and the search for the line being sung.
+- **Docs:** installing the watch app, and the full check before a release.
+
 ---
 
 ## 5. Verification matrix
@@ -944,7 +965,7 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
       and cover tint.
 - [x] **Haptics policy.** *(3.19: `WatchHaptics` and a preview)* Distinct, consistent patterns for detents, line ticks and confirms,
       following Wear haptics guidance; add a short haptic preview in settings.
-- [ ] **Strings and locales.** *(Owner decision: neither app is localised, so this starts with whether to translate at all)* Move remaining hardcoded strings into `strings.xml`, add plurals
+- [~] **Strings and locales.** *(3.21: the tile, complication and ongoing activity are extracted. The screens wait for #18, and translating at all is the owner's decision)* Move remaining hardcoded strings into `strings.xml`, add plurals
       for time/counts, mirror chrome in RTL while lyrics keep their own direction, and add a
       pseudo-localization check for layout expansion.
 - [x] **RTL and complex scripts in lyrics.** *(3.19: RTL fill and boxes; chrome mirroring waits for translations. Not seen on a watch)* Right-to-left line layout, bidi isolation per

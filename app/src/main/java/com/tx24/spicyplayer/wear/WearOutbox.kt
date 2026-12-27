@@ -1,8 +1,9 @@
 package com.tx24.spicyplayer.wear
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -32,9 +33,9 @@ internal class WearOutbox(private val scope: CoroutineScope, private val onFailu
             val (slot, send) = next() ?: return
             try {
                 send()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                // A cancelled Play services call throws a cancellation too: only this worker's own ends it.
+                currentCoroutineContext().ensureActive()
                 onFailure(slot, error)
             }
         }
