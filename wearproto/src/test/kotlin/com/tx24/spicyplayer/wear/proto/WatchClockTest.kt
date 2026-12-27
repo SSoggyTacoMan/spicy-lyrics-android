@@ -32,6 +32,30 @@ class WatchClockTest {
         assertEquals(200L, sync.bestRttMs)
     }
 
+    @Test fun `setting the phone's clock keeps what the pings measured`() {
+        val sync = ClockSync()
+        fun heard(atPhone: Long, wall: Long, watch: Long) = sync.onWallClock(WearClock("k", 0L, atPhone, wall, 1f, true, true, 0), watch, 100_000_000L + watch)
+        heard(atPhone = 5_000_000, wall = 100_000_000, watch = 1_000_000)
+        sync.onPong(sentWatchMs = 1_000_000, phoneMs = 5_000_010, receivedWatchMs = 1_000_020)
+        // A minute on, and an hour ahead: the phone never restarted.
+        heard(atPhone = 5_060_000, wall = 103_660_000, watch = 1_060_000)
+        assertEquals(4_000_000L, sync.offsetMs)
+        assertTrue(sync.measured)
+    }
+
+    @Test fun `a clock from before the phone restarted, read late, changes nothing`() {
+        val sync = ClockSync()
+        fun heard(atPhone: Long, wall: Long) = sync.onWallClock(WearClock("k", 0L, atPhone, wall, 1f, true, true, 0), 1_000_000L, 100_000_000L)
+        heard(atPhone = 60_000, wall = 100_000_000)
+        // Not measured yet, and then measured: neither gives way to the watch's kept copy.
+        heard(atPhone = 5_000_000, wall = 99_000_000)
+        assertEquals(-940_000L, sync.offsetMs)
+        sync.onPong(sentWatchMs = 1_000_000, phoneMs = 60_010, receivedWatchMs = 1_000_020)
+        heard(atPhone = 30_000, wall = 99_000_000)
+        assertEquals(-940_000L, sync.offsetMs)
+        assertTrue(sync.measured)
+    }
+
     @Test fun `an answer held up from an earlier ping doesn't move the clock`() {
         val sync = ClockSync()
         sync.onPong(sentWatchMs = 0, phoneMs = 10_030, receivedWatchMs = 60)

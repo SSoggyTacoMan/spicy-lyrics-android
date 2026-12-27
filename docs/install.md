@@ -84,7 +84,7 @@ A watch can't open an APK by itself, so it's installed from a computer with [adb
 3. Run `adb -s <that address> install -r spicy-lyrics-wear-vX.Y.Z.apk`.
 4. Open Spicy Lyrics on the watch while a song plays on the phone. Turn debugging off again when you're done.
 
-The app's own updates cover only the phone, so repeat step 3 for the watch when you update.
+The app's own updates cover only the phone, so to update the watch, turn both debugging switches back on, run `adb connect` again (the address may have changed) and repeat step 3.
 
 ## Supported music apps
 

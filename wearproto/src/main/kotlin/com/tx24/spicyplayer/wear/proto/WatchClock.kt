@@ -20,7 +20,7 @@ class ClockSync {
 
     private val samples = ArrayDeque<Sample>()
     private var wallOffsetMs: Long? = null
-    private var phoneBootWallMs: Long? = null
+    private var last: WearClock? = null
 
     private val best: Sample?
         get() {
@@ -47,12 +47,17 @@ class ClockSync {
         samples.removeAll { receivedWatchMs - it.atMs > MAX_AGE_MS }
     }
 
-    /** A wall-clock estimate from a [WearClock], used until a ping answers. */
+    /** A wall-clock estimate from a [WearClock], used until a ping answers. One older than the last says nothing new. */
     fun onWallClock(clock: WearClock, watchElapsedMs: Long, watchWallMs: Long) {
+        if (!clock.supersedes(last)) return
         val phoneBoot = clock.phoneWallMs - clock.atPhoneMs
-        // The phone restarted, and its clock with it: what was measured before says nothing now.
-        if (phoneBootWallMs?.let { abs(phoneBoot - it) >= REBOOT_MS } == true) samples.clear()
-        phoneBootWallMs = phoneBoot
+        // The phone restarted, and what was measured before says nothing now. Its start moves on the
+        // wall clock, as it does when the clock is set, and its time since then falls behind, as a
+        // clock held up on the way does: only a restart does both.
+        val moved = last?.let { abs(phoneBoot - (it.phoneWallMs - it.atPhoneMs)) >= REBOOT_MS } == true
+        val behind = best?.let { watchElapsedMs + it.offsetMs - clock.atPhoneMs >= REBOOT_MS } == true
+        if (moved && behind) samples.clear()
+        last = clock
         val watchBoot = watchWallMs - watchElapsedMs
         wallOffsetMs = watchBoot - phoneBoot
     }
@@ -60,7 +65,7 @@ class ClockSync {
     fun reset() {
         samples.clear()
         wallOffsetMs = null
-        phoneBootWallMs = null
+        last = null
     }
 
     companion object {
@@ -69,7 +74,7 @@ class ClockSync {
         const val MAX_AGE_MS = 60 * 60_000L
         /** How far the two clocks may wander apart between samples. */
         private const val DRIFT_MS = 20L
-        /** The phone's start moving by this much on its wall clock is a restart, not the clock being set right. */
+        /** Smaller jumps are the clocks being kept right; a restart takes longer. */
         private const val REBOOT_MS = 10_000L
     }
 }
