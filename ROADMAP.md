@@ -452,6 +452,11 @@ On branch `mobile/watch-parity`, after #17 (the phone polish, with #16) was merg
   one button at the foot, touch areas of 48 dp, room between everything, nothing that shifts. More room
   between the lyrics' lines too. The settings are a short menu with a page for each subject. Break dots had grown with the space between lines and were larger
   than the text; they're the phone's size now.
+- **Tried on the Galaxy Watch 6 with Spotify on the Pixel 9** (the build before the last layout): play, pause,
+  next, previous and the next song's name work. Dragging the ring always sought to where the drag began;
+  fixed (`RingScrub`), not yet tried again there. Still to try on the watch: the last layout, seek,
+  translations, ambient, startup time (a release-like build), settings both ways, the font, volume,
+  buffering, lookup steps and loudness.
 - **Motion set to None no longer flashes.** Words lit whole and lines swapped in one frame, up to 0.75 s early.
 - **The thread at 10-20% of a core** (section 9) was the moving background following the animated cover, blurring
   12 frames a second at 128 px. At 64 px it looks the same: on a Pixel 9's big core a frame went from 2.8 to
