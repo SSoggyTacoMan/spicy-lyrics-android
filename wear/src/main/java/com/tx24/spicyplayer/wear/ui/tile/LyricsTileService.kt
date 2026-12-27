@@ -68,15 +68,15 @@ class LyricsTileService : TileService() {
     private fun quietSince(repository: WatchRepository): String? {
         val clock = repository.cachedClock()?.takeIf { it.key == repository.cachedTrack()?.key } ?: return null
         val age = System.currentTimeMillis() - clock.phoneWallMs
-        return if (age > STALE_MS) "Last synced ${WearNotices.ago(age)}" else null
+        return if (age > STALE_MS) getString(R.string.tile_last_synced, WearNotices.ago(age)) else null
     }
 
     /** Why there's no line for the song yet, when the phone has said. */
     private fun waiting(repository: WatchRepository): String? {
         val lyrics = repository.cachedLyrics()?.takeIf { it.key == repository.cachedTrack()?.key }
         return when (lyrics?.status) {
-            WearStatus.LOOKING -> "Looking for lyrics\u2026"
-            WearStatus.NO_LYRICS -> "No lyrics for this one"
+            WearStatus.LOOKING -> getString(R.string.tile_looking)
+            WearStatus.NO_LYRICS -> getString(R.string.tile_no_lyrics)
             else -> null
         }
     }
@@ -104,7 +104,7 @@ class LyricsTileService : TileService() {
             )
             .build()
         val main = LayoutElementBuilders.Text.Builder()
-            .setText(line ?: waiting ?: if (title != null) "Tap for the lyrics" else "Play something")
+            .setText(line ?: waiting ?: getString(if (title != null) R.string.tile_tap else R.string.tile_play_something))
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder()
                     .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
@@ -180,6 +180,12 @@ class LyricsTileService : TileService() {
             .setModifiers(
                 ModifiersBuilders.Modifiers.Builder()
                     .setClickable(clickable)
+                    .setSemantics(
+                        ModifiersBuilders.Semantics.Builder()
+                            .setRole(ModifiersBuilders.SEMANTICS_ROLE_BUTTON)
+                            .setContentDescription(getString(if (playing) R.string.tile_pause else R.string.tile_play))
+                            .build(),
+                    )
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
                             .setColor(ColorBuilders.argb(0xFF2A2C31.toInt()))

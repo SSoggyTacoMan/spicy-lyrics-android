@@ -1,11 +1,15 @@
 package com.tx24.spicyplayer.wear
 
+import com.tx24.spicyplayer.wear.proto.WearFailure
+import com.tx24.spicyplayer.wear.proto.WearFailureReason
 import com.tx24.spicyplayer.wear.proto.WearLookupRequest
 import com.tx24.spicyplayer.wear.proto.WearLyrics
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -45,8 +49,16 @@ internal class WatchLookups(
         }
         val lookup = Running(mutableSetOf(nodeId))
         running[song] = lookup
-        lookup.job = scope.launch(start = CoroutineStart.LAZY) { finish(song, lookup, resolve(request)) }
+        lookup.job = scope.launch(start = CoroutineStart.LAZY) { finish(song, lookup, answerTo(request)) }
         lookup.job.start()
+    }
+
+    /** A lookup that breaks is a failed one: left unanswered, the song could never be asked for again. */
+    private suspend fun answerTo(request: WearLookupRequest): WearLyrics = try {
+        resolve(request)
+    } catch (error: Exception) {
+        currentCoroutineContext().ensureActive()
+        WearLyrics(request.key, WearStatus.FAILED, failure = WearFailure(WearFailureReason.UNKNOWN))
     }
 
     /** The watch closed: nothing it asked for is wanted. */

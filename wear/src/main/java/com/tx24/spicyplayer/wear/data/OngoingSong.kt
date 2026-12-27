@@ -46,9 +46,9 @@ internal object OngoingSong {
         val manager = NotificationManagerCompat.from(context)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, context.getString(R.string.ongoing_channel), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
-                    description = "The song the lyrics are following"
+                    description = context.getString(R.string.ongoing_channel_about)
                 },
             )
         }
@@ -61,13 +61,13 @@ internal object OngoingSong {
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.tile_icon)
             .setContentTitle(title)
-            .setContentText(artist?.takeIf { it.isNotBlank() } ?: "Spicy Lyrics")
+            .setContentText(artist?.takeIf { it.isNotBlank() } ?: context.getString(R.string.app_name))
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(tap)
         val status = Status.Builder()
-            .addTemplate(if (playing) "Playing on your phone" else "Paused")
+            .addTemplate(context.getString(if (playing) R.string.ongoing_playing else R.string.ongoing_paused))
             .build()
         OngoingActivity.Builder(context, ID, builder)
             .setStaticIcon(R.drawable.tile_icon)

@@ -30,11 +30,11 @@ import com.tx24.spicyplayer.wear.settings.WearSettings
  * A complication repaints on its own schedule, so it shows what the phone last said.
  */
 class NowPlayingComplicationService : SuspendingComplicationDataSourceService() {
-    override fun getPreviewData(type: ComplicationType): ComplicationData? = build(type, "Spicy Lyrics", "Midnight City", null, 0.35f)
+    override fun getPreviewData(type: ComplicationType): ComplicationData? = build(type, getString(R.string.app_name), "Midnight City", null, 0.35f)
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         val repository = WatchRepository.of(this)
-        val track = repository.cachedTrack() ?: return build(request.complicationType, "Spicy Lyrics", null, null, null)
+        val track = repository.cachedTrack() ?: return build(request.complicationType, getString(R.string.app_name), null, null, null)
         val lyrics = repository.cachedLyrics()?.takeIf { it.key == track.key }
         val clock = repository.cachedClock()?.takeIf { it.key == track.key }
         val position = clock?.let { c ->
@@ -72,25 +72,27 @@ class NowPlayingComplicationService : SuspendingComplicationDataSourceService() 
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val text = PlainComplicationText.Builder(title).build()
+        val description = PlainComplicationText.Builder(artist?.let { getString(R.string.song_by, title, it) } ?: title).build()
         return when (type) {
             ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(
                 text = text,
-                contentDescription = PlainComplicationText.Builder("$title${artist?.let { " by $it" } ?: ""}").build(),
+                contentDescription = description,
             ).setTapAction(tap).build()
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
                 text = PlainComplicationText.Builder(listOfNotNull(artist, line?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { title }).build(),
-                contentDescription = PlainComplicationText.Builder("$title${artist?.let { " by $it" } ?: ""}").build(),
+                contentDescription = description,
             ).setTitle(text).setTapAction(tap).build()
             // The app's mark in one tint, for watch faces that draw complications monochrome.
             ComplicationType.MONOCHROMATIC_IMAGE -> MonochromaticImageComplicationData.Builder(
                 MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.tile_icon)).build(),
-                PlainComplicationText.Builder("$title${artist?.let { " by $it" } ?: ""}").build(),
+                description,
             ).setTapAction(tap).build()
             // The song's progress as a ring or arc, where the face has room for a value.
+            // A value alone is refused: it must come with a text, a title or a picture.
             ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(
                 ((progress ?: 0f) * 100f).coerceIn(0f, 100f), 0f, 100f,
-                PlainComplicationText.Builder("$title${artist?.let { " by $it" } ?: ""}").build(),
-            ).setTapAction(tap).build()
+                description,
+            ).setText(text).setTapAction(tap).build()
             else -> null
         }
     }

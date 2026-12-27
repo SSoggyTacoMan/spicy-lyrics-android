@@ -5,23 +5,35 @@ import kotlin.math.abs
 /**
  * The offset between the watch's and the phone's `elapsedRealtime`, measured by pings: the phone
  * stamps its time on the answer, and the ping's round trip bounds the error. The sample with the
- * shortest round trip among the last few wins, since Bluetooth's delay comes in bursts.
+ * shortest round trip among the last few wins, since Bluetooth's delay comes in bursts. An answer
+ * can also be an earlier ping's, held up on the way and timed against the wrong one: samples that
+ * can't both be true are settled by how many others bear each out.
  *
  * Until a ping has answered, the offset comes from the wall clocks (both synced to the network,
  * usually within tens of milliseconds).
  */
 class ClockSync {
-    private data class Sample(val offsetMs: Long, val rttMs: Long, val atMs: Long)
+    private data class Sample(val offsetMs: Long, val rttMs: Long, val atMs: Long) {
+        /** Half the round trip either way is where the offset can be. */
+        fun agrees(other: Sample) = abs(offsetMs - other.offsetMs) <= (rttMs + other.rttMs) / 2 + DRIFT_MS
+    }
 
     private val samples = ArrayDeque<Sample>()
     private var wallOffsetMs: Long? = null
+    private var phoneBootWallMs: Long? = null
+
+    private val best: Sample?
+        get() {
+            val trusted = samples.maxByOrNull { sample -> samples.count(sample::agrees) } ?: return null
+            return samples.filter(trusted::agrees).minByOrNull { it.rttMs }
+        }
 
     /** phone elapsed = watch elapsed + [offsetMs]; null before anything's known. */
     val offsetMs: Long?
-        get() = samples.minByOrNull { it.rttMs }?.offsetMs ?: wallOffsetMs
+        get() = best?.offsetMs ?: wallOffsetMs
 
     /** The best round trip measured, for the debug page. */
-    val bestRttMs: Long? get() = samples.minByOrNull { it.rttMs }?.rttMs
+    val bestRttMs: Long? get() = best?.rttMs
 
     val measured: Boolean get() = samples.isNotEmpty()
 
@@ -38,6 +50,9 @@ class ClockSync {
     /** A wall-clock estimate from a [WearClock], used until a ping answers. */
     fun onWallClock(clock: WearClock, watchElapsedMs: Long, watchWallMs: Long) {
         val phoneBoot = clock.phoneWallMs - clock.atPhoneMs
+        // The phone restarted, and its clock with it: what was measured before says nothing now.
+        if (phoneBootWallMs?.let { abs(phoneBoot - it) >= REBOOT_MS } == true) samples.clear()
+        phoneBootWallMs = phoneBoot
         val watchBoot = watchWallMs - watchElapsedMs
         wallOffsetMs = watchBoot - phoneBoot
     }
@@ -45,12 +60,17 @@ class ClockSync {
     fun reset() {
         samples.clear()
         wallOffsetMs = null
+        phoneBootWallMs = null
     }
 
     companion object {
         const val MAX_SAMPLES = 8
         const val MAX_RTT_MS = 2_000L
         const val MAX_AGE_MS = 60 * 60_000L
+        /** How far the two clocks may wander apart between samples. */
+        private const val DRIFT_MS = 20L
+        /** The phone's start moving by this much on its wall clock is a restart, not the clock being set right. */
+        private const val REBOOT_MS = 10_000L
     }
 }
 
