@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.tx24.spicyplayer.R
 import com.tx24.spicyplayer.ui.components.LocalUiAnimations
 import com.tx24.spicyplayer.ui.theme.SpicyMotion
 
@@ -47,6 +47,14 @@ import com.tx24.spicyplayer.ui.theme.SpicyMotion
  */
 @Stable
 class PlayingOn(val text: String, val short: String, val headerAlpha: (() -> Float)?, val onOpen: () -> Unit)
+
+/** The device line for [device]; "Spotify Connect" when Spotify doesn't name one. */
+internal fun playingOn(device: String, headerAlpha: (() -> Float)?, onOpen: () -> Unit) = PlayingOn(
+    text = device.ifBlank { "Spotify Connect" },
+    short = device.ifBlank { "Spotify Connect" },
+    headerAlpha = headerAlpha,
+    onOpen = onOpen,
+)
 
 /** The line to show now; null when the music isn't on another device, or the line is off. */
 @Stable
@@ -98,10 +106,16 @@ internal fun PlayingOnLine(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             val color = Color.White.copy(alpha = 0.6f)
-            Icon(Icons.Rounded.Devices, null, Modifier.size(with(LocalDensity.current) { (size * 1.15f).toDp() }), tint = color)
+            Icon(
+                painterResource(R.drawable.spotify_icon_white),
+                contentDescription = "Spotify",
+                modifier = Modifier.size(with(LocalDensity.current) { (size * 0.95f).toDp() }),
+                tint = color,
+            )
             var tight by remember(shown) { mutableStateOf(false) }
             Text(
                 if (tight) shown.short else shown.text,
+                modifier = Modifier.weight(1f, fill = false),
                 style = style.copy(fontSize = size, lineHeight = size * 1.3f, color = color),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

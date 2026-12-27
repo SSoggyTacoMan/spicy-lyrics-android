@@ -203,8 +203,8 @@ import com.tx24.spicyplayer.ui.nowplaying.MotionCoverQuery
 import com.tx24.spicyplayer.ui.nowplaying.IdleNotice
 import com.tx24.spicyplayer.ui.nowplaying.LocalPlayingOn
 import com.tx24.spicyplayer.ui.nowplaying.NowPlayingInfo
-import com.tx24.spicyplayer.ui.nowplaying.PlayingOn
 import com.tx24.spicyplayer.ui.nowplaying.PlayingOnState
+import com.tx24.spicyplayer.ui.nowplaying.playingOn
 import com.tx24.spicyplayer.ui.nowplaying.CoverStage
 import com.tx24.spicyplayer.ui.nowplaying.CoverStageDock
 import com.tx24.spicyplayer.ui.nowplaying.SlidingAlignment
@@ -1197,11 +1197,7 @@ private fun LyricsApp(
                             landscape -> { { controlsShown } }
                             else -> null
                         }
-                        PlayingOn(
-                            text = if (device.isBlank()) "Spotify Connect" else "Spotify Connect · $device",
-                            short = device.ifBlank { "Spotify Connect" },
-                            headerAlpha = headerAlpha,
-                        ) {
+                        playingOn(device, headerAlpha) {
                             whenUnlocked {
                                 settingsPages = listOf(SettingsPage.Advanced, SettingsPage.SpotifyRemote)
                                 showSettings = true
