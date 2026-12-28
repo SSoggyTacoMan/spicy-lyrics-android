@@ -112,6 +112,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import com.tx24.spicyplayer.lyrics.spicy.RenderConfig
 import com.tx24.spicyplayer.lyrics.spicy.ScrollConfig
@@ -2337,19 +2338,23 @@ private fun LyricsPanel(
     }
     val live by rememberUpdatedState(liveSong)
     Box(modifier) {
-        LyricsPanelContent(
-            page.lyrics, { turn.timeMs(live(), currentTimeMs) }, { if (live() == page.song) onSeek(it) }, page.romanize, isPlaying,
-            activeLineTopPx, centredLiftPx, noticeBottomPx,
-            viewState, pinnedFooter, maskBottomPx, config, fontSizeScale, noticeActions,
-            Modifier.fillMaxSize().graphicsLayer { alpha = turn.alpha },
-            maskScale = maskScale,
-            translation = page.translation,
-            translationMode = translationMode,
-            romanizationMode = romanizationMode,
-            textCredits = textCredits,
-            romanizationCredit = page.romanizationCredit,
-            visible = visible,
-        )
+        // A song's own view: it keeps what it shows until newer lyrics are measured, which is right for a
+        // better source and wrong for the next song, whose first moments would show the last one's lines.
+        key(page.song) {
+            LyricsPanelContent(
+                page.lyrics, { turn.timeMs(live(), currentTimeMs) }, { if (live() == page.song) onSeek(it) }, page.romanize, isPlaying,
+                activeLineTopPx, centredLiftPx, noticeBottomPx,
+                viewState, pinnedFooter, maskBottomPx, config, fontSizeScale, noticeActions,
+                Modifier.fillMaxSize().graphicsLayer { alpha = turn.alpha },
+                maskScale = maskScale,
+                translation = page.translation,
+                translationMode = translationMode,
+                romanizationMode = romanizationMode,
+                textCredits = textCredits,
+                romanizationCredit = page.romanizationCredit,
+                visible = visible,
+            )
+        }
         AnimatedVisibility(
             visible = loading && slow,
             enter = fadeIn(tween(200, easing = CssEaseOut)),
