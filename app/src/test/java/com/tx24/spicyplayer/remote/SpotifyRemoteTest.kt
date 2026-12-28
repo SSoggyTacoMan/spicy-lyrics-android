@@ -2,6 +2,7 @@ package com.tx24.spicyplayer.remote
 
 import android.app.Application
 import android.os.Looper
+import android.os.SystemClock
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -94,14 +95,26 @@ class SpotifyRemoteTest {
         assertEquals(asked, spotify.requests.size)
     }
 
-    /** Lets [millis] pass on the main looper in small steps, giving the network a moment after each. */
+    /** Lets [millis] pass on the main looper in small steps, settling each poll before moving time on. */
     private fun advance(millis: Long, stepMs: Long = 100) {
         var left = millis
         while (left > 0) {
             val step = minOf(stepMs, left)
             main.idleFor(Duration.ofMillis(step))
-            Thread.sleep(2)
+            awaitSettled()
             left -= step
+        }
+    }
+
+    /** Waits for a due poll's answer to be handled and the next one scheduled, without moving the clock. */
+    private fun awaitSettled() {
+        val giveUp = System.nanoTime() + 5_000_000_000
+        while (true) {
+            main.idle()
+            val next = main.nextScheduledTaskTime
+            if (next > Duration.ofMillis(SystemClock.uptimeMillis())) return
+            check(System.nanoTime() < giveUp) { "the answer never scheduled the next poll" }
+            Thread.yield()
         }
     }
 
@@ -121,9 +134,9 @@ class SpotifyRemoteTest {
         until("following", stepMs = 1) { (link as? RemoteLink.Connected)?.song != null }
         advance(70_000)
         val before = spotify.requests.count { it.method == "GET" }
-        advance(7_000)
+        advance(11_000)
         val asked = spotify.requests.count { it.method == "GET" } - before
-        assertTrue("expected at most one poll in 7 s of a long pause, got $asked", asked <= 1)
+        assertTrue("expected one or two polls in 11 s of a long pause, got $asked", asked in 1..2)
     }
 
     @Test fun aLostConnectionKeepsTheSongUntilItsEnd() {
