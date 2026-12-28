@@ -137,6 +137,9 @@ object RomanizationService {
      */
     private fun capitalized(original: List<String>, texts: List<String>): List<String> {
         var starts = true
+        // The whole line, since a syllable may hold only one dot of an ellipsis.
+        val line = texts.joinToString("").toCharArray()
+        var offset = 0
         return texts.mapIndexed { i, text ->
             val written = LATIN_WORDS.findAll(original[i]).map { it.value }.toSet()
             // Text left as it was isn't romanized, and a capital would pass for it.
@@ -152,10 +155,11 @@ object RomanizationService {
                         if (String(chars, from, to - from) !in written) chars[at] = c.uppercaseChar()
                     }
                     starts = false
-                } else if (endsSentence(chars, at)) {
+                } else if (endsSentence(line, offset + at)) {
                     starts = true
                 }
             }
+            offset += text.length
             String(chars)
         }
     }
