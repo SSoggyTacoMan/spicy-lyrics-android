@@ -63,6 +63,9 @@ internal class LyricsStage {
 
     /** Counts the times the screen came up: each names the song again. */
     var opened by mutableIntStateOf(0)
+
+    /** The app has been open long enough for the last song, or the phone, to have been heard. */
+    var settled by mutableStateOf(false)
     /** The song and the opening that have been named already. */
     var introduced: Pair<String, Int>? = null
 

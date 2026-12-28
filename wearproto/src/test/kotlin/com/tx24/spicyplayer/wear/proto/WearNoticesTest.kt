@@ -39,4 +39,10 @@ class WearNoticesTest {
         assertEquals("3 h ago", WearNotices.ago(3 * 3_600_000L + 5))
         assertEquals("over a day ago", WearNotices.ago(90_000_000))
     }
+
+    @Test fun `a phone that has just gone isn't said to have synced just now`() {
+        assertEquals("Phone not connected", WearNotices.away(null))
+        assertEquals("Phone not connected", WearNotices.away(59_999))
+        assertEquals("Phone not connected \u00b7 synced 2 min ago", WearNotices.away(150_000))
+    }
 }

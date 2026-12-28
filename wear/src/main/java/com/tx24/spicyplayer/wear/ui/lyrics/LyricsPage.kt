@@ -104,8 +104,15 @@ internal fun LyricsPage(
             retrying = false
         }
     }
+    // The app opens before the song it kept has been read or the phone has answered: with no song yet,
+    // that isn't a phone that's missing or a player that's silent. The first run says its steps at once.
+    LaunchedEffect(Unit) {
+        delay(SETTLED_AFTER_MS)
+        stage.settled = true
+    }
+    val opening = track == null && !stage.settled && settings.onboarded && !state.phoneOff
     var stuck by remember { mutableStateOf(false) }
-    val onItsWay = kind == LyricsKind.NOTICE && (retrying || noticeFor(state, settings.onboarded) == null)
+    val onItsWay = kind == LyricsKind.NOTICE && (retrying || opening || noticeFor(state, settings.onboarded) == null)
     LaunchedEffect(onItsWay, track?.key) {
         stuck = false
         if (onItsWay) {
@@ -113,7 +120,7 @@ internal fun LyricsPage(
             stuck = true
         }
     }
-    val message = if (kind == LyricsKind.NOTICE && !retrying) noticeFor(state, settings.onboarded, stuck) else null
+    val message = if (kind == LyricsKind.NOTICE && !retrying && !opening) noticeFor(state, settings.onboarded, stuck) else null
     // Lyrics that are here but still being laid out count as on their way too.
     val loading = message == null && (kind == LyricsKind.NOTICE || kind == LyricsKind.SYNCED && !ready)
     val dots = remember { Animatable(0f) }
@@ -264,10 +271,18 @@ internal fun LyricsPage(
                 .padding(top = metrics.safeTopDp.dp * 1.15f, end = metrics.diameterDp.dp * 0.14f)
                 .size(width = 8.dp, height = 10.dp),
         )
-        // Lyrics kept from before the phone went: say so, rather than pass them off as live.
-        val lost = !state.connected && state.source == WatchSource.PHONE && !repository.demo && kind != LyricsKind.NOTICE
+        // Lyrics kept from before the phone went: say so, rather than pass them off as live. Not at
+        // once: the app opens before it has heard from the phone, and a link drops for a moment.
+        val away = !state.connected && state.source == WatchSource.PHONE && !repository.demo && kind != LyricsKind.NOTICE
+        var lost by remember { mutableStateOf(false) }
+        LaunchedEffect(away) {
+            lost = false
+            if (!away) return@LaunchedEffect
+            delay(LOST_AFTER_MS)
+            lost = true
+        }
         val note = when {
-            lost -> "Phone not connected" + state.clock?.let { " \u00b7 synced ${WearNotices.ago(System.currentTimeMillis() - it.phoneWallMs)}" }.orEmpty()
+            lost -> WearNotices.away(state.clock?.let { System.currentTimeMillis() - it.phoneWallMs })
             hint -> "Tap a line to play from it. Hold for settings."
             else -> null
         }
@@ -294,5 +309,8 @@ private const val NOTICE_AFTER_MS = 900L
 /** How long "Try again" shows the dots, whatever is heard meanwhile. */
 private const val RETRY_MS = 4_000L
 private const val HINT_MS = 5_000L
+private const val SETTLED_AFTER_MS = 4_000L
+/** How long the phone is out of reach before the lyrics say so. */
+private const val LOST_AFTER_MS = 8_000L
 /** A rightward swipe this far on the lyrics page dismisses the app. */
 private const val DISMISS_SWIPE_DP = 56f

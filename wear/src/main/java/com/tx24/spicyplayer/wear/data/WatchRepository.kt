@@ -188,8 +188,11 @@ internal class WatchRepository private constructor(private val context: Context)
 
     /** The phone's [WearProtocol.VERSION]; 0 until it answers a HELLO, as older builds never do. */
     private var phoneProtocol = 0
+    private val told = context.getSharedPreferences("phone", Context.MODE_PRIVATE)
+    /** What [phoneProtocol] was the last time a phone said: the screen goes by it until this one does. */
+    private var lastProtocol = told.getInt(PROTOCOL, 0)
     private var helloTries = 0
-    /** Nothing has come back since the last HELLO: it goes again, a few times and ever later. */
+    /** The last HELLO hasn't been answered: it goes again, a few times and ever later. */
     private val helloAgain = object : Runnable {
         override fun run() {
             if (!listening) return
@@ -221,11 +224,11 @@ internal class WatchRepository private constructor(private val context: Context)
     private fun show() {
         val song = local?.takeIf { !demo }
         val shown = if (song == null) {
-            // What's known of the player and the song's loudness is for the song it came with.
+            // The song's loudness and queue are for the song they came with, as is most of the player's.
             val key = phone.track?.key
             phone.copy(
                 source = WatchSource.PHONE, watchAccess = playback.granted,
-                player = phone.player?.takeIf { it.key == key },
+                player = phone.player?.during(key),
                 energy = phone.energy?.takeIf { it.key == key },
                 queue = phone.queue?.takeIf { it.key == key },
             )
@@ -350,8 +353,9 @@ internal class WatchRepository private constructor(private val context: Context)
         }
         runCatching {
             val listener = MessageClient.OnMessageReceivedListener { event ->
-                // Whatever it is, the phone is there and knows this watch is open.
-                main.removeCallbacks(helloAgain)
+                // Whatever it is, the phone is there. Its HELLO goes on being asked for: a clock can
+                // still be on its way to the app as it was before it closed.
+                if (!phone.connected && !demo) phone = phone.copy(connected = true, phoneKnown = true)
                 when (event.path) {
                     WearPaths.CLOCK -> {
                         // Only a phone with the watch switched on sends one, should its hello have got lost.
@@ -451,7 +455,12 @@ internal class WatchRepository private constructor(private val context: Context)
 
     /** The phone answered a HELLO, or says it answers again after being switched back on. */
     private fun onPhoneHello(version: Int) {
+        main.removeCallbacks(helloAgain)
         phoneProtocol = version
+        if (version != lastProtocol) {
+            lastProtocol = version
+            told.edit().putInt(PROTOCOL, version).apply()
+        }
         phone = phone.copy(phoneProtocol = version)
         look?.let(::tellLook)
         // The phone's app started again while this one was open: it knows nothing of this watch yet.
@@ -476,6 +485,7 @@ internal class WatchRepository private constructor(private val context: Context)
     private fun onRefused(command: WearCommand) {
         val type = command.answered
         type?.let(::settle)
+        if (type == WearCommandType.HELLO) main.removeCallbacks(helloAgain)
         if (command.refusal == WearRefusal.DISABLED) {
             if (!phone.phoneOff) phone = phone.copy(phoneOff = true)
             local?.takeIf { it.lyrics.status == WearStatus.LOOKING }?.let { song ->
@@ -545,7 +555,7 @@ internal class WatchRepository private constructor(private val context: Context)
     }
 
     /** The phone reads what [WearProtocol.QUEUE] added. */
-    val phoneTakesQueue: Boolean get() = demo || phoneProtocol >= WearProtocol.QUEUE
+    val phoneTakesQueue: Boolean get() = demo || maxOf(phoneProtocol, lastProtocol) >= WearProtocol.QUEUE
 
     /** Plays the song [id] of the phone's queue. */
     fun playFromQueue(id: Long) {
@@ -1097,6 +1107,7 @@ internal class WatchRepository private constructor(private val context: Context)
         private const val TAG = "SpicyWear"
         /** How long the watch waits for the phone's answer to a LOOKUP before saying it failed. */
         private const val LOOKUP_TIMEOUT_MS = 20_000L
+        private const val PROTOCOL = "protocol"
         /** The same, once the phone has said it's looking. */
         private const val LOOKING_TIMEOUT_MS = 60_000L
         /** The states "Try again" has the phone look the song up from; null is lyrics that never came. */

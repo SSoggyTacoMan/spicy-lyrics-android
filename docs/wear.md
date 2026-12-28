@@ -101,7 +101,9 @@ comes by two roads, and the slower one would pull the song back.
 **Nothing runs for no one.** The bridge is silent until a watch app says hello. The phone's holder
 follows the player only while a lyric widget is placed or a watch app is open, and each watch counts
 as closed when it says bye or has been quiet for 55 s (`WearProtocol.OPEN_FOR_MS`, on a timer of its
-own). A hello nothing answers goes again after 1, 2, 4 and 8 s. Switching the watch off in the
+own). A hello goes again after 1, 2, 4 and 8 s until it's answered by a hello, whatever else the phone
+sends meanwhile; until then the screen goes by the version the phone last had. The lyrics say the phone isn't
+connected only once it has been out of reach for 8 s. Switching the watch off in the
 phone's settings stops all of it at once and tells an open watch, which says so.
 
 **Failures.** The phone keeps the reason the lyrics screen would show (`NoticeKind`) through
@@ -230,10 +232,11 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
   backdrop, and the whole-song measurement is skipped.
 - **The player** is the page to the right of the lyrics, and the same view opens over them on a tap. It's
   laid out on the circle: every part has its own place, measured from the centre as a share of the screen,
-  so a long name moves nothing. A white progress ring runs along the rim. Inside it: the song's name (one
-  line, rolling only when it's too long) and artist; play on a white disc dead centre, turning into pause,
+  so a long name moves nothing. A white progress ring runs along the rim. Inside it: the song's name
+  and artist, one line each; play on a white disc dead centre, turning into pause,
   with the phone's skip glyphs either side; one line under it, the device the music plays on when that isn't
   the phone, else the elapsed and total time (a tap swaps the length for what's left); and two buttons at the foot, the device and the queue (the settings over the lyrics, and with an older phone).
+  A song, artist or device whose name doesn't fit rolls sideways here, on the cover page and in the lyrics' strips (`RollingText`), and ends in an ellipsis with less motion asked for.
   The glass is smaller than the area that takes the touch, which is never under 48 dp. The glyphs and
   glass are copies of the phone's (`ui/theme/Glyphs.kt` and `ui/theme/SpicyChrome.kt` in `:wear`); keep
   them in step with `ui/controls/TransportGlyphs.kt` and `ui/theme/SpicyTokens.kt` in `:app`. Over the

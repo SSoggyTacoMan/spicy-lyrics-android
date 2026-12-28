@@ -66,6 +66,10 @@ object WearNotices {
         else -> "over a day ago"
     }
 
+    /** Under lyrics kept from a phone that's gone, last heard [ageMs] ago: how old they are only once that says something. */
+    fun away(ageMs: Long?): String =
+        "Phone not connected" + if (ageMs != null && ageMs >= 60_000L) " \u00b7 synced ${ago(ageMs)}" else ""
+
     const val OUT_OF_REACH = "Your phone is out of reach"
     const val NO_ANSWER = "Your phone didn't answer"
 }
