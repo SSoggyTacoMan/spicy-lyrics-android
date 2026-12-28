@@ -96,6 +96,8 @@ private fun AmbientLine(
         replaceTranslation = settings.translationMode == TranslationMode.Replace,
         replaceRomanization = settings.romanizationMode == RomanizationMode.Replace,
     ).orEmpty()
+    // A long line goes a size down and on over more rows, rather than losing its end.
+    val size = metrics.ambientSp.sp * if (text.length > LONG_AMBIENT_LINE) 0.84f else 1f
     Column(
         Modifier.fillMaxSize().padding(horizontal = metrics.diameterDp.dp * 0.105f),
         verticalArrangement = Arrangement.Center,
@@ -105,15 +107,18 @@ private fun AmbientLine(
             text = text.ifEmpty { "Spicy Lyrics" },
             color = Color.White,
             fontFamily = LyricsFont,
-            fontSize = metrics.ambientSp.sp,
+            fontSize = size,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
-            maxLines = 3,
+            maxLines = 5,
             overflow = TextOverflow.Ellipsis,
-            lineHeight = metrics.ambientSp.sp * 1.14f,
+            lineHeight = size * 1.14f,
         )
     }
 }
+
+/** About what three rows take at full size. */
+private const val LONG_AMBIENT_LINE = 44
 
 /** What the screen says when there are no lyrics to show. */
 @Composable

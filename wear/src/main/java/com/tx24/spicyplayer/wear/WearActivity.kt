@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.ambient.AmbientLifecycleObserver.AmbientLifecycleCallback
 import com.tx24.spicyplayer.wear.anim.AmbientShift
+import com.tx24.spicyplayer.wear.data.ButtonPresses
 import com.tx24.spicyplayer.wear.data.OngoingSong
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.proto.WatchSource
@@ -217,6 +219,20 @@ class WearActivity : ComponentActivity() {
         lessMotion.start()
         repository?.start()
         repository?.askForState()
+    }
+
+    private val buttonPresses = ButtonPresses()
+    private val pressesOver = Runnable { buttonPresses.settled()?.let { repository?.command(it) } }
+
+    /** A spare side button, where the watch has one the system doesn't keep ([ButtonPresses]). */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode !in KeyEvent.KEYCODE_STEM_1..KeyEvent.KEYCODE_STEM_3) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            buttonPresses.press(event.eventTime)
+            window.decorView.removeCallbacks(pressesOver)
+            window.decorView.postDelayed(pressesOver, ButtonPresses.WAIT_MS)
+        }
+        return true
     }
 
     /** The demo song can be asked for again while the screen is already up (debug builds only). */
