@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.wear.data
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -75,6 +76,7 @@ internal object OngoingSong {
      * Shows or updates the chip for [title] by [artist]; [playing] only changes the status line.
      * [staysMs]: gone by itself after this long, with the app closed.
      */
+    @SuppressLint("MissingPermission") // allowed() is that check.
     fun show(context: Context, title: String, artist: String?, playing: Boolean, staysMs: Long? = null) {
         if (staysMs == null) prefs(context).edit().putBoolean(LEFT, false).apply()
         if (!allowed(context)) return
@@ -113,6 +115,8 @@ internal object OngoingSong {
             .setTitle(context.getString(R.string.ongoing_title))
             .build()
             .apply(context)
+        // apply() only writes the chip into the builder: posting it is a step of its own.
+        manager.notify(ID, builder.build())
     }
 
     fun hide(context: Context) {

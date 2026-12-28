@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Opens the debug watch app's demo on a booted Wear OS emulator or watch and fails if any screen
-# crashes it: the lyrics, the transport, the settings and the untimed page. Sends no input.
+# crashes it: the lyrics, the transport, the settings and the untimed page, or if a song leaves no
+# now-playing chip for the watch face. Sends no input.
 #
 #   tools/wear_smoke.sh <adb-serial> <wear-debug.apk> [out-dir]
 #
@@ -56,6 +57,13 @@ show() {
 }
 
 show lyrics com.tx24.spicyplayer.wear.DEMO
+# With a song on the screen, the watch face must have the chip that leads back to the lyrics.
+posted="$(retry "${A[@]}" shell dumpsys notification)"
+if [[ $posted != *"NotificationRecord("*"pkg=$PKG "* ]]; then
+  echo "ongoing: the watch app posted no now-playing chip" >&2
+  exit 1
+fi
+echo "ongoing: ok"
 show loading com.tx24.spicyplayer.wear.DEMO --es status loading
 show failed com.tx24.spicyplayer.wear.DEMO --es status failed
 show transport com.tx24.spicyplayer.wear.DEMO --es open transport
