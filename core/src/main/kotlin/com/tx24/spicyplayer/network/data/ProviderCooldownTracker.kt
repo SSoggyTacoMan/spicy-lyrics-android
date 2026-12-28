@@ -34,16 +34,50 @@ class ProviderCooldownTracker @Inject constructor() {
     /** Why [sourceId] is resting, when its refusal said. */
     fun reason(sourceId: String): String? = deadlines[sourceId]?.reason
 
+    /** How often in a row each source has failed to answer at all. */
+    private val failures = ConcurrentHashMap<String, Int>()
+
+    /**
+     * [sourceId] is down: it couldn't be reached, or only had a server error to give. It rests a
+     * little, longer each time in a row, so songs don't all wait for it. The next answer from it
+     * ends that ([answered]).
+     */
+    fun down(sourceId: String, now: Instant, reason: String? = null) {
+        val times = failures.merge(sourceId, 1, Int::plus) ?: 1
+        val rest = DOWN_REST.multipliedBy(1L shl (times - 1).coerceAtMost(MAX_DOUBLINGS))
+        record(sourceId, now.plus(rest), reason)
+    }
+
+    fun answered(sourceId: String) {
+        failures.remove(sourceId)
+    }
+
+    /** The sources resting only for being down may be asked again now: someone asked for it. */
+    fun retryDown() {
+        failures.keys.toList().forEach { id ->
+            failures.remove(id)
+            deadlines.remove(id)
+        }
+    }
+
     fun clear(sourceId: String) {
         deadlines.remove(sourceId)
+        failures.remove(sourceId)
     }
 
     fun clearAll() {
         deadlines.clear()
+        failures.clear()
     }
 
     fun activeDeadlines(now: Instant = Instant.now()): Map<String, Instant> =
         deadlines.mapValues { it.value.until }.filterValues { it.isAfter(now) }
+
+    private companion object {
+        val DOWN_REST: Duration = Duration.ofMinutes(1)
+        /** Up to eight minutes. */
+        const val MAX_DOUBLINGS = 3
+    }
 }
 
 object RetryAfterParser {

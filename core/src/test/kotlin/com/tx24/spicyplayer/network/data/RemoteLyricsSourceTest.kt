@@ -512,6 +512,60 @@ class RemoteLyricsSourceTest {
     }
 
     @Test
+    fun `a source that is down rests a minute, longer each time, until it answers`() = runBlocking {
+        val calls = mutableListOf<String>()
+        var answer: ProviderResult = ProviderResult.Unavailable(ProviderFailureCategory.TIMEOUT, "timed out")
+        val tracker = ProviderCooldownTracker()
+        val flaky = object : RemoteLyricsProvider {
+            override val descriptor = descriptor("flaky", 10)
+            override suspend fun fetch(request: LyricsLookupRequest): ProviderResult = answer.also { calls += "flaky" }
+        }
+        val source = RemoteLyricsSource(setOf(flaky, provider("other", 20, result = ProviderResult.Hit(plain("lyrics")))), tracker)
+        var now = Instant.parse("2026-12-28T09:00:00Z")
+        suspend fun asked(afterSeconds: Long): Boolean {
+            now = now.plusSeconds(afterSeconds)
+            val before = calls.size
+            source.resolveLyrics(request, now = now)
+            return calls.size > before
+        }
+
+        assertTrue(asked(0))
+        assertEquals(false, asked(59))
+        assertTrue(asked(2))
+        // Down twice in a row: two minutes.
+        assertEquals(false, asked(61))
+        // Someone asked for it.
+        tracker.retryDown()
+        answer = ProviderResult.Miss
+        assertTrue(asked(1))
+        assertTrue(asked(1))
+        // Its answer started the count over.
+        answer = ProviderResult.Unavailable(ProviderFailureCategory.SERVER, "HTTP 503")
+        assertTrue(asked(1))
+        assertEquals(false, asked(59))
+        assertTrue(asked(2))
+    }
+
+    @Test
+    fun `with no source answering it is the network, and nothing rests`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val down = ProviderResult.Unavailable(ProviderFailureCategory.NETWORK, "no route")
+        val source = source(provider("one", 10, calls, down), provider("two", 20, calls, down))
+        repeat(2) { source.resolveLyrics(request) }
+        assertEquals(listOf("one", "one", "two", "two"), calls.sorted())
+    }
+
+    @Test
+    fun `asking for a source that is down leaves one that limits its callers alone`() {
+        val now = Instant.parse("2026-12-28T09:00:00Z")
+        val tracker = ProviderCooldownTracker()
+        tracker.record("limited", now.plusSeconds(60))
+        tracker.down("down", now)
+        tracker.retryDown()
+        assertEquals(setOf("limited"), tracker.activeDeadlines(now).keys)
+    }
+
+    @Test
     fun `cancellation is never converted into provider failure`() = runBlocking {
         val cancelling = object : RemoteLyricsProvider {
             override val descriptor = descriptor("cancel", 10)

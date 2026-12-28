@@ -211,6 +211,9 @@ class RemoteLyricsSource @Inject constructor(
         toAsk.firstOrNull()?.let(::ask)
         var fannedOut = toAsk.size <= 1
         startBlends()
+        // Sources that gave no answer at all, and whether any other did: with none, it's the network.
+        val down = mutableMapOf<String, ProviderResult.Unavailable>()
+        var reached = false
         // Not asked yet counts as still out: a relayed answer can land below sources the lead skipped.
         fun outstanding() = pending + waiting + toAsk.map { it.descriptor.id }.filter { it !in known }
         while (!settled(resolution, ranked(), outstanding())) {
@@ -234,7 +237,20 @@ class RemoteLyricsSource @Inject constructor(
             if (id in blendIds) {
                 blendResults[id] = result
             } else {
-                if (result is ProviderResult.CoolingDown) cooldowns.record(id, result.retryAt, result.reason)
+                when (result) {
+                    is ProviderResult.CoolingDown -> cooldowns.record(id, result.retryAt, result.reason)
+                    is ProviderResult.Unavailable -> if (result.category in DOWN) down[id] = result
+                    is ProviderResult.Hit, ProviderResult.Miss -> {
+                        reached = true
+                        cooldowns.answered(id)
+                    }
+                    else -> Unit
+                }
+                // At once: a song skipped before its lookup ends has still found them out.
+                if (reached) {
+                    down.forEach { (source, failed) -> cooldowns.down(source, now, failed.message) }
+                    down.clear()
+                }
                 known[id] = result
             }
             startBlends()
@@ -450,6 +466,8 @@ class RemoteLyricsSource @Inject constructor(
         const val LRCMUX_ID = "lrcmux"
         /** Whose answers [LyricsFurniture] tidies. */
         val FURNISHED = setOf("qq_music", "kugou", "kuwo", "netease")
+        /** Failures of the source itself, not of the question: it isn't asked again for a while. */
+        private val DOWN = setOf(ProviderFailureCategory.NETWORK, ProviderFailureCategory.TIMEOUT, ProviderFailureCategory.SERVER)
         /** Origin names (SpicyLyricsProvider.spicyOriginName) for Spicy Lyrics' own syncs. */
         val SPICY_OWN_ORIGINS = setOf("Spicy Lyrics", "Spicy Lyrics Community")
 

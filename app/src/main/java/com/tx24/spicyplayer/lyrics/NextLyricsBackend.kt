@@ -181,7 +181,9 @@ internal class NextLyricsBackend(context: Context, clientKey: String) {
         }
     }
 
+    /** "Try again" for [request]: its pick is dropped, and sources that were down are asked once more. */
     fun forget(request: LyricsLookupRequest, manualSpotifyId: String? = null) {
+        cooldowns.retryDown()
         cacheFile(request, manualSpotifyId).delete()
         // Genius's recent answers are kept in memory too, for its lyrics, romanization and translation alike.
         geniusPages.clear()
