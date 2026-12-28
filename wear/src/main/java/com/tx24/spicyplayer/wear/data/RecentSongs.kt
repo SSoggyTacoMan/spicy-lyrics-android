@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.wear.data
 
 import android.graphics.Bitmap
+import com.tx24.spicyplayer.platform.cutTo
 import com.tx24.spicyplayer.wear.proto.WearCodec
 import com.tx24.spicyplayer.wear.proto.WearQueue
 import com.tx24.spicyplayer.wear.proto.WearQueueItem
@@ -38,7 +39,7 @@ internal class RecentSongs(private val file: File, private val scope: CoroutineS
             }
             val known = _songs.value.firstOrNull { same(it, track.title, track.artist) }
             if (known != null && known === _songs.value.first() && (thumb == null || known.thumb != null)) return@launch
-            val song = WearQueueItem(0L, track.title.take(WearQueue.MAX_TEXT), track.artist.take(WearQueue.MAX_TEXT), thumb ?: known?.thumb)
+            val song = WearQueueItem(0L, track.title.cutTo(WearQueue.MAX_TEXT), track.artist.cutTo(WearQueue.MAX_TEXT), thumb ?: known?.thumb)
             _songs.value = merge(listOf(song), _songs.value)
             runCatching { file.replaceWith { it.write(WearCodec.encodeQueue(WearQueue(null, _songs.value))) } }
         }
@@ -48,7 +49,7 @@ internal class RecentSongs(private val file: File, private val scope: CoroutineS
         (newer + older).distinctBy { it.title.lowercase() to it.artist.lowercase() }.take(KEPT)
 
     private fun same(song: WearQueueItem, title: String, artist: String) =
-        song.title.equals(title.take(WearQueue.MAX_TEXT), ignoreCase = true) && song.artist.equals(artist.take(WearQueue.MAX_TEXT), ignoreCase = true)
+        song.title.equals(title.cutTo(WearQueue.MAX_TEXT), ignoreCase = true) && song.artist.equals(artist.cutTo(WearQueue.MAX_TEXT), ignoreCase = true)
 
     private companion object {
         const val KEPT = 20

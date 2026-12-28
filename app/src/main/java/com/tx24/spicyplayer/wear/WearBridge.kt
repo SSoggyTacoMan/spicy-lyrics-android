@@ -507,6 +507,11 @@ internal object WearBridge : WatchFeed {
         send(queue)
     }
 
+    /** The player's queue moved on with no watch to show it: the next one to open is sent the new one. */
+    fun forgetQueue() {
+        queue = null
+    }
+
     private fun send(queue: WearQueue) = tell("queue", WearPaths.QUEUE, state.value.queueNodes) { WearCodec.encodeQueue(queue) }
 
     /** Any thread: the watch's own lookups report from theirs. */

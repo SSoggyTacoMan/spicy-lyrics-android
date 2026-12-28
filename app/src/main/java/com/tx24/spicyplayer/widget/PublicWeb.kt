@@ -5,16 +5,18 @@ import okhttp3.OkHttpClient
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.UnknownHostException
 
 /**
  * Fetches addresses another app handed over, from the public web only. The host's name is checked
  * before, but a public name can point at the local network, so the addresses it resolves to are
- * checked too, by the connection that uses them. Redirects aren't followed: they'd skip the first check.
+ * checked too, by the connection that uses them. Redirects aren't followed, as they'd skip the first
+ * check, nor is a proxy used, which would look the name up itself and skip the second.
  */
 internal object PublicWeb {
     val client: OkHttpClient by lazy {
-        OkHttpClient.Builder().dns(PublicDns(Dns.SYSTEM)).followRedirects(false).followSslRedirects(false).build()
+        OkHttpClient.Builder().dns(PublicDns(Dns.SYSTEM)).proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false).build()
     }
 
     class PublicDns(private val dns: Dns) : Dns {

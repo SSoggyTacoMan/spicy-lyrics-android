@@ -300,7 +300,11 @@ internal fun TransportButton(
                 contentDescription = description
                 if (!enabled) disabled()
                 onClick { if (currentEnabled) currentOnClick(); true }
-                if (hold != null && enabled) onLongClick(hold.label) { currentHold?.start?.invoke() == true }
+                // A screen reader's long click has no finger to lift: the dial opens with it already up.
+                if (hold != null && enabled) onLongClick(hold.label) {
+                    val now = currentHold
+                    (now?.start?.invoke() == true).also { if (it) now?.end?.invoke() }
+                }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {

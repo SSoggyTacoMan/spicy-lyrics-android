@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.playback
 
+import com.tx24.spicyplayer.platform.cutTo
+
 /** What kind of thing the music comes out of, for its icon. Appended only: the ordinal travels to the watch. */
 enum class PlayingOnKind { OTHER, HEADPHONES, SPEAKER, COMPUTER, TV, CAR, PHONE }
 
@@ -46,7 +48,7 @@ data class PlayingOn(val name: String, val kind: PlayingOnKind = kindOf(name), v
         /** [name] tidied for the line; null for a blank one. */
         fun named(name: String?, kind: PlayingOnKind? = null, remote: Boolean = false): PlayingOn? {
             val tidy = name?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf(String::isNotEmpty) ?: return null
-            val short = if (tidy.length > MAX_NAME) tidy.take(MAX_NAME - 1).trimEnd() + "…" else tidy
+            val short = if (tidy.length > MAX_NAME) tidy.cutTo(MAX_NAME - 1).trimEnd() + "…" else tidy
             return PlayingOn(short, kind ?: kindOf(tidy), remote)
         }
     }

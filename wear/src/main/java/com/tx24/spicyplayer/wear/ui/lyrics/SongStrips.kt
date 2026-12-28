@@ -127,8 +127,8 @@ private fun StripPlate(first: String, second: String, cover: ImageBitmap?, actio
         Modifier
             .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(50))
             .glassPill()
-            .clearAndSetSemantics { contentDescription = "$first, $second" }
             .clickable(onClickLabel = action, role = Role.Button, onClick = onOpen)
+            .clearAndSetSemantics { contentDescription = "$first, $second" }
             .padding(start = d * 0.03f, end = d * 0.055f, top = d * 0.018f, bottom = d * 0.018f),
         verticalAlignment = Alignment.CenterVertically,
     ) {

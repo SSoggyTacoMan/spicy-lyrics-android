@@ -101,14 +101,20 @@ internal fun CoverPage(state: WatchRepository.State, repository: WatchRepository
         repository.command(WearCommandType.PLAY_PAUSE)
     }
     val currentToggle by rememberUpdatedState(::toggle)
+    fun rest() = scope.launch { slide.animateTo(0f, tween(240, easing = SpicyEase.Modal)) }
     fun change(next: Boolean) {
-        if (!controllable) return
+        // The song may have gone while the finger was on its cover.
+        if (!controllable) {
+            rest()
+            return
+        }
         if (settings.haptics) haptic.performHapticFeedback(WatchHaptics.Confirm)
+        val before = track.value
+        // Sent before the cover moves: another swipe cancels the animation, never the skip.
+        repository.command(if (next) WearCommandType.NEXT else WearCommandType.PREVIOUS)
         scope.launch {
-            val before = track.value
             val away = if (next) -1f else 1f
             slide.animateTo(away, tween(180, easing = SpicyEase.Standard))
-            repository.command(if (next) WearCommandType.NEXT else WearCommandType.PREVIOUS)
             // The next cover comes in from the other side once its song is on, or this one comes back.
             val changed = withTimeoutOrNull(NEW_SONG_MS) { snapshotFlow { track.value }.first { it != before } } != null
             if (changed) slide.snapTo(-away * 0.5f)
@@ -132,12 +138,12 @@ internal fun CoverPage(state: WatchRepository.State, repository: WatchRepository
                 detectHorizontalDragGestures(
                     onDragEnd = {
                         if (abs(slide.value) >= SWIPE_SHARE) currentChange(slide.value < 0f)
-                        else scope.launch { slide.animateTo(0f, tween(240, easing = SpicyEase.Modal)) }
+                        else rest()
                     },
-                    onDragCancel = { scope.launch { slide.animateTo(0f, tween(240)) } },
+                    onDragCancel = { rest() },
                 ) { change, drag ->
                     change.consume()
-                    scope.launch { slide.snapTo((slide.value + drag / size.width).coerceIn(-0.7f, 0.7f)) }
+                    if (controllable) scope.launch { slide.snapTo((slide.value + drag / size.width).coerceIn(-0.7f, 0.7f)) }
                 }
             },
     ) {

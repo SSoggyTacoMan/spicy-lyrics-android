@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.wear.proto
 
 import com.tx24.spicyplayer.lyrics.NoticeKind
+import com.tx24.spicyplayer.platform.cutTo
 import com.tx24.spicyplayer.playback.PlayingOn
 import kotlin.math.abs
 
@@ -265,7 +266,7 @@ data class WearQueue(val key: String?, val items: List<WearQueueItem> = emptyLis
                 items.take(MAX_ITEMS).map { item ->
                     val thumb = item.thumb?.takeIf { it.size <= left }
                     left -= thumb?.size ?: 0
-                    WearQueueItem(item.id, item.title.take(MAX_TEXT), item.artist.take(MAX_TEXT), thumb)
+                    WearQueueItem(item.id, item.title.cutTo(MAX_TEXT), item.artist.cutTo(MAX_TEXT), thumb)
                 },
                 playing,
             )
@@ -396,7 +397,7 @@ data class WearCommand(
             WearCommand(WearCommandType.LOOKUP, arg = durationMs.coerceAtLeast(0L), title = title, artist = artist)
 
         fun playSearch(title: String, artist: String = "") =
-            WearCommand(WearCommandType.PLAY_SEARCH, title = title.trim().take(WearQueue.MAX_TEXT), artist = artist.trim().take(WearQueue.MAX_TEXT))
+            WearCommand(WearCommandType.PLAY_SEARCH, title = title.trim().cutTo(WearQueue.MAX_TEXT), artist = artist.trim().cutTo(WearQueue.MAX_TEXT))
 
         fun ack(type: WearCommandType) = WearCommand(WearCommandType.ACK, arg = type.ordinal.toLong())
 

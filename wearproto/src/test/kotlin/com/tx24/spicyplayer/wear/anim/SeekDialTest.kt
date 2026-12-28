@@ -79,6 +79,15 @@ class SeekDialTest {
         assertEquals(Next.LEAVE, unused.lift(350L))
     }
 
+    @Test fun `opened and let go at once, as a screen reader does, it waits for the crown`() {
+        val dial = dial()
+        assertEquals(Next.WAIT, dial.lift(0L))
+        assertEquals(Next.WAIT, dial.idle(100L))
+        dial.step(10, 200L)
+        assertEquals(Next.SEEK, dial.idle(200L + SeekDial.CROWN_SETTLE_MS))
+        assertEquals(70_000L, dial.targetMs)
+    }
+
     @Test fun `left alone it closes, but never under a finger`() {
         val dial = dial()
         assertEquals(Next.WAIT, dial.idle(60_000L))

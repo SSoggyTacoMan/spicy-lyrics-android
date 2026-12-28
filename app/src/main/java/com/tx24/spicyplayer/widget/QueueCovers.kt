@@ -34,9 +34,11 @@ internal object QueueCovers {
 
     @Volatile private var loader: ImageLoader? = null
 
-    /** What a song's cover goes by; null when the player gives none. */
-    fun keyOf(song: MediaDescription): String = song.iconUri?.toString()
-        ?: if (song.iconBitmap != null) "${song.title}\u001f${song.subtitle}" else ""
+    /** What a song's cover goes by, from what [cover] makes it of: the picture first, then the address. Empty with neither. */
+    fun keyOf(song: MediaDescription): String = when {
+        song.iconBitmap != null -> "${song.title}\u001f${song.subtitle}\u001f${song.iconUri ?: ""}"
+        else -> song.iconUri?.toString().orEmpty()
+    }
 
     /**
      * Whether [uri], which another app handed over, is a cover to fetch: a web address by name, or a

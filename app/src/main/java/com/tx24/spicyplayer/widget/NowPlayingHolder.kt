@@ -608,7 +608,10 @@ internal object NowPlayingHolder {
         nextAfter = controller?.playbackState?.activeQueueItemId
         nextFrom = controller?.sessionToken
         if (!WearBridge.wanted) {
+            // Read when a watch opens: what it was told before may be long out of date.
             next = null
+            nextAfter = null
+            forgetQueue()
             return
         }
         val queue = runCatching { controller?.queue }.getOrNull().orEmpty()
@@ -617,6 +620,12 @@ internal object NowPlayingHolder {
             item.title?.toString()?.takeIf(String::isNotBlank)?.let { it to item.subtitle?.toString().orEmpty() }
         }
         if (WearBridge.state.value.queueNodes.isNotEmpty()) sendQueue(queue.drop(at.coerceAtLeast(0)).take(WearQueue.MAX_ITEMS), playing = at >= 0)
+        else forgetQueue()
+    }
+
+    private fun forgetQueue() {
+        queueJob?.cancel()
+        WearBridge.forgetQueue()
     }
 
     /** The queue for the watch: its names at once, and again with the covers once those are read. */
@@ -982,7 +991,8 @@ internal object NowPlayingHolder {
         // redoing the pictures each time would redraw the whole widget on every wake.
         val same = when {
             picture != null -> picture === art || art?.let { runCatching { picture.sameAs(it) }.getOrDefault(false) } == true
-            uri != null -> uri == artUri
+            // One that couldn't be had is asked for again with the player's next report.
+            uri != null -> uri == artUri && (art != null || coverJob?.isActive == true)
             else -> coverlessSong == key
         }
         if (same && picture == null) {
@@ -991,6 +1001,8 @@ internal object NowPlayingHolder {
             return
         }
         coverJob?.cancel()
+        // The watch has been told this song without its cover already, and isn't kept waiting again.
+        val again = uri != null && uri == artUri && artSong == key
         artUri = uri
         coverlessSong = key.takeIf { picture == null && uri == null }
         if (same) {
@@ -998,7 +1010,7 @@ internal object NowPlayingHolder {
             coverPending = false
             return
         }
-        coverPending = true
+        coverPending = !again
         coverJob = scope?.launch {
             // The watch isn't kept from the song for a cover that takes its time.
             launch {
