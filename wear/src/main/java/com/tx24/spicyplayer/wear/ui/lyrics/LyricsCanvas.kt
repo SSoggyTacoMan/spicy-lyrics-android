@@ -229,8 +229,8 @@ private fun stripFade(top: Float, foot: Float) = Brush.verticalGradient(
 )
 
 /** Just past a strip's inner edge, and where the words are whole again, as shares of the screen's height. */
-private const val STRIP_EDGE = 0.255f
-private const val STRIP_CLEAR = 0.345f
+private const val STRIP_EDGE = 0.225f
+private const val STRIP_CLEAR = 0.285f
 
 /** How long a tapped line stays lit, and the plate's room around it. */
 private const val FLASH_MS = 450L
