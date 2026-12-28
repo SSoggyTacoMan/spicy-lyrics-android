@@ -6,6 +6,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.media.MediaDescription
 import android.net.Uri
 import android.util.LruCache
+import coil.ImageLoader
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,12 @@ internal object QueueCovers {
     private const val MAX_LOADED = 12
     private const val TIMEOUT_MS = 6_000L
     private val kept = LruCache<String, ByteArray>(64)
+
+    /** The app's image loader and its caches, over a connection that stays on the public web. */
+    private fun loader(context: Context): ImageLoader = loader
+        ?: context.imageLoader.newBuilder().okHttpClient(PublicWeb.client).build().also { loader = it }
+
+    @Volatile private var loader: ImageLoader? = null
 
     /** What a song's cover goes by; null when the player gives none. */
     fun keyOf(song: MediaDescription): String = song.iconUri?.toString()
@@ -68,7 +75,7 @@ internal object QueueCovers {
         try {
             val uri = song.iconUri?.takeIf { allowed(context, it, playerPackage) }
             if (song.iconBitmap == null && uri == null) return@withContext null
-            val picture = song.iconBitmap ?: (context.imageLoader.execute(
+            val picture = song.iconBitmap ?: (loader(context).execute(
                 ImageRequest.Builder(context).data(uri).size(PX).allowHardware(false).build(),
             ).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
             val side = minOf(picture.width, picture.height)
