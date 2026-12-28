@@ -15,4 +15,12 @@ class OutdatedSpotifyTest {
         assertTrue(outdatedSpotify(relayed = true, active = true, sameSong = true))
         assertTrue(outdatedSpotify(relayed = true, active = false, sameSong = false))
     }
+
+    @Test fun onlyTheAppsOwnRemoteSessionIsItsBridge() {
+        val own = "com.tx24.spicyplayer.next.remote"
+        assertTrue(isOwnBridge(own, own, relayed = true))
+        assertFalse(isOwnBridge(own, own, relayed = false))
+        assertFalse(isOwnBridge("com.spotify.music", own, relayed = true))
+        assertFalse(isOwnBridge(null, own, relayed = true))
+    }
 }

@@ -20,9 +20,16 @@ class RemotePollerTest {
 
     @Test fun anUnknownLengthAsksEveryThreeSeconds() = assertEquals(3_000L, nextPollMs(playback(10_000, duration = 0), false))
 
-    @Test fun pausedOrIdleAsksEveryTenSeconds() {
+    @Test fun aFreshPauseAsksEveryThreeSeconds() {
+        assertEquals(3_000L, nextPollMs(playback(10_000, isPlaying = false), false, pausedForMs = 0L))
+        assertEquals(3_000L, nextPollMs(playback(10_000, isPlaying = false), false, pausedForMs = 59_999L))
+    }
+
+    @Test fun aLongPauseOrIdleAsksEveryTenSeconds() {
+        assertEquals(10_000L, nextPollMs(playback(10_000, isPlaying = false), false, pausedForMs = 60_000L))
         assertEquals(10_000L, nextPollMs(playback(10_000, isPlaying = false), false))
         assertEquals(10_000L, nextPollMs(ApiResult.Playback(null, 0, 0), false))
+        assertEquals(10_000L, nextPollMs(ApiResult.Playback(null, 0, 0), false, pausedForMs = 0L))
     }
 
     @Test fun aCommandIsCheckedSoon() {

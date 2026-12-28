@@ -85,6 +85,8 @@ internal class SpotifyRemote internal constructor(
     private var loop: Job? = null
     private var last: Seen? = null
     private var sent: Sent? = null
+    /** When the current pause was first seen (`elapsedRealtime`); null while playing or idle. */
+    private var pausedSinceMs: Long? = null
     /** Polls that still follow quickly after a command. */
     private var quickChecks = 0
     /** Spotify said once that nothing is on, right after a song. */
@@ -183,9 +185,12 @@ internal class SpotifyRemote internal constructor(
                 delay((waitUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
                 val result = api.playback()
                 take(result)
-                val next = nextPollMs(result, commandJustSent = quickChecks > 0 || gap) ?: break
+                val pausedForMs = pausedFor(result)
+                val next = nextPollMs(result, commandJustSent = quickChecks > 0 || gap, pausedForMs = pausedForMs) ?: break
                 if (quickChecks > 0) quickChecks--
-                if (withTimeoutOrNull(next) { wake.receive() } != null) delay(nextPollMs(result, commandJustSent = true) ?: break)
+                if (withTimeoutOrNull(next) { wake.receive() } != null) {
+                    delay(nextPollMs(result, commandJustSent = true, pausedForMs = pausedForMs) ?: break)
+                }
             }
         }
     }
@@ -235,10 +240,24 @@ internal class SpotifyRemote internal constructor(
             return
         }
         gap = false
+        notePaused(playback, atMs)
         last = playback?.let { Seen(it, atMs) }
         mutableFollowing.value = Following(playback?.track?.id)
         if (playback == null) bridge.hide() else bridge.show(playback, atMs)
         show(RemoteLink.Connected(playback?.track?.title, playback?.track?.artist.orEmpty(), playback?.deviceName.orEmpty(), playback?.isPlaying == true))
+    }
+
+    /** Starts the fresh-pause window when [playback] is paused, and clears it once playing or idle. */
+    private fun notePaused(playback: RemotePlayback?, atMs: Long) {
+        pausedSinceMs = if (playback != null && !playback.isPlaying) pausedSinceMs ?: atMs else null
+    }
+
+    /** How long the pause in [result] has lasted, or null when it isn't a paused answer. */
+    private fun pausedFor(result: ApiResult): Long? {
+        val playback = (result as? ApiResult.Playback)?.value ?: return null
+        if (playback.isPlaying) return null
+        val since = pausedSinceMs ?: return null
+        return ((result.sentAtMs + result.receivedAtMs) / 2 - since).coerceAtLeast(0L)
     }
 
     internal fun send(command: RemoteCommand) {
@@ -283,6 +302,7 @@ internal class SpotifyRemote internal constructor(
                 sent = Sent(command, before, at)
                 quickChecks = 2
                 command.applied(now)?.let {
+                    notePaused(it, at)
                     last = Seen(it, at)
                     bridge.show(it, at)
                 }
@@ -303,6 +323,7 @@ internal class SpotifyRemote internal constructor(
     private fun forget() {
         last = null
         sent = null
+        pausedSinceMs = null
         quickChecks = 0
         gap = false
         mutableFollowing.value = null
