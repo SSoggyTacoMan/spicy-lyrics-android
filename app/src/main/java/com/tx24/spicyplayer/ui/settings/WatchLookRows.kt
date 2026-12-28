@@ -240,6 +240,7 @@ private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.Sta
             Card {
                 row.Flip(LookSettings.songStrip, "Song name at the start")
                 row.Flip(LookSettings.nextStrip, "Next song at the end")
+                row.Flip(LookSettings.onWatchFace, "Song on the watch face")
             }
             Card {
                 ToggleRow("Follow my phone's lyrics settings", state.follow, looks::setFollow, enabled = enabled, searchDescription = "Sync settings to the watch.")

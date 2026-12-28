@@ -63,6 +63,8 @@ object WearProtocol {
     const val HEARTBEAT_MS = 18_000L
     /** Silent for this long, the watch app counts as closed: three heartbeats, or one of an older watch's. */
     const val OPEN_FOR_MS = 55_000L
+    /** How long the phone keeps the song current for a watch app that closed but stays on the watch face. */
+    const val KEEP_FOR_MS = 3 * 60 * 60_000L
     /** A HELLO nothing has answered goes again after each of these. */
     val HELLO_RETRY_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L)
     /** A command a [VERSION] 1 phone hasn't acknowledged in this long didn't arrive. */
@@ -341,7 +343,7 @@ enum class WearCommandType {
      * carrying its own version, or a NACK when the watch is switched off there.
      */
     HELLO,
-    /** The watch app left view. */
+    /** The watch app left view. [WearCommand.flags] says whether it still shows the song elsewhere ([WearCommand.KEEPS_SONG]). */
     BYE,
     /** A heartbeat: the watch app is open. */
     PING,
@@ -387,6 +389,8 @@ data class WearCommand(
         const val WANTS_ENERGY = 2
         /** HELLO flag: this watch can't run the moving background's shader and shows a still instead. */
         const val NO_SHADER = 4
+        /** BYE flag: the song stays on the watch face, so its name and clock are still of use. */
+        const val KEEPS_SONG = 1
 
         fun lookup(title: String, artist: String, durationMs: Long) =
             WearCommand(WearCommandType.LOOKUP, arg = durationMs.coerceAtLeast(0L), title = title, artist = artist)

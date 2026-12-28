@@ -245,6 +245,7 @@ private fun ScalingLazyListScope.controlRows(settings: WearSettings) {
     item { SpicyToggleRow("Song name at the start", settings.songStrip, changed = settings.songStrip != Defaults.songStrip) { settings.songStrip = it } }
     item { SpicyToggleRow("Next song at the end", settings.nextStrip, changed = settings.nextStrip != Defaults.nextStrip) { settings.nextStrip = it } }
     item { SpicyToggleRow("Tap to seek", settings.tapToSeek, changed = settings.tapToSeek != Defaults.tapToSeek) { settings.tapToSeek = it } }
+    item { SpicyToggleRow("Song on the watch face", settings.onWatchFace, changed = settings.onWatchFace != Defaults.onWatchFace) { settings.onWatchFace = it } }
     item { SpicyToggleRow("Keep the screen on", settings.keepScreenOn, changed = settings.keepScreenOn != Defaults.keepScreenOn) { settings.keepScreenOn = it } }
     item { SpicyToggleRow("Haptics", settings.haptics, changed = settings.haptics != Defaults.haptics) { settings.haptics = it } }
     if (settings.haptics) item { HapticPreviewButton() }

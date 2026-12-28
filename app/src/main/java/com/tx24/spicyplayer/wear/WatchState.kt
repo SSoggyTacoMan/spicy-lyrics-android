@@ -43,6 +43,8 @@ internal data class WatchState(
     val appNodes: List<WatchNode> = emptyList(),
     /** Watches whose app is open, by node ID, and when each was last heard (the phone's elapsed ms). */
     val open: Map<String, Long> = emptyMap(),
+    /** Watches whose app closed with the song still on their watch face, and until when it's kept current. */
+    val kept: Map<String, Long> = emptyMap(),
     /** The [WearProtocol.VERSION] of the last watch that said hello; null before one has. */
     val protocolVersion: Int? = null,
     /** What that watch said of itself ([WearCommand]'s HELLO flags). */
@@ -95,8 +97,11 @@ internal data class WatchState(
 
     fun nodeOf(id: String): WatchNode? = appNodes.firstOrNull { it.id == id } ?: nodes.firstOrNull { it.id == id }
 
-    /** When the open watch that has been quiet the longest counts as closed; null with none open. */
-    val nextExpiryAtMs: Long? get() = open.values.minOrNull()?.let { it + WearProtocol.OPEN_FOR_MS }
+    /** A watch shows the song: its app is open, or it's on the watch face. */
+    val songWanted: Boolean get() = watchOpen || kept.isNotEmpty()
+
+    /** When the open watch that has been quiet the longest counts as closed, or a kept song is let go; null with neither. */
+    val nextExpiryAtMs: Long? get() = (open.values.map { it + WearProtocol.OPEN_FOR_MS } + kept.values).minOrNull()
 }
 
 internal sealed interface WatchEvent {
@@ -108,7 +113,8 @@ internal sealed interface WatchEvent {
     data class Hello(val nodeId: String, val protocolVersion: Int, val atMs: Long, val atWallMs: Long, val flags: Int = 0) : WatchEvent
     /** A heartbeat, or any other message from an open watch app. */
     data class Heard(val nodeId: String, val atMs: Long, val atWallMs: Long) : WatchEvent
-    data class Bye(val nodeId: String) : WatchEvent
+    /** [keepUntilMs]: the song stays on its watch face, at most until then. */
+    data class Bye(val nodeId: String, val keepUntilMs: Long? = null) : WatchEvent
     /** Time has passed: watches quiet for too long are closed. */
     data class Expire(val nowMs: Long) : WatchEvent
     /** Something reached the Data Layer; [song] when it was one. */
@@ -119,7 +125,7 @@ internal sealed interface WatchEvent {
 
 internal fun WatchState.reduce(event: WatchEvent): WatchState = when (event) {
     is WatchEvent.Enabled ->
-        if (event.on) copy(enabled = true) else copy(enabled = false, open = emptyMap(), hellos = emptyMap(), error = null, checking = false)
+        if (event.on) copy(enabled = true) else copy(enabled = false, open = emptyMap(), kept = emptyMap(), hellos = emptyMap(), error = null, checking = false)
     is WatchEvent.Access -> copy(notificationAccess = event.granted)
     WatchEvent.Checking -> copy(checking = true)
     is WatchEvent.Found -> {
@@ -143,10 +149,16 @@ internal fun WatchState.reduce(event: WatchEvent): WatchState = when (event) {
         )
     }
     is WatchEvent.Heard -> heard(event.nodeId, event.atMs, event.atWallMs)
-    is WatchEvent.Bye -> copy(open = open - event.nodeId, hellos = hellos - event.nodeId)
+    is WatchEvent.Bye -> copy(
+        open = open - event.nodeId,
+        hellos = hellos - event.nodeId,
+        kept = if (enabled && event.keepUntilMs != null) kept + (event.nodeId to event.keepUntilMs) else kept - event.nodeId,
+    )
     is WatchEvent.Expire -> {
         val live = open.filterValues { event.nowMs - it < WearProtocol.OPEN_FOR_MS }
-        if (live.size == open.size) this else copy(open = live, hellos = hellos.filterKeys { it in live })
+        val stillKept = kept.filterValues { event.nowMs < it }
+        if (live.size == open.size && stillKept.size == kept.size) this
+        else copy(open = live, hellos = hellos.filterKeys { it in live }, kept = stillKept)
     }
     is WatchEvent.Sent -> copy(
         lastSyncAtWallMs = event.atWallMs,
@@ -161,5 +173,5 @@ private fun WatchState.heard(nodeId: String, atMs: Long, atWallMs: Long): WatchS
     // Switched off, no watch counts as open however often it asks.
     if (!enabled) return this
     val name = nodeOf(nodeId)?.name ?: lastSeen?.takeIf { it.id == nodeId }?.name.orEmpty()
-    return copy(open = open + (nodeId to atMs), lastSeen = SeenWatch(nodeId, name, atWallMs))
+    return copy(open = open + (nodeId to atMs), kept = kept - nodeId, lastSeen = SeenWatch(nodeId, name, atWallMs))
 }

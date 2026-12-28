@@ -3,6 +3,7 @@ package com.tx24.spicyplayer.wear
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +17,7 @@ import androidx.wear.ambient.AmbientLifecycleObserver.AmbientLifecycleCallback
 import com.tx24.spicyplayer.wear.anim.AmbientShift
 import com.tx24.spicyplayer.wear.data.OngoingSong
 import com.tx24.spicyplayer.wear.data.WatchRepository
+import com.tx24.spicyplayer.wear.proto.WatchSource
 import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.settings.BackgroundStyle
 import com.tx24.spicyplayer.wear.settings.WearSettings
@@ -225,9 +227,14 @@ class WearActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        val shown = repository?.state?.value
+        val track = shown?.track
+        val clock = shown?.clock?.let { it.copy(positionMs = repository?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: it.positionMs) }
+        val stays = WearSettings.of(this).onWatchFace && OngoingSong.allowed(this) && track != null && clock?.playing == true && repository?.demo == false
         repository?.stop()
-        repository?.command(com.tx24.spicyplayer.wear.proto.WearCommandType.BYE)
-        OngoingSong.hide(this)
+        repository?.sayBye(keepsSong = stays && shown?.source == WatchSource.PHONE)
+        if (stays) OngoingSong.leave(this, track!!, clock!!)
+        else OngoingSong.hide(this)
         lessMotion.stop()
     }
 

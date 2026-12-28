@@ -38,6 +38,7 @@ internal object Defaults {
     val followFontScale = LookSettings.followFontScale.default
     val smoothScrolling = LookSettings.smoothScrolling.default
     val songStrip = LookSettings.songStrip.default
+    val onWatchFace = LookSettings.onWatchFace.default
     val nextStrip = LookSettings.nextStrip.default
 }
 
@@ -78,6 +79,7 @@ internal class WearSettings private constructor(context: Context) {
     var smoothScrolling by look(LookSettings.smoothScrolling)
     /** The song's name and cover over the lyrics for a moment as it starts. */
     var songStrip by look(LookSettings.songStrip)
+    var onWatchFace by look(LookSettings.onWatchFace)
     /** What plays next over the lyrics as the song ends. */
     var nextStrip by look(LookSettings.nextStrip)
     var haptics by look(LookSettings.haptics)
@@ -215,6 +217,7 @@ internal class WearSettings private constructor(context: Context) {
         followFontScale = Defaults.followFontScale
         smoothScrolling = Defaults.smoothScrolling
         songStrip = Defaults.songStrip
+        onWatchFace = Defaults.onWatchFace
         nextStrip = Defaults.nextStrip
         keep(LookSync(follows = sync.follows, replacedAt = sync.replacedAt, pickedAt = sync.pickedAt))
         phoneLook?.let { carryOut(sync.take(it)) }

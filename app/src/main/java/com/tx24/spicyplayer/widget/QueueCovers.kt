@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.media.MediaDescription
+import android.net.Uri
 import android.util.LruCache
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -30,23 +31,45 @@ internal object QueueCovers {
     fun keyOf(song: MediaDescription): String = song.iconUri?.toString()
         ?: if (song.iconBitmap != null) "${song.title}\u001f${song.subtitle}" else ""
 
+    /**
+     * Whether [uri], which another app handed over, is a cover to fetch: a web address by name, or a
+     * picture the player itself serves. This app's own files, other apps' and the local network aren't.
+     */
+    private fun allowed(context: Context, uri: Uri, playerPackage: String): Boolean = when (uri.scheme?.lowercase()) {
+        "https" -> isPublicHost(uri.host)
+        "content" -> uri.authority?.let { authority ->
+            runCatching { context.packageManager.resolveContentProvider(authority, 0)?.packageName }.getOrNull() == playerPackage
+        } == true
+        else -> false
+    }
+
+    /** A named host out on the web, not an address or a name of the local network. */
+    internal fun isPublicHost(host: String?): Boolean {
+        val name = host?.trimEnd('.')?.lowercase()?.takeIf { '.' in it } ?: return false
+        return ':' !in name && name.last().isLetter() && LOCAL_NAMES.none(name::endsWith)
+    }
+
+    private val LOCAL_NAMES = listOf(".local", ".localhost", ".internal", ".lan", ".home.arpa")
+
     /** The covers made already. A song without one counts as done, under "". */
     fun known(songs: List<MediaDescription>): Map<String, ByteArray> {
         val keys = songs.map(::keyOf).toSet()
         return keys.mapNotNull { key -> kept.get(key)?.let { key to it } }.toMap() + if ("" in keys) mapOf("" to NONE) else emptyMap()
     }
 
-    suspend fun load(context: Context, songs: List<MediaDescription>): Map<String, ByteArray> = coroutineScope {
+    suspend fun load(context: Context, playerPackage: String, songs: List<MediaDescription>): Map<String, ByteArray> = coroutineScope {
         songs.take(MAX_LOADED).distinctBy(::keyOf).filter { song -> keyOf(song).let { it.isNotEmpty() && kept.get(it) == null } }
-            .map { song -> async { withTimeoutOrNull(TIMEOUT_MS) { cover(context, song) }?.let { kept.put(keyOf(song), it) } } }
+            .map { song -> async { withTimeoutOrNull(TIMEOUT_MS) { cover(context, playerPackage, song) }?.let { kept.put(keyOf(song), it) } } }
             .awaitAll()
         known(songs)
     }
 
-    private suspend fun cover(context: Context, song: MediaDescription): ByteArray? = withContext(Dispatchers.IO) {
+    private suspend fun cover(context: Context, playerPackage: String, song: MediaDescription): ByteArray? = withContext(Dispatchers.IO) {
         try {
+            val uri = song.iconUri?.takeIf { allowed(context, it, playerPackage) }
+            if (song.iconBitmap == null && uri == null) return@withContext null
             val picture = song.iconBitmap ?: (context.imageLoader.execute(
-                ImageRequest.Builder(context).data(song.iconUri).size(PX).allowHardware(false).build(),
+                ImageRequest.Builder(context).data(uri).size(PX).allowHardware(false).build(),
             ).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
             val side = minOf(picture.width, picture.height)
             val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture

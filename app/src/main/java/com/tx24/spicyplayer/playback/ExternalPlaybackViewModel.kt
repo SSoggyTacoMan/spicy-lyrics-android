@@ -2425,7 +2425,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val active = controller
         val route = if (active?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
             val device = MediaNotificationDevices.names.value[active.sessionToken]
-            AudioOutputRoute("remote:${active.packageName}", device?.name ?: "Remote playback (device unknown)", device ?: UNNAMED_DEVICE)
+            // The label goes into diagnostics, where the device's own name has no place.
+            AudioOutputRoute("remote:${active.packageName}", "Remote playback", device ?: UNNAMED_DEVICE)
         } else outputProfiles.currentRoute()
         val playingOn = route.device.takeIf { active != null }
         if (playingOn != mutableState.value.playingOn || route.label != mutableState.value.outputLabel) {

@@ -59,7 +59,8 @@ import java.util.concurrent.TimeUnit
  * The song and its lyrics go as DataItems, which wait for the watch when it isn't connected; the
  * clock and the answers go as Messages, which want to be neither queued nor replayed. Nothing is
  * written until a watch app has said hello, and it stops once every one has said bye or has been
- * quiet for [WearProtocol.OPEN_FOR_MS], so a phone with no watch pays nothing.
+ * quiet for [WearProtocol.OPEN_FOR_MS], so a phone with no watch pays nothing. A watch that keeps
+ * the song on its watch face gets the DataItems alone for a while longer.
  *
  * What's known about the watch is [state]. Main thread, except the sends: those are packed and
  * made one at a time in [outbox].
@@ -99,8 +100,8 @@ internal object WearBridge : WatchFeed {
     /** Whether a watch app is open. */
     val watchOpen: Boolean get() = state.value.watchOpen
 
-    /** Whether the bridge wants the player followed: only for an open watch app. */
-    val wanted: Boolean get() = context != null && state.value.let { it.enabled && it.watchOpen }
+    /** Whether the bridge wants the player followed: for an open watch app, or one with the song on its watch face. */
+    val wanted: Boolean get() = context != null && state.value.let { it.enabled && it.songWanted }
 
     /** An open watch shows the queue, and there's none to send it. */
     val lacksQueue: Boolean get() = queue == null && state.value.queueNodes.isNotEmpty()
@@ -236,7 +237,7 @@ internal object WearBridge : WatchFeed {
     private val expire = Runnable {
         change(WatchEvent.Expire(SystemClock.elapsedRealtime()))
         // No widget either: nothing needs the player followed now.
-        if (!watchOpen) NowPlayingHolder.stopUnlessWatched()
+        if (!wanted) NowPlayingHolder.stopUnlessWatched()
         scheduleExpiry()
     }
 
@@ -298,7 +299,8 @@ internal object WearBridge : WatchFeed {
         }
         when (command.type) {
             WearCommandType.BYE -> {
-                change(WatchEvent.Bye(nodeId))
+                val keep = command.flags and WearCommand.KEEPS_SONG != 0
+                change(WatchEvent.Bye(nodeId, if (keep) SystemClock.elapsedRealtime() + WearProtocol.KEEP_FOR_MS else null))
                 scheduleExpiry()
                 lookups.forget(nodeId)
                 NowPlayingHolder.stopUnlessWatched()

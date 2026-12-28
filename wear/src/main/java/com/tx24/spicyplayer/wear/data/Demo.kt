@@ -8,11 +8,15 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 
+import com.tx24.spicyplayer.playback.PlayingOn
 import com.tx24.spicyplayer.wear.proto.WearClock
 import com.tx24.spicyplayer.wear.proto.WearCredit
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.WearLetter
 import com.tx24.spicyplayer.wear.proto.WearLyrics
+import com.tx24.spicyplayer.wear.proto.WearPlayer
+import com.tx24.spicyplayer.wear.proto.WearQueue
+import com.tx24.spicyplayer.wear.proto.WearQueueItem
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearSyncType
 import com.tx24.spicyplayer.wear.proto.WearTrack
@@ -117,6 +121,21 @@ internal object Demo {
         playerPackage = "com.spotify.music",
         playerName = "Spotify",
         colors = listOf(0xFF2FB5A8.toInt(), 0xFF3B2A6B.toInt(), 0xFF120A1F.toInt()),
+    )
+
+    /** A player on a laptop, halfway up its volume. */
+    fun player(track: WearTrack) = WearPlayer(
+        key = track.key, volume = 9, volumeMax = 16, nextTitle = "Reunion", nextArtist = "M83",
+        device = PlayingOn("MacBook Air", remote = true), canSearch = true,
+    )
+
+    fun queue(track: WearTrack) = WearQueue(
+        track.key,
+        listOf(
+            WearQueueItem(1L, track.title, track.artist), WearQueueItem(2L, "Reunion", "M83"), WearQueueItem(3L, "Wait", "M83"),
+            WearQueueItem(4L, "A Rather Long Title for a Song on a Watch", "Someone Else"), WearQueueItem(5L, "Outro", "M83"),
+        ),
+        playing = true,
     )
 
     fun lyrics(track: WearTrack): WearLyrics = WearLyrics(

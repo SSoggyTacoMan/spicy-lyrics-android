@@ -79,6 +79,22 @@ class WatchStateTest {
     }
 
     @Test
+    fun `a closed app with the song on the watch face keeps it current, for a while`() {
+        val closed = state(hello(galaxy)).reduce(WatchEvent.Bye(galaxy.id, keepUntilMs = 100_000L))
+        assertFalse(closed.watchOpen)
+        assertTrue(closed.songWanted)
+        assertTrue(closed.queueNodes.isEmpty())
+        assertEquals(100_000L, closed.nextExpiryAtMs)
+        assertTrue(closed.reduce(WatchEvent.Expire(99_999L)).songWanted)
+        assertFalse(closed.reduce(WatchEvent.Expire(100_000L)).songWanted)
+        // Opened again it's just open, and a plain goodbye ends it.
+        val again = closed.reduce(hello(galaxy))
+        assertTrue(again.kept.isEmpty())
+        assertFalse(again.reduce(WatchEvent.Bye(galaxy.id)).songWanted)
+        assertFalse(closed.reduce(WatchEvent.Enabled(false)).songWanted)
+    }
+
+    @Test
     fun `switched off, nothing is open however often the watch asks`() {
         val off = state(found(listOf(galaxy), listOf(galaxy)), hello(galaxy), WatchEvent.Enabled(false))
         assertEquals(WatchStatus.Disabled, off.status)

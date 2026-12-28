@@ -145,13 +145,15 @@ object LookSettings {
     val songStrip = switch("song_strip", true)
     /** What plays next, over the lyrics as the song ends. */
     val nextStrip = switch("next_strip", true)
+    /** Keeps a way back to the lyrics on the watch face while a song plays. */
+    val onWatchFace = switch("on_watch_face", true)
 
     val DELAY_RANGE get() = -1_000..1_000
 
     val all: List<LookSetting<*>> = listOf(
         textSize, alignment, lineWidth, lineSpacing, linesShown, font, motionStyle, effects, glow, fadePrevious, interludeDots,
         romanizationMode, translationMode, backgroundVocals, background, backgroundDim, motion, delayMs, haptics, keepScreenOn,
-        accent, distanceBlur, followFontScale, powerMode, tapToSeek, smoothScrolling, songStrip, nextStrip,
+        accent, distanceBlur, followFontScale, powerMode, tapToSeek, smoothScrolling, songStrip, nextStrip, onWatchFace,
     )
 
     fun byKey(key: String): LookSetting<*>? = all.firstOrNull { it.key == key }

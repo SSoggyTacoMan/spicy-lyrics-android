@@ -20,6 +20,7 @@ import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
 import com.tx24.spicyplayer.wear.BuildConfig
+import com.tx24.spicyplayer.wear.anim.PictureHold
 import com.tx24.spicyplayer.wear.proto.ClockSync
 import com.tx24.spicyplayer.wear.proto.LocalPlayback
 import com.tx24.spicyplayer.wear.proto.WatchClock
@@ -38,13 +39,17 @@ import com.tx24.spicyplayer.wear.proto.WearPaths
 import com.tx24.spicyplayer.wear.proto.WearPlayer
 import com.tx24.spicyplayer.wear.proto.WearProgress
 import com.tx24.spicyplayer.wear.proto.WearProtocol
+import com.tx24.spicyplayer.wear.proto.WearQueue
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearTrack
 import com.tx24.spicyplayer.wear.settings.PhoneFont
 import com.tx24.spicyplayer.wear.settings.WatchLook
 import com.tx24.spicyplayer.wear.settings.WearSettings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,6 +96,8 @@ internal class WatchRepository private constructor(private val context: Context)
         val progress: WearProgress? = null,
         /** How loud the song shown is along its length, for the background. */
         val energy: WearEnergy? = null,
+        /** The player's queue for the song shown, from a phone that shares it. */
+        val queue: WearQueue? = null,
     ) {
         /** The lyrics belong to the song being played. */
         val lyricsMatch: Boolean get() = lyrics != null && track != null && lyrics.key == track.key
@@ -101,7 +108,7 @@ internal class WatchRepository private constructor(private val context: Context)
          * Equal snapshots let the page skip recomposing while the song plays on.
          */
         fun forSettings(): State = copy(
-            clock = null, cover = null, backdrop = null, commandError = null, player = null, progress = null, energy = null,
+            clock = null, cover = null, backdrop = null, commandError = null, player = null, progress = null, energy = null, queue = null,
         )
     }
 
@@ -114,6 +121,9 @@ internal class WatchRepository private constructor(private val context: Context)
             field = value
             show()
         }
+
+    /** The songs this watch showed before. */
+    val recents: RecentSongs
 
     val clock = WatchClock()
     val sync = ClockSync()
@@ -136,6 +146,16 @@ internal class WatchRepository private constructor(private val context: Context)
     private var phoneNode: Node? = null
     private var pendingClock: WearClock? = null
     private val cacheDir = File(context.filesDir, "now-playing").apply { mkdirs() }
+
+    init {
+        recents = RecentSongs(File(cacheDir, "recents"), io)
+    }
+
+    // The last song's pictures stay up while the next one's are on their way: the cover for as long
+    // as it takes the eye to follow, the background until there's another to go to.
+    private val coverHold = PictureHold<Bitmap>(COVER_HOLD_MS)
+    private val backdropHold = PictureHold<Bitmap>(BACKDROP_HOLD_MS)
+    private val letGo = Runnable { show() }
 
     // ---- The watch's own player -------------------------------------------------------------
 
@@ -207,6 +227,7 @@ internal class WatchRepository private constructor(private val context: Context)
                 source = WatchSource.PHONE, watchAccess = playback.granted,
                 player = phone.player?.takeIf { it.key == key },
                 energy = phone.energy?.takeIf { it.key == key },
+                queue = phone.queue?.takeIf { it.key == key },
             )
         } else {
             phone.copy(
@@ -215,10 +236,25 @@ internal class WatchRepository private constructor(private val context: Context)
                 source = WatchSource.WATCH, watchAccess = true,
                 player = playback.volume().let { WearPlayer(song.track.key, it?.first, it?.second ?: 0, buffering = playback.buffering(song.session.id)) },
                 energy = null,
+                queue = null,
             )
         }
-        _state.value = shown.copy(progress = progress?.takeIf { it.key == shown.track?.key && (shown.lyrics?.status ?: WearStatus.LOOKING) == WearStatus.LOOKING })
+        val now = SystemClock.elapsedRealtime()
+        val key = shown.track?.key
+        val cover = coverHold.show(key, shown.cover, now)
+        val backdrop = backdropHold.show(key, shown.backdrop, now)
+        main.removeCallbacks(letGo)
+        listOfNotNull(coverHold.remainingMs(shown.cover, now), backdropHold.remainingMs(shown.backdrop, now)).minOrNull()
+            ?.let { main.postDelayed(letGo, it + 20L) }
+        if (!demo && shown.track != null && (key != _state.value.track?.key || shown.cover !== recentCover)) {
+            recentCover = shown.cover
+            recents.add(shown.track, shown.cover)
+        }
+        _state.value = shown.copy(cover = cover, backdrop = backdrop, progress = progress?.takeIf { it.key == shown.track?.key && (shown.lyrics?.status ?: WearStatus.LOOKING) == WearStatus.LOOKING })
     }
+
+    /** The cover [recents] last heard of. */
+    private var recentCover: Bitmap? = null
 
     fun startDemo(static: Boolean = false) {
         if (!BuildConfig.DEMO) return
@@ -232,7 +268,8 @@ internal class WatchRepository private constructor(private val context: Context)
         phone = State(
             track = track, lyrics = lyrics, clock = clock,
             cover = Demo.cover, backdrop = Demo.backdrop,
-            connected = true, phoneKnown = true,
+            connected = true, phoneKnown = true, phoneProtocol = WearProtocol.VERSION,
+            player = Demo.player(track), queue = Demo.queue(track),
         )
     }
 
@@ -261,6 +298,11 @@ internal class WatchRepository private constructor(private val context: Context)
             WearCommandType.PREVIOUS -> {
                 val target = Demo.previousLineBefore(phone.lyrics, demoPosition(nowMs)) ?: return
                 if (demoPaused) demoPausedAtMs = nowMs - target else demoOriginMs = nowMs - target
+            }
+            WearCommandType.PLAY_QUEUE_ITEM, WearCommandType.PLAY_SEARCH -> if (demoPaused) demoPausedAtMs = demoOriginMs else demoOriginMs = nowMs
+            WearCommandType.VOLUME_UP, WearCommandType.VOLUME_DOWN -> phone.player?.let { player ->
+                val step = if (type == WearCommandType.VOLUME_UP) 1 else -1
+                phone = phone.copy(player = player.copy(volume = ((player.volume ?: 0) + step).coerceIn(0, player.volumeMax)))
             }
             else -> return
         }
@@ -320,6 +362,9 @@ internal class WatchRepository private constructor(private val context: Context)
                         io.launch(decoder) { WearCodec.decodeLyrics(bytes)?.let { main.post { onLookupAnswer(it) } } }
                     }
                     WearPaths.PLAYER -> WearCodec.decodePlayer(event.data)?.let { if (!demo) phone = phone.copy(player = it) }
+                    WearPaths.QUEUE -> event.data.let { bytes ->
+                        io.launch(decoder) { WearCodec.decodeQueue(bytes)?.let { main.post { if (!demo) phone = phone.copy(queue = it) } } }
+                    }
                     WearPaths.PROGRESS -> WearCodec.decodeProgress(event.data)?.let(::onProgress)
                     // The phone's answer to a ping, on the command path: its clock, stamped.
                     WearPaths.COMMAND -> {
@@ -471,7 +516,13 @@ internal class WatchRepository private constructor(private val context: Context)
             if (type == WearCommandType.VOLUME_UP || type == WearCommandType.VOLUME_DOWN) show()
             return
         }
-        send(WearCommand(type, arg))
+        ask(WearCommand(type, arg))
+    }
+
+    /** A command for the phone, and what's said when it doesn't come back. */
+    private fun ask(command: WearCommand) {
+        val type = command.type
+        send(command)
         // A phone that acknowledges commands and hasn't this one never got it.
         if (phoneProtocol >= 1 && type in ANSWERED && listening) {
             settle(type)
@@ -482,6 +533,45 @@ internal class WatchRepository private constructor(private val context: Context)
             unanswered[type] = late
             main.postDelayed(late, WearProtocol.ACK_TIMEOUT_MS)
         }
+    }
+
+    /** The phone reads what [WearProtocol.QUEUE] added. */
+    val phoneTakesQueue: Boolean get() = demo || phoneProtocol >= WearProtocol.QUEUE
+
+    /** Plays the song [id] of the phone's queue. */
+    fun playFromQueue(id: Long) {
+        if (demo) return demoCommand(WearCommandType.PLAY_QUEUE_ITEM, id, SystemClock.elapsedRealtime())
+        ask(WearCommand(WearCommandType.PLAY_QUEUE_ITEM, id))
+        expectSong(WearNotices.of(WearRefusal.CANT_JUMP))
+    }
+
+    /** Has the phone's player find and play a song. */
+    fun playSearch(title: String, artist: String = "") {
+        if (title.isBlank()) return
+        if (demo) return demoCommand(WearCommandType.PLAY_SEARCH, 0L, SystemClock.elapsedRealtime())
+        ask(WearCommand.playSearch(title, artist))
+        expectSong("The player didn't find it")
+    }
+
+    private var expected: Runnable? = null
+
+    /** Players may take a command and do nothing with it: [otherwise] is said when the song is still the same in a while. */
+    private fun expectSong(otherwise: String) {
+        expected?.let(main::removeCallbacks)
+        val before = phone.track?.key
+        val startedAt = phone.clock?.positionMs ?: 0L
+        expected = Runnable {
+            expected = null
+            // The same song from its start is an answer too.
+            val restarted = (phone.clock?.positionMs ?: 0L) < startedAt
+            if (listening && phone.track?.key == before && !restarted && phone.commandError == null) phone = phone.copy(commandError = otherwise)
+        }.also { main.postDelayed(it, NEW_SONG_WITHIN_MS) }
+    }
+
+    /** The screen closes. [keepsSong]: it stays on the watch face, so the phone keeps its name and clock coming. */
+    fun sayBye(keepsSong: Boolean) {
+        if (demo) return
+        send(WearCommand(WearCommandType.BYE, flags = if (keepsSong && phoneProtocol >= WearProtocol.QUEUE) WearCommand.KEEPS_SONG else 0), quiet = true)
     }
 
     fun ping() {
@@ -712,7 +802,12 @@ internal class WatchRepository private constructor(private val context: Context)
             }.getOrNull()
             main.post {
                 val now = local ?: return@post
-                if (now.track.key != key || now.art !== art || pictures == null) return@post
+                if (now.track.key != key || now.art !== art) return@post
+                if (pictures == null) {
+                    // Read again with the player's next word: its picture may have been let go of.
+                    local = now.copy(art = null)
+                    return@post
+                }
                 local = now.copy(cover = pictures.first, backdrop = pictures.second)
                 show()
             }
@@ -825,8 +920,8 @@ internal class WatchRepository private constructor(private val context: Context)
                 onClock(late)
             }
         } else phone = phone.copy(track = track)
-        loadAsset(cover, "cover", phone.cover != null) { phone = phone.copy(cover = it) }
-        loadAsset(backdrop, "backdrop", phone.backdrop != null) { phone = phone.copy(backdrop = it) }
+        loadAsset(track.key, cover, "cover") { phone = phone.copy(cover = it) }
+        loadAsset(track.key, backdrop, "backdrop") { phone = phone.copy(backdrop = it) }
     }
 
     private fun onClock(clock: WearClock) {
@@ -851,31 +946,72 @@ internal class WatchRepository private constructor(private val context: Context)
         }
     }
 
-    /** The digests of the pictures shown, by name: the phone sends the same ones again on every HELLO. */
-    private val shownAssets = HashMap<String, String?>()
+    /** A picture of the song's that's shown, or on its way: which it is, and the work of getting it. */
+    private class Picture(val song: String, val digest: String?, var job: Job? = null, var shown: Boolean = false)
 
-    private fun loadAsset(asset: Asset?, name: String, shown: Boolean, deliver: (Bitmap?) -> Unit) {
+    private val pictures = HashMap<String, Picture>()
+
+    /**
+     * Gets the picture [name] for [song]. The phone sends the same ones again on every HELLO: one
+     * that's up, or coming, is left alone. One that doesn't come (Bluetooth drops, the phone sleeps)
+     * is tried again, for as long as its song is on.
+     */
+    private fun loadAsset(song: String, asset: Asset?, name: String, deliver: (Bitmap?) -> Unit) {
+        val before = pictures[name]
+        val digest = asset?.digest
+        if (before != null && digest != null && before.digest == digest && before.song == song && (before.shown || before.job?.isActive == true)) return
+        before?.job?.cancel()
+        val picture = Picture(song, digest).also { pictures[name] = it }
         val file = File(cacheDir, name)
-        if (shown && asset?.digest != null && asset.digest == shownAssets[name]) return
-        shownAssets[name] = asset?.digest
         if (asset == null) {
             // A song with no cover of its own must not show the previous song's: the cached
             // file is only for cold starts (see readCached), not a fallback in session.
-            if (file.exists()) file.delete()
+            io.launch(pictureFiles) { file.delete() }
             deliver(null)
             return
         }
         // Reading, decoding and writing all happen off the main thread: a song change used to
         // freeze the screen while they ran. The picture is cached as it came, not re-encoded.
-        io.launch {
-            val bytes = runCatching {
-                val result = Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset))
-                result.inputStream?.use { it.readBytes() }
-            }.getOrNull()
-            val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            if (bytes != null && bitmap != null) runCatching { file.replaceWith { it.write(bytes) } }
-            main.post { deliver(bitmap) }
+        picture.job = io.launch {
+            for (wait in PICTURE_RETRY_MS) {
+                delay(wait)
+                val bytes = runCatching {
+                    Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset), ASSET_TIMEOUT_S, TimeUnit.SECONDS).inputStream?.use { it.readBytes() }
+                }.getOrNull()
+                val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                if (bitmap == null) {
+                    Log.i(TAG, "the song's $name hasn't come yet")
+                    continue
+                }
+                main.post {
+                    // The song has moved on: its picture has nothing to do on this one.
+                    if (pictures[name] !== picture || demo) return@post
+                    picture.shown = true
+                    deliver(bitmap)
+                }
+                // With the song it's of, so a cold start doesn't open one song on another's cover.
+                withContext(pictureFiles) {
+                    runCatching {
+                        file.replaceWith { it.write(bytes) }
+                        songOf(name).replaceWith { it.write(song.toByteArray()) }
+                    }
+                }
+                return@launch
+            }
         }
+    }
+
+    /** One write at a time, in order: the last song's pictures are the ones kept. */
+    private val pictureFiles = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+
+    private fun songOf(name: String) = File(cacheDir, "$name.song")
+
+    /** The picture kept for [song], if it's that song's. */
+    private fun cachedPicture(name: String, song: String?): Bitmap? {
+        val of = songOf(name)
+        // Kept by a build from before it was noted: taken as it is, once.
+        if (of.exists() && runCatching { of.readText() }.getOrNull() != song) return null
+        return File(cacheDir, name).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     }
 
     /** [cache] unless it's what's cached already; true when it was new. */
@@ -922,8 +1058,8 @@ internal class WatchRepository private constructor(private val context: Context)
             val loaded = runCatching {
                 val track = File(cacheDir, "track").takeIf { it.exists() }?.readBytes()?.let(WearCodec::decodeTrack)
                 val lyrics = File(cacheDir, "lyrics").takeIf { it.exists() }?.readBytes()?.let(WearCodec::decodeLyrics)
-                val cover = File(cacheDir, "cover").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
-                val backdrop = File(cacheDir, "backdrop").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+                val cover = cachedPicture("cover", track?.key)
+                val backdrop = cachedPicture("backdrop", track?.key)
                 val clock = File(cacheDir, "clock").takeIf { it.exists() }?.readBytes()?.let(WearCodec::decodeClock)
                 State(track = track, lyrics = lyrics, clock = clock, cover = cover, backdrop = backdrop)
             }.getOrNull()
@@ -954,6 +1090,7 @@ internal class WatchRepository private constructor(private val context: Context)
         /** The commands made by hand, whose failing is worth a word. */
         private val ANSWERED = setOf(
             WearCommandType.PLAY_PAUSE, WearCommandType.NEXT, WearCommandType.PREVIOUS, WearCommandType.SEEK, WearCommandType.OPEN_ON_PHONE,
+            WearCommandType.PLAY_QUEUE_ITEM, WearCommandType.PLAY_SEARCH, WearCommandType.CHOOSE_DEVICE,
         )
         /** The same, when no phone app is connected: just long enough for one to answer first. */
         private const val NO_PHONE_TIMEOUT_MS = 4_000L
@@ -962,6 +1099,12 @@ internal class WatchRepository private constructor(private val context: Context)
         private const val GREETING_MS = 10_000L
         /** A picture or a font that takes longer than this to come over is given up on for now. */
         private const val ASSET_TIMEOUT_S = 30L
+        /** The waits before each try for a picture that doesn't come. */
+        private val PICTURE_RETRY_MS = longArrayOf(0L, 700L, 2_000L, 5_000L, 12_000L, 30_000L)
+        private const val COVER_HOLD_MS = 1_800L
+        private const val BACKDROP_HOLD_MS = 6_000L
+        /** A player that hasn't started another song by now won't. */
+        private const val NEW_SONG_WITHIN_MS = 6_000L
         private const val LOCAL_COVER_PX = 300
         private const val LOCAL_BACKDROP_PX = 24
 

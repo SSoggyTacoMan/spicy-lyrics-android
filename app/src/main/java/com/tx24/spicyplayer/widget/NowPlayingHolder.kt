@@ -595,6 +595,7 @@ internal object NowPlayingHolder {
     private fun sendQueue(items: List<MediaSession.QueueItem>, playing: Boolean) {
         val app = context ?: return
         val key = songKey
+        val player = controller?.packageName.orEmpty()
         queueJob?.cancel()
         fun queue(covers: Map<String, ByteArray>) = WearQueue.of(
             key,
@@ -608,7 +609,7 @@ internal object NowPlayingHolder {
         WearBridge.onQueue(queue(covers))
         if (items.all { QueueCovers.keyOf(it.description) in covers }) return
         queueJob = scope?.launch {
-            val loaded = QueueCovers.load(app, items.map { it.description })
+            val loaded = QueueCovers.load(app, player, items.map { it.description })
             if (songKey == key && loaded.size > covers.size) WearBridge.onQueue(queue(loaded))
         }
     }
@@ -783,7 +784,7 @@ internal object NowPlayingHolder {
         // A manual Spotify ID holds while the song's length agrees, so the length coming late can bring or drop one.
         if (durationChanged && !newSong) recheckSpotifyId(metadata)
         // With the screen off the cover waits: it's read again once the screen is on ([catchUp]).
-        val coverChanged = (visibility.screenOn || WearBridge.watchOpen) && refreshCover(metadata)
+        val coverChanged = (visibility.screenOn || WearBridge.wanted) && refreshCover(metadata)
         val wasPlaying = clock.isPlaying
         report(session, newSong)
         show(full = newSong || coverChanged || durationChanged || wasPlaying != clock.isPlaying)
