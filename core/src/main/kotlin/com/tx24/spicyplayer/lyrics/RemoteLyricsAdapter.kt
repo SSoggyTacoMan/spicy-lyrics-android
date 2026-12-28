@@ -64,7 +64,8 @@ object RemoteLyricsAdapter {
         val parsed = if (synced && splitBackgroundVocals) BackgroundVocals.split(read) else read
         // Word-synced text is already split per syllable; line-timed text can arrive as one
         // word per line, which the layout (it wraps between words only) can never wrap.
-        val unromanized = if (selection.quality == RemoteLyricsQuality.WORD_SYNCED) parsed else parsed.map(::wrappable)
+        val unromanized = if (selection.quality == RemoteLyricsQuality.WORD_SYNCED) parsed.map(::punctuated)
+            else parsed.map { punctuated(wrappable(it)) }
         require(unromanized.isNotEmpty()) { "Selected lyrics contain no displayable text" }
         // On-device romanization fills only the words the source left unromanized.
         val romanized = if (!romanize) unromanized else {
@@ -86,7 +87,7 @@ object RemoteLyricsAdapter {
         // which wraps between words. Split after romanizing, so the line keeps its romaji's spaces.
         val wordSynced = selection.quality == RemoteLyricsQuality.WORD_SYNCED
         val lines = if (!wordSynced || romanized.none { it.untimed }) romanized
-            else romanized.map { line -> if (line.untimed) wrappable(line).copy(lineTimed = true) else line }
+            else romanized.map { line -> if (line.untimed) punctuated(wrappable(line)).copy(lineTimed = true) else line }
         return LyricsState.Ready(
             lines = lines,
             provider = attribution?.providerName ?: selection.source.displayName,
@@ -161,6 +162,16 @@ object RemoteLyricsAdapter {
             roman != null || pieces.size <= 1 -> listOf(word)
             else -> pieces.map { (text, attached) -> TimedWord(text, word.startMs, word.endMs, attached) }
         }
+    })
+
+    /**
+     * Some sources send a comma or full stop as a word of its own ("you , I"): it goes on the word
+     * before it. Only those two: French sets a space before "?", "!", ":" and ";".
+     */
+    private fun punctuated(line: TimedLine): TimedLine = line.copy(words = line.words.mapIndexed { i, word ->
+        val mark = word.text.trim()
+        if (i == 0 || word.attached || mark != "," && mark != ".") word
+        else word.copy(text = mark, romanized = word.romanized?.trim(), attached = true)
     })
 
     private fun wrapPieces(text: String, attached: Boolean): List<Pair<String, Boolean>> =
