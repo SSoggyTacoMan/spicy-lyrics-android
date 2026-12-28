@@ -478,11 +478,11 @@ internal object WearBridge : WatchFeed {
 
     /** A Message to every open watch that knows [path]; a newer one in [slot] takes its place in the line. */
     private fun tell(slot: String, path: String, bytes: () -> ByteArray) {
-        val now = state.value
-        if (!now.takesExtras || !now.watchOpen) return
+        val nodes = state.value.extrasNodes
+        if (nodes.isEmpty()) return
         outbox.post(slot) {
             val packed = bytes()
-            now.open.keys.map { runCatching { sendMessage(it, path, packed) } }.firstOrNull { it.isFailure }?.getOrThrow()
+            nodes.map { runCatching { sendMessage(it, path, packed) } }.firstOrNull { it.isFailure }?.getOrThrow()
         }
     }
 

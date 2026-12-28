@@ -24,6 +24,7 @@ import com.tx24.spicyplayer.wear.ui.WearApp
 import com.tx24.spicyplayer.wear.ui.theme.SpicyWearTheme
 import com.tx24.spicyplayer.wear.ui.theme.appAccent
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -90,12 +91,6 @@ class WearActivity : ComponentActivity() {
     private var ambientObserver: AmbientLifecycleObserver? = null
     private var repository: WatchRepository? = null
     private var flagsChanged = false
-
-    private fun helloFlags(settings: WearSettings): Int {
-        val moving = settings.shownMotion && settings.background != BackgroundStyle.Black
-        return (if (moving) WearCommand.WANTS_ENERGY else 0) or
-            (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -184,7 +179,8 @@ class WearActivity : ComponentActivity() {
                 flagsChanged = true
                 // A run of changes (a reset, the phone's look coming in) is told once.
                 delay(HELLO_SETTLE_MS)
-                repo.askForState()
+                // Closed meanwhile, a hello would have the phone take it for open again; opening it says hello anyway.
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) repo.askForState()
             }
             val isAmbient by ambient.collectAsStateWithLifecycle()
             val accent = appAccent(accentColors, settings.accent)
@@ -238,4 +234,11 @@ class WearActivity : ComponentActivity() {
     private companion object {
         const val HELLO_SETTLE_MS = 600L
     }
+}
+
+/** What a hello says of this watch. Outside the activity: the repository keeps it, and would keep the activity with it. */
+private fun helloFlags(settings: WearSettings): Int {
+    val moving = settings.shownMotion && settings.background != BackgroundStyle.Black
+    return (if (moving) WearCommand.WANTS_ENERGY else 0) or
+        (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0)
 }

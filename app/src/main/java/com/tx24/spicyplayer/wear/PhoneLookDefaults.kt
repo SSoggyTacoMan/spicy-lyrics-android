@@ -19,7 +19,7 @@ internal object PhoneLookDefaults {
     /** The `ui` settings this reads: a change to another needs nothing sent. */
     val KEYS = setOf(
         "romanize", "romanizationMode", "translationMode", "rendererStyle", "minimalLyricsMode", "lyricsSizePortrait",
-        "lyricsFont", "glow", "backgroundType", "staticBackground", "touchHaptics", "keepScreenOn",
+        "lyricsFont", "systemFont", "glow", "backgroundType", "staticBackground", "touchHaptics", "keepScreenOn",
         // The font file itself, which a look with the phone's font goes with.
         "customFontFile", "customFontName",
     )
@@ -45,6 +45,8 @@ internal object PhoneLookDefaults {
                 "Default" -> FontChoice.Bundled
                 "System" -> FontChoice.System
                 "Custom" -> FontChoice.Phone.takeIf { canSendFont }
+                // Before there was a choice of font there was a switch for the system's.
+                null -> FontChoice.System.takeIf { ui["systemFont"] == true }
                 else -> null
             },
         )

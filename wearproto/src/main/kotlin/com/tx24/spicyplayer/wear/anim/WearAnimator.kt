@@ -256,7 +256,7 @@ class WearAnimator {
             var words: List<WordPose> = NO_WORDS
             var dots: List<DotPose> = NO_DOTS
             when {
-                line.dots.isNotEmpty() -> dots = bloomDots(line, positionMs)
+                line.dots.isNotEmpty() -> dots = bloomDots(line, positionMs, glows = motion != Motion.None)
                 line.lineTimed -> {
                     // Bloom lights a line-synced line whole while it's sung (there are no words
                     // to wipe by) and gives it no whole-line glow, as the phone's Bloom does.
@@ -381,7 +381,7 @@ class WearAnimator {
         return BloomMotion.dotGroup((positionMs - line.startMs).toDouble(), duration, closeMs = 0)
     }
 
-    private fun bloomDots(line: AnimLine, positionMs: Long): List<DotPose> {
+    private fun bloomDots(line: AnimLine, positionMs: Long, glows: Boolean): List<DotPose> {
         val duration = (line.endMs - line.startMs).coerceAtLeast(1L)
         val elapsed = (positionMs - line.startMs).toDouble()
         val count = line.dots.size
@@ -390,7 +390,7 @@ class WearAnimator {
         val group = BloomMotion.dotGroup(elapsed, duration, closeMs = 0)
         return line.dots.mapIndexed { index, _ ->
             val lit = BloomMotion.dotOpacity(elapsed, duration, index, count, closeMs = 0) * group.opacity
-            DotPose(scale = 1f, lift = 0f, lit = lit, glow = lit * 0.4f)
+            DotPose(scale = 1f, lift = 0f, lit = lit, glow = if (glows) lit * 0.4f else 0f)
         }
     }
 

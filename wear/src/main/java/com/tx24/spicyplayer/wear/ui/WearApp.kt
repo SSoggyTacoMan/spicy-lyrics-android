@@ -1210,7 +1210,8 @@ private fun Player(
                     size.width / 2f + (radius * cos(angle)).toFloat(),
                     size.height / 2f + (radius * sin(angle)).toFloat(),
                 )
-                drawCircle(color = Color.White, radius = width * 1.1f, center = dot)
+                // Never past the rim, which would cut it off.
+                drawCircle(color = Color.White, radius = minOf(width * 1.1f, ringInsetPx), center = dot)
             }
         }
         // A soft pool of shade behind the words and controls, so they read over the background

@@ -9,6 +9,9 @@ internal data class WatchNode(val id: String, val name: String)
 /** The last watch heard from, kept across restarts only to be named on the settings page. */
 internal data class SeenWatch(val id: String, val name: String, val atWallMs: Long)
 
+/** What a watch says of itself on opening: its [WearProtocol.VERSION] and its HELLO flags. */
+internal data class WatchHello(val version: Int, val flags: Int)
+
 /** The last song that reached the Data Layer. */
 internal data class SentSong(val title: String, val artist: String, val atWallMs: Long)
 
@@ -44,6 +47,8 @@ internal data class WatchState(
     val protocolVersion: Int? = null,
     /** What that watch said of itself ([WearCommand]'s HELLO flags). */
     val helloFlags: Int = 0,
+    /** What each open watch said in its hello, by node ID: two watches may run different versions. */
+    val hellos: Map<String, WatchHello> = emptyMap(),
     val lastSeen: SeenWatch? = null,
     val lastSong: SentSong? = null,
     /** When something last reached the Data Layer. */
@@ -61,8 +66,11 @@ internal data class WatchState(
     /** The watch reads what [WearProtocol.EXTRAS] added. */
     val takesExtras: Boolean get() = (protocolVersion ?: 0) >= WearProtocol.EXTRAS
 
-    /** The watch's background moves with the music. */
-    val wantsEnergy: Boolean get() = takesExtras && helloFlags and WearCommand.WANTS_ENERGY != 0
+    /** The open watches that read what [WearProtocol.EXTRAS] added. */
+    val extrasNodes: Set<String> get() = open.keys.filterTo(LinkedHashSet()) { (hellos[it]?.version ?: 0) >= WearProtocol.EXTRAS }
+
+    /** An open watch's background moves with the music. */
+    val wantsEnergy: Boolean get() = extrasNodes.any { (hellos[it]?.flags ?: 0) and WearCommand.WANTS_ENERGY != 0 }
 
     /** The watch's app is from before this phone app, or after it. */
     val protocolDiffers: Boolean get() = protocolVersion != null && protocolVersion != WearProtocol.VERSION
@@ -106,7 +114,7 @@ internal sealed interface WatchEvent {
 
 internal fun WatchState.reduce(event: WatchEvent): WatchState = when (event) {
     is WatchEvent.Enabled ->
-        if (event.on) copy(enabled = true) else copy(enabled = false, open = emptyMap(), error = null, checking = false)
+        if (event.on) copy(enabled = true) else copy(enabled = false, open = emptyMap(), hellos = emptyMap(), error = null, checking = false)
     is WatchEvent.Access -> copy(notificationAccess = event.granted)
     WatchEvent.Checking -> copy(checking = true)
     is WatchEvent.Found -> {
@@ -121,12 +129,19 @@ internal fun WatchState.reduce(event: WatchEvent): WatchState = when (event) {
             ?: found.nodes.firstOrNull { it.id in open }
         if (seen == null) found else found.copy(lastSeen = SeenWatch(seen.id, seen.name, event.atWallMs))
     }
-    is WatchEvent.Hello -> heard(event.nodeId, event.atMs, event.atWallMs).copy(protocolVersion = event.protocolVersion, helloFlags = event.flags)
+    is WatchEvent.Hello -> heard(event.nodeId, event.atMs, event.atWallMs).let { state ->
+        val hello = WatchHello(event.protocolVersion, event.flags)
+        state.copy(
+            protocolVersion = event.protocolVersion,
+            helloFlags = event.flags,
+            hellos = if (event.nodeId in state.open) state.hellos + (event.nodeId to hello) else state.hellos,
+        )
+    }
     is WatchEvent.Heard -> heard(event.nodeId, event.atMs, event.atWallMs)
-    is WatchEvent.Bye -> copy(open = open - event.nodeId)
+    is WatchEvent.Bye -> copy(open = open - event.nodeId, hellos = hellos - event.nodeId)
     is WatchEvent.Expire -> {
         val live = open.filterValues { event.nowMs - it < WearProtocol.OPEN_FOR_MS }
-        if (live.size == open.size) this else copy(open = live)
+        if (live.size == open.size) this else copy(open = live, hellos = hellos.filterKeys { it in live })
     }
     is WatchEvent.Sent -> copy(
         lastSyncAtWallMs = event.atWallMs,

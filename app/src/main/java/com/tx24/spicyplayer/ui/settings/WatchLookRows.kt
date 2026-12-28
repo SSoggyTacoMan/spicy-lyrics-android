@@ -415,7 +415,9 @@ private fun WatchPreview(state: WatchLooks.State, player: PlayerUiState) {
     val font = when (look[LookSettings.font]) {
         FontChoice.Bundled -> LyricsLayoutCalculator.bundledFontFamily
         FontChoice.System -> FontFamily.Default
-        FontChoice.Phone -> remember(state.fontFile) { LyricsFontFile.family(context, state.fontFile) } ?: LyricsLayoutCalculator.bundledFontFamily
+        // A font too big to send is one the watch goes without.
+        FontChoice.Phone -> remember(state.fontFile, state.fontTooBig) { LyricsFontFile.family(context, state.fontFile).takeUnless { state.fontTooBig } }
+            ?: LyricsLayoutCalculator.bundledFontFamily
     }
     val background = look[LookSettings.background]
     val metal = SpicyColors.TextSecondary
@@ -543,9 +545,12 @@ private fun joined(words: List<TimedWord>, text: (TimedWord) -> String): String 
     }
 }
 
+private fun translationReplaces(line: TimedLine, look: WatchLook): Boolean =
+    look[LookSettings.translationMode] == TranslationMode.Replace && !line.translation.isNullOrBlank()
+
 /** The line's words as the watch sets them. */
 private fun shownText(line: TimedLine, look: WatchLook): String =
-    line.translation?.takeIf { it.isNotBlank() && look[LookSettings.translationMode] == TranslationMode.Replace }
+    line.translation?.takeIf { translationReplaces(line, look) }
         ?: romanized(line)?.takeIf { look[LookSettings.romanizationMode] == RomanizationMode.Replace }
         ?: joined(line.words) { it.text }
 
@@ -555,7 +560,8 @@ private fun litText(text: String, lit: Int, active: Boolean) = buildAnnotatedStr
 }
 
 private fun underLines(line: TimedLine, look: WatchLook): List<String> = listOfNotNull(
-    romanized(line)?.takeIf { look[LookSettings.romanizationMode] == RomanizationMode.Under },
+    // How the words sound has nothing to sit under once the translation has taken their place.
+    romanized(line)?.takeIf { look[LookSettings.romanizationMode] == RomanizationMode.Under && !translationReplaces(line, look) },
     line.translation?.takeIf { it.isNotBlank() && look[LookSettings.translationMode] == TranslationMode.Under },
 )
 

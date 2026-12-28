@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.wear
 
+import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +131,19 @@ class WatchStateTest {
         assertFalse(state(hello(galaxy)).protocolDiffers)
         assertTrue(state(hello(galaxy, version = 0)).protocolDiffers)
         assertTrue(state(hello(galaxy, version = WearProtocol.VERSION + 1)).protocolDiffers)
+    }
+
+    @Test
+    fun `each open watch is sent what its own version reads`() {
+        val wants = WatchEvent.Hello(galaxy.id, WearProtocol.EXTRAS, 0L, 5_000L, WearCommand.WANTS_ENERGY)
+        val both = state(wants, hello(pixel, version = WearProtocol.EXTRAS - 1))
+        assertEquals(setOf(galaxy.id), both.extrasNodes)
+        assertTrue(both.wantsEnergy)
+        val left = both.reduce(WatchEvent.Bye(galaxy.id))
+        assertTrue(left.extrasNodes.isEmpty())
+        assertFalse(left.wantsEnergy)
+        assertTrue(both.reduce(WatchEvent.Expire(WearProtocol.OPEN_FOR_MS)).hellos.isEmpty())
+        assertTrue(both.reduce(WatchEvent.Enabled(false)).extrasNodes.isEmpty())
     }
 
     @Test
