@@ -105,6 +105,9 @@ enum class ProviderFailureCategory {
     UNKNOWN,
 }
 
+/** What a source that needs a key says when there is none, so it isn't taken for one that was refused. */
+const val NO_KEY_MESSAGE = "No key is set"
+
 /** A provider miss is deliberately distinct from an unreachable provider. */
 sealed interface ProviderResult {
     data class Hit(val payload: RemoteLyricsPayload) : ProviderResult

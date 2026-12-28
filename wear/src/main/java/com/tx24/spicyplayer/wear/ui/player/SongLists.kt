@@ -226,8 +226,8 @@ internal fun SearchPage(state: WatchRepository.State, repository: WatchRepositor
             else if (!canSearch) item { ListNote("Not in the queue, and the player on your phone only starts songs from there.") }
             items(found) { song ->
                 SongRow(song.title, song.artist, song.thumb) {
-                    if (state.queue?.upNext?.any { it === song } == true) repository.playFromQueue(song.id)
-                    else repository.playSearch(song.title, song.artist)
+                    val queued = SongSearch.inQueue(song, state.queue?.upNext.orEmpty())
+                    if (queued != null) repository.playFromQueue(queued.id) else repository.playSearch(song.title, song.artist)
                     onPlay()
                 }
             }

@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.lyrics
 
 import com.tx24.spicyplayer.network.data.LyricsBlends
+import com.tx24.spicyplayer.network.data.NO_KEY_MESSAGE
 import com.tx24.spicyplayer.network.data.ProviderAttempt
 import com.tx24.spicyplayer.network.data.ProviderAttemptOutcome
 import com.tx24.spicyplayer.network.data.ProviderFailureCategory
@@ -141,6 +142,7 @@ object LyricsNotices {
         HTTP_CODE.find(message)?.let { return "HTTP ${it.groupValues[1]}" }
         // Most providers file every IOException as NETWORK; a timeout says so in its message.
         if (TIMEOUT.containsMatchIn(message)) return "timed out"
+        if (message == NO_KEY_MESSAGE) return "no key"
         return when (attempt.outcome) {
             ProviderAttemptOutcome.COOLING_DOWN -> "rate limited"
             ProviderAttemptOutcome.QUEUED -> "queued"

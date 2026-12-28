@@ -8,6 +8,7 @@ import com.tx24.spicyplayer.network.data.LyricsAttribution
 import com.tx24.spicyplayer.network.data.LyricsContributor
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.LyricsSourceDescriptor
+import com.tx24.spicyplayer.network.data.NO_KEY_MESSAGE
 import com.tx24.spicyplayer.network.data.ProviderFailureCategory
 import com.tx24.spicyplayer.network.data.ProviderResult
 import com.tx24.spicyplayer.network.data.RemoteLyricsPayload
@@ -75,7 +76,7 @@ class SpicyLyricsProvider @Inject constructor(
         if (apiKey.isBlank()) {
             return ProviderResult.Unavailable(
                 ProviderFailureCategory.AUTHENTICATION,
-                "SPICY_LYRICS_CLIENT_KEY was not supplied at build time",
+                NO_KEY_MESSAGE,
             )
         }
 

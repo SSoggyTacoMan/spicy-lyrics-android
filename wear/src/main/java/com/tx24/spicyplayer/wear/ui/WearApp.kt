@@ -307,6 +307,7 @@ private fun LyricsScreen(
     }
     LaunchedEffect(found) {
         if (!found) return@LaunchedEffect
+        pager.scrollToPage(1)
         pages.scrollToPage(PlayerLayout.PLAYER)
         onFoundShown()
     }
