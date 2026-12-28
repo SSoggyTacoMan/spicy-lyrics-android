@@ -48,6 +48,7 @@ class TrackNameCleanerTest {
         listOf(
             "残響散歌 (From \"Demon Slayer\")", "怪物 (TV Size)", "うっせぇわ (Remix)", "紅蓮華 (feat. LiSA)",
             "unravel (Acoustic Version)", "Lemon (レモン)", "Lemon (Live)", "白日 (Off Vocal)", "Song (Yoru)", "アイドル (Karaoke)",
+            "群青 (Unplugged)", "群青 (Reprise)", "群青 (Studio Session)",
         ).forEach { assertEquals(it, it, TrackNameCleaner.withoutRomanizedTitle(it)) }
     }
 }

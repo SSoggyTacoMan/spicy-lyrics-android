@@ -17,8 +17,8 @@ android {
         targetSdk = 36
         // Kept the same as the phone app's: the two are released together (see
         // tools/validate_release_version.py).
-        versionCode = 31
-        versionName = "0.20.0"
+        versionCode = 32
+        versionName = "0.20.1"
         // A made-up song for looking at the screen with no phone (see Demo.kt).
         buildConfigField("boolean", "DEMO", "false")
     }

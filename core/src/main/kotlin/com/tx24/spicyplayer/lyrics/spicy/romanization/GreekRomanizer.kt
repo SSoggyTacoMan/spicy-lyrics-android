@@ -30,7 +30,7 @@ object GreekRomanizer : Romanizer {
 
     /** What NFKD leaves that is dropped: accents, smooth breathing, iota subscript, ano teleia. */
     private val DROPPED = Regex("[\\u00B7\\u0300\\u0301\\u0304\\u0306\\u0313\\u0342\\u0345]")
-    private val SPLIT_CAPITAL = Regex("(TH|CH|PS)(?=\\p{Ll})")
+    private val SPLIT_CAPITAL = Regex("(TH|PH|CH|PS)(?=\\p{Ll})")
 
     /** Greek letters with their marks: what's spelled out. Latin words beside them stay as written. */
     private val GREEK = Regex("\\p{IsGreek}[\\p{IsGreek}\\p{M}·]*")

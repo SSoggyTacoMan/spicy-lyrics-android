@@ -34,6 +34,11 @@ class GreekRomanizerTest {
         assertEquals("a CHiCO", GreekRomanizer.romanize("α CHiCO"))
     }
 
+    @Test fun capitalsWrittenWithTwoLettersKeepOne() {
+        assertEquals("Phōs", GreekRomanizer.romanize("Φως"))
+        assertEquals("Thea", GreekRomanizer.romanize("Θεα"))
+    }
+
     @Test fun matchesThePackage() {
         for ((greek, latin) in cases) assertEquals(greek, latin, GreekRomanizer.romanize(greek))
     }
