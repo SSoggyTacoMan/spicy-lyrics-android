@@ -36,11 +36,11 @@ internal object Demo {
         Spec(6_200, "The night city grows, look and see her eyes, they glow"),
         Spec(10_600, "Waiting in a car, waiting for a ride in the dark"),
         Spec(15_400, "Drinking in the lights, the shadows start to bite"),
-        Spec(25_600, "Midnight city", background = "(the city, the city)", opposite = true),
+        Spec(25_600, "Midnight city", background = "(the city, the city)", opposite = true, translation = "La ville de minuit"),
         Spec(29_200, "Where the streets all seem to glow", translation = "Où les rues semblent briller"),
         Spec(33_600, "I've been waiting", background = "(ooh, ooh)"),
         Spec(38_200, "for the night to take me home"),
-        Spec(42_500, "Midnight city, don't you let me go"),
+        Spec(42_500, "Midnight city, don't you let me go", translation = "Ville de minuit, ne me laisse pas partir"),
         Spec(48_000, "Every light a promise, every promise", background = "(hold on)"),
         Spec(54_000, "keeps me walking on"),
         Spec(61_000, "Midni-i-i-ight", opposite = false, translation = "Mi-nui-i-i-t"),
@@ -106,7 +106,7 @@ internal object Demo {
                 },
                 background = false,
                 opposite = spec.opposite,
-                translation = spec.translation ?: if (spec.text.startsWith("Midnight city")) "La ville de minuit" else null,
+                translation = spec.translation,
             )
         },
         credit = WearCredit(provider = "Spicy Lyrics", source = "Spicy Lyrics", maker = "demo", uploader = "demo"),
@@ -145,6 +145,7 @@ internal object Demo {
         lines = specs.flatMapIndexed { index, spec ->
             val background = spec.background
             val lead = line(index, spec.startMs, spec.text, background = false, opposite = spec.opposite)
+                .copy(translation = spec.translation)
             if (background == null) listOf(lead)
             else listOf(lead, line(index, spec.startMs + 300, background, background = true, opposite = spec.opposite))
         },

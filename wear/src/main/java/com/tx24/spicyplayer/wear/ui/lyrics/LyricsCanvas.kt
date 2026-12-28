@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp as lerpFloat
@@ -454,9 +455,25 @@ private fun DrawScope.drawLyricLine(
     // What hangs under the line: its romanization, then a translation, quiet under the words.
     var y = top + layout.size.height
     for (under in line.under) {
-        drawText(textLayoutResult = under, alpha = opacity, shadow = Shadow.None, topLeft = Offset(x, y))
+        val underX = underLeft(x, layout.size.width, under.size.width, layout.layoutInput.style.textAlign, left, textWidth)
+        drawText(textLayoutResult = under, alpha = opacity, shadow = Shadow.None, topLeft = Offset(underX, y))
         y += under.size.height
     }
+}
+
+/**
+ * Where text [underWidth] wide hangs under a line that starts at [x] and is [lineWidth] wide, inside
+ * a column from [left]. Each box is only as wide as its text, so sharing the line's left edge would
+ * put it off to the side of a centred line.
+ */
+internal fun underLeft(x: Float, lineWidth: Int, underWidth: Int, align: TextAlign, left: Float, columnWidth: Float): Float {
+    val spare = (lineWidth - underWidth).toFloat()
+    val at = when (align) {
+        TextAlign.Center -> x + spare / 2f
+        TextAlign.End, TextAlign.Right -> x + spare
+        else -> x
+    }
+    return at.coerceIn(left, (left + columnWidth - underWidth).coerceAtLeast(left))
 }
 
 /**
