@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.wear.proto
 
+import com.tx24.spicyplayer.playback.PlayingOn
+import com.tx24.spicyplayer.playback.PlayingOnKind
 import com.tx24.spicyplayer.wear.settings.PhoneLook
 import com.tx24.spicyplayer.wear.settings.WatchLook
 import java.io.ByteArrayInputStream
@@ -245,16 +247,56 @@ object WearCodec {
         out.writeBoolean(player.buffering)
         out.writeNullable(player.nextTitle)
         out.writeNullable(player.nextArtist)
+        // Appended in protocol 3: an older reader stops before them.
+        out.writeNullable(player.device?.name)
+        out.writeByte(player.device?.kind?.ordinal ?: 0)
+        out.writeBoolean(player.device?.remote == true)
+        out.writeBoolean(player.canSearch)
     }
 
     fun decodePlayer(bytes: ByteArray): WearPlayer? = read(bytes) { input ->
-        WearPlayer(
+        val player = WearPlayer(
             key = input.readNullable(),
             volume = input.readInt().takeIf { it >= 0 },
             volumeMax = input.readInt(),
             buffering = input.readBoolean(),
             nextTitle = input.readNullable(),
             nextArtist = input.readNullable(),
+        )
+        if (input.available() == 0) return@read player
+        val name = input.readNullable()
+        val kind = PlayingOnKind.entries.getOrElse(input.readUnsignedByte()) { PlayingOnKind.OTHER }
+        val remote = input.readBoolean()
+        player.copy(device = name?.let { PlayingOn(it, kind, remote) }, canSearch = input.readBoolean())
+    }
+
+    fun encodeQueue(queue: WearQueue): ByteArray = write { out ->
+        out.writeNullable(queue.key)
+        out.writeBoolean(queue.playing)
+        out.writeVarLong(queue.items.size.toLong())
+        for (item in queue.items) {
+            out.writeLong(item.id)
+            out.writeUTF(item.title)
+            out.writeUTF(item.artist)
+            out.writeVarLong((item.thumb?.size ?: 0).toLong())
+            item.thumb?.let(out::write)
+        }
+    }
+
+    fun decodeQueue(bytes: ByteArray): WearQueue? = read(bytes) { input ->
+        val key = input.readNullable()
+        val playing = input.readBoolean()
+        WearQueue(
+            key,
+            List(input.readCount()) {
+                WearQueueItem(
+                    id = input.readLong(),
+                    title = input.readUTF(),
+                    artist = input.readUTF(),
+                    thumb = input.readCount().takeIf { it > 0 }?.let { ByteArray(it).also(input::readFully) },
+                )
+            },
+            playing,
         )
     }
 

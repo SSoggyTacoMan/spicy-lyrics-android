@@ -1,0 +1,65 @@
+package com.tx24.spicyplayer.widget
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.media.MediaDescription
+import android.util.LruCache
+import coil.imageLoader
+import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+
+/** The queue's covers as tiny JPEGs for the watch's list, kept while the app runs: a queue changes by a song at a time. */
+internal object QueueCovers {
+    /** The cover in a row of the watch's list, on its sharpest screen. */
+    private const val PX = 72
+    private const val QUALITY = 78
+    /** Only what's looked at first: the rest of a long queue keeps to its names. */
+    private const val MAX_LOADED = 12
+    private const val TIMEOUT_MS = 6_000L
+    private val kept = LruCache<String, ByteArray>(64)
+
+    /** What a song's cover goes by; null when the player gives none. */
+    fun keyOf(song: MediaDescription): String = song.iconUri?.toString()
+        ?: if (song.iconBitmap != null) "${song.title}\u001f${song.subtitle}" else ""
+
+    /** The covers made already. A song without one counts as done, under "". */
+    fun known(songs: List<MediaDescription>): Map<String, ByteArray> {
+        val keys = songs.map(::keyOf).toSet()
+        return keys.mapNotNull { key -> kept.get(key)?.let { key to it } }.toMap() + if ("" in keys) mapOf("" to NONE) else emptyMap()
+    }
+
+    suspend fun load(context: Context, songs: List<MediaDescription>): Map<String, ByteArray> = coroutineScope {
+        songs.take(MAX_LOADED).distinctBy(::keyOf).filter { song -> keyOf(song).let { it.isNotEmpty() && kept.get(it) == null } }
+            .map { song -> async { withTimeoutOrNull(TIMEOUT_MS) { cover(context, song) }?.let { kept.put(keyOf(song), it) } } }
+            .awaitAll()
+        known(songs)
+    }
+
+    private suspend fun cover(context: Context, song: MediaDescription): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            val picture = song.iconBitmap ?: (context.imageLoader.execute(
+                ImageRequest.Builder(context).data(song.iconUri).size(PX).allowHardware(false).build(),
+            ).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
+            val side = minOf(picture.width, picture.height)
+            val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+            val square = Bitmap.createBitmap(readable, (readable.width - side) / 2, (readable.height - side) / 2, side, side)
+            ByteArrayOutputStream().also {
+                Bitmap.createScaledBitmap(square, PX, PX, true).compress(Bitmap.CompressFormat.JPEG, QUALITY, it)
+            }.toByteArray()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private val NONE = ByteArray(0)
+}

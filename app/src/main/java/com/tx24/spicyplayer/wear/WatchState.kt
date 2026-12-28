@@ -67,7 +67,12 @@ internal data class WatchState(
     val takesExtras: Boolean get() = (protocolVersion ?: 0) >= WearProtocol.EXTRAS
 
     /** The open watches that read what [WearProtocol.EXTRAS] added. */
-    val extrasNodes: Set<String> get() = open.keys.filterTo(LinkedHashSet()) { (hellos[it]?.version ?: 0) >= WearProtocol.EXTRAS }
+    val extrasNodes: Set<String> get() = nodesFrom(WearProtocol.EXTRAS)
+
+    /** The open watches that show the player's queue ([WearProtocol.QUEUE]). */
+    val queueNodes: Set<String> get() = nodesFrom(WearProtocol.QUEUE)
+
+    private fun nodesFrom(version: Int): Set<String> = open.keys.filterTo(LinkedHashSet()) { (hellos[it]?.version ?: 0) >= version }
 
     /** An open watch's background moves with the music. */
     val wantsEnergy: Boolean get() = extrasNodes.any { (hellos[it]?.flags ?: 0) and WearCommand.WANTS_ENERGY != 0 }

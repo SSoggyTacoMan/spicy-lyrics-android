@@ -34,6 +34,7 @@ import com.tx24.spicyplayer.wear.proto.WearPaths
 import com.tx24.spicyplayer.wear.proto.WearPlayer
 import com.tx24.spicyplayer.wear.proto.WearProgress
 import com.tx24.spicyplayer.wear.proto.WearProtocol
+import com.tx24.spicyplayer.wear.proto.WearQueue
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearTrack
@@ -101,6 +102,9 @@ internal object WearBridge : WatchFeed {
     /** Whether the bridge wants the player followed: only for an open watch app. */
     val wanted: Boolean get() = context != null && state.value.let { it.enabled && it.watchOpen }
 
+    /** An open watch shows the queue, and there's none to send it. */
+    val lacksQueue: Boolean get() = queue == null && state.value.queueNodes.isNotEmpty()
+
     /** How the watch should look, as decided here; made by [init]. */
     lateinit var looks: WatchLooks
         private set
@@ -108,6 +112,7 @@ internal object WearBridge : WatchFeed {
     private var sentFont: String? = null
     private var player: WearPlayer? = null
     private var energy: WearEnergy? = null
+    private var queue: WearQueue? = null
 
     private var track: PreparedTrack? = null
     private var lyrics: PreparedLyrics? = null
@@ -264,6 +269,7 @@ internal object WearBridge : WatchFeed {
         lyrics = null
         player = null
         energy = null
+        queue = null
         clockGate.reset()
     }
 
@@ -335,7 +341,7 @@ internal object WearBridge : WatchFeed {
             }
             else -> {
                 val feed = feed
-                val refusal = if (feed == null) WearRefusal.NO_PLAYER else feed.onCommand(command.type, command.arg)
+                val refusal = if (feed == null) WearRefusal.NO_PLAYER else feed.onCommand(command)
                 answer(nodeId, if (refusal == null) WearCommand.ack(command.type) else WearCommand.nack(command.type, refusal))
             }
         }
@@ -460,13 +466,21 @@ internal object WearBridge : WatchFeed {
         if (send.store) outbox.post("clock item") { putItem(WearPaths.CLOCK) { it.putByteArray(WearPaths.KEY_PAYLOAD, bytes) } }
     }
 
-    override fun onCommand(type: WearCommandType, arg: Long): WearRefusal? = null
+    override fun onCommand(command: WearCommand): WearRefusal? = null
 
     override fun onPlayer(player: WearPlayer) {
         if (player == this.player) return
         this.player = player
         tell("player", WearPaths.PLAYER) { WearCodec.encodePlayer(player) }
     }
+
+    override fun onQueue(queue: WearQueue) {
+        if (queue == this.queue) return
+        this.queue = queue
+        send(queue)
+    }
+
+    private fun send(queue: WearQueue) = tell("queue", WearPaths.QUEUE, state.value.queueNodes) { WearCodec.encodeQueue(queue) }
 
     /** Any thread: the watch's own lookups report from theirs. */
     override fun onProgress(progress: WearProgress) = tell("progress", WearPaths.PROGRESS) { WearCodec.encodeProgress(progress) }
@@ -477,8 +491,7 @@ internal object WearBridge : WatchFeed {
     }
 
     /** A Message to every open watch that knows [path]; a newer one in [slot] takes its place in the line. */
-    private fun tell(slot: String, path: String, bytes: () -> ByteArray) {
-        val nodes = state.value.extrasNodes
+    private fun tell(slot: String, path: String, nodes: Set<String> = state.value.extrasNodes, bytes: () -> ByteArray) {
         if (nodes.isEmpty()) return
         outbox.post(slot) {
             val packed = bytes()
@@ -523,6 +536,7 @@ internal object WearBridge : WatchFeed {
         track?.takeIf { it.sentStamp != stamp }?.let(::send)
         lyrics?.takeIf { it.sentStamp != stamp }?.let(::send)
         player?.let { player -> tell("player", WearPaths.PLAYER) { WearCodec.encodePlayer(player) } }
+        queue?.let(::send)
         energy?.let(::send)
     }
 

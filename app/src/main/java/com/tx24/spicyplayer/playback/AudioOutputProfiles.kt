@@ -10,7 +10,8 @@ import android.os.Build
 import java.security.MessageDigest
 import java.util.Locale
 
-internal data class AudioOutputRoute(val key: String, val label: String)
+/** [device]: what to name under the song; null for the phone's own speaker. */
+internal data class AudioOutputRoute(val key: String, val label: String, val device: PlayingOn? = null)
 
 /** A media-route estimate, not a measurement of when sound reaches the listener. */
 internal class AudioOutputProfiles(context: Context) {
@@ -32,14 +33,17 @@ internal class AudioOutputProfiles(context: Context) {
             if (devices.size == 1) return devices.single().asRoute()
             val labels = devices.map { it.asRoute().label }.distinct()
             val keys = devices.map { it.asRoute().key }.distinct()
-            return AudioOutputRoute("multi:${keys.joinToString("+")}", labels.joinToString(" + "))
+            val named = devices.mapNotNull { it.asRoute().device }
+            val device = if (named.size == 1) named.single() else PlayingOn.named(named.joinToString(" + ") { it.name }, PlayingOnKind.SPEAKER)
+            return AudioOutputRoute("multi:${keys.joinToString("+")}", labels.joinToString(" + "), device)
         }
 
         // Older Android: framework MediaRouter tracks the selected live-audio route.
         val route = runCatching { mediaRouter.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO) }.getOrNull()
         val rawName = route?.name?.toString()?.trim().orEmpty()
-        val name = if (rawName.isBlank() || rawName.equals("Phone", ignoreCase = true)) "Phone speaker" else rawName
-        return AudioOutputRoute("route:${name.lowercase(Locale.ROOT)}", name)
+        val speaker = rawName.isBlank() || rawName.equals("Phone", ignoreCase = true)
+        val name = if (speaker) "Phone speaker" else rawName
+        return AudioOutputRoute("route:${name.lowercase(Locale.ROOT)}", name, if (speaker) null else PlayingOn.named(rawName))
     }
 
     fun delayMs(route: AudioOutputRoute): Int = preferences.getInt("delay:${route.key}", 0)
@@ -79,6 +83,24 @@ internal class AudioOutputProfiles(context: Context) {
             MessageDigest.getInstance("SHA-256").digest(address.toByteArray())
                 .take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         } else label.lowercase(Locale.ROOT)
-        return AudioOutputRoute("device:$type:$identity", label)
+        return AudioOutputRoute("device:$type:$identity", label, PlayingOn.named(label, icon(label)).takeUnless { type in OWN_SPEAKERS })
+    }
+
+    /** What the output is, by its name first: a car and a speaker are both just Bluetooth to the system. */
+    @SuppressLint("InlinedApi")
+    private fun AudioDeviceInfo.icon(label: String): PlayingOnKind = PlayingOn.kindOf(label).takeUnless { it == PlayingOnKind.OTHER || it == PlayingOnKind.PHONE }
+        ?: when (type) {
+            AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, AudioDeviceInfo.TYPE_HDMI_EARC -> PlayingOnKind.TV
+            AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL, AudioDeviceInfo.TYPE_DOCK -> PlayingOnKind.SPEAKER
+            AudioDeviceInfo.TYPE_BUS -> PlayingOnKind.CAR
+            else -> PlayingOnKind.HEADPHONES
+        }
+
+    private companion object {
+        /** The phone itself: nothing worth naming under the song. */
+        val OWN_SPEAKERS = setOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
     }
 }
+
+/** Where a player that plays elsewhere says it does, when it doesn't name the device. */
+internal val UNNAMED_DEVICE = PlayingOn("Another device", PlayingOnKind.OTHER, remote = true)

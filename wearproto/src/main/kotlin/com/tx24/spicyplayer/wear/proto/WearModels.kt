@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.wear.proto
 
 import com.tx24.spicyplayer.lyrics.NoticeKind
+import com.tx24.spicyplayer.playback.PlayingOn
 import kotlin.math.abs
 
 /** Data Layer paths shared by the phone and the watch. */
@@ -17,6 +18,8 @@ object WearPaths {
     const val LOOKUP = "/spicy/lookup"
     /** Message, phone → watch: a [WearPlayer], what the player is up to besides the song's clock. */
     const val PLAYER = "/spicy/player"
+    /** Message, phone → watch: a [WearQueue], what the player plays next. */
+    const val QUEUE = "/spicy/queue"
     /** Message, phone → watch: a [WearProgress], how far a lyric lookup has got. */
     const val PROGRESS = "/spicy/progress"
     /** DataItem: a [WearEnergy], how loud the song is along its length. */
@@ -48,10 +51,13 @@ object WearProtocol {
     /**
      * 1: HELLO is answered, commands are acknowledged, failures carry a [WearFailure], and `/spicy/lookup`.
      * 2: the phone sends its look, its font, the song's loudness, the player's state and a lookup's progress.
+     * 3: the player's queue and the device it plays on, and a song played from the queue or by its name.
      */
-    const val VERSION = 2
+    const val VERSION = 3
     /** The first version that reads what 2 added; an older watch isn't sent it. */
     const val EXTRAS = 2
+    /** The first version that reads what 3 added. */
+    const val QUEUE = 3
 
     /** The open watch app is heard from this often. */
     const val HEARTBEAT_MS = 18_000L
@@ -218,9 +224,51 @@ data class WearPlayer(
     /** What the player's queue has next, where it shares one. */
     val nextTitle: String? = null,
     val nextArtist: String? = null,
+    /** Where the music comes out, when it isn't the phone's own speaker ([WearProtocol.QUEUE]). */
+    val device: PlayingOn? = null,
+    /** The player takes a song by its name ([WearCommandType.PLAY_SEARCH]). */
+    val canSearch: Boolean = false,
 ) {
     /** The volume as 0..1; null where there is none. */
     val volumeShare: Float? get() = volume?.takeIf { volumeMax > 0 }?.let { (it.toFloat() / volumeMax).coerceIn(0f, 1f) }
+}
+
+/** One song in the player's queue. [id] is the player's own; [thumb] a tiny JPEG of its cover. */
+class WearQueueItem(val id: Long, val title: String, val artist: String = "", val thumb: ByteArray? = null) {
+    override fun equals(other: Any?) = other is WearQueueItem && id == other.id && title == other.title &&
+        artist == other.artist && (thumb contentEquals other.thumb)
+
+    override fun hashCode() = 31 * id.hashCode() + title.hashCode()
+}
+
+/**
+ * The player's queue from the song playing on, for the song [key]. Empty where the player doesn't
+ * share one. [playing]: the first item is the song that's on.
+ */
+data class WearQueue(val key: String?, val items: List<WearQueueItem> = emptyList(), val playing: Boolean = false) {
+    /** What comes after the song that's on. */
+    val upNext: List<WearQueueItem> get() = if (playing) items.drop(1) else items
+
+    companion object {
+        const val MAX_ITEMS = 24
+        /** Together the covers stay well inside what one Message carries (100 kB); past it they're left out. */
+        const val MAX_THUMB_BYTES = 72 * 1024
+        const val MAX_TEXT = 120
+
+        /** [items] cut to what a Message can carry: the first songs, short names, and covers while they fit. */
+        fun of(key: String?, items: List<WearQueueItem>, playing: Boolean): WearQueue {
+            var left = MAX_THUMB_BYTES
+            return WearQueue(
+                key,
+                items.take(MAX_ITEMS).map { item ->
+                    val thumb = item.thumb?.takeIf { it.size <= left }
+                    left -= thumb?.size ?: 0
+                    WearQueueItem(item.id, item.title.take(MAX_TEXT), item.artist.take(MAX_TEXT), thumb)
+                },
+                playing,
+            )
+        }
+    }
 }
 
 /** Where a lyric lookup is. Appended only: the ordinal travels. */
@@ -312,17 +360,23 @@ enum class WearCommandType {
     NACK,
     /** Watch → phone: look the phone's song up again, past what's cached. */
     RETRY,
+    /** Watch → phone: play the queue's song whose id is [WearCommand.arg]. */
+    PLAY_QUEUE_ITEM,
+    /** Watch → phone: have the player find and play [WearCommand.title] (and [WearCommand.artist], when known). */
+    PLAY_SEARCH,
+    /** Watch → phone: put up the phone's own list of devices to play on. */
+    CHOOSE_DEVICE,
 }
 
 /** Why the phone didn't carry out a command. Appended only: the ordinal travels. */
-enum class WearRefusal { UNKNOWN, DISABLED, NO_ACCESS, NO_PLAYER, CANT_SEEK, FIXED_VOLUME }
+enum class WearRefusal { UNKNOWN, DISABLED, NO_ACCESS, NO_PLAYER, CANT_SEEK, FIXED_VOLUME, CANT_JUMP, CANT_SEARCH, CANT_CHOOSE_DEVICE }
 
 /** [arg]: the seek target (lyric ms), or the song's length (LOOKUP). [flags]: what the watch shows (HELLO). */
 data class WearCommand(
     val type: WearCommandType,
     val arg: Long = 0L,
     val flags: Int = 0,
-    /** LOOKUP only: the song playing on the watch. */
+    /** LOOKUP: the song playing on the watch. PLAY_SEARCH: the one to play. */
     val title: String? = null,
     val artist: String? = null,
 ) {
@@ -336,6 +390,9 @@ data class WearCommand(
 
         fun lookup(title: String, artist: String, durationMs: Long) =
             WearCommand(WearCommandType.LOOKUP, arg = durationMs.coerceAtLeast(0L), title = title, artist = artist)
+
+        fun playSearch(title: String, artist: String = "") =
+            WearCommand(WearCommandType.PLAY_SEARCH, title = title.trim().take(WearQueue.MAX_TEXT), artist = artist.trim().take(WearQueue.MAX_TEXT))
 
         fun ack(type: WearCommandType) = WearCommand(WearCommandType.ACK, arg = type.ordinal.toLong())
 

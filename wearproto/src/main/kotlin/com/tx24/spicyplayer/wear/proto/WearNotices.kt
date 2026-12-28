@@ -37,6 +37,9 @@ object WearNotices {
         WearRefusal.NO_PLAYER -> "Nothing is playing on your phone"
         WearRefusal.CANT_SEEK -> "This player doesn't allow seeking"
         WearRefusal.FIXED_VOLUME -> "This player sets its own volume"
+        WearRefusal.CANT_JUMP -> "This player doesn't skip to a song"
+        WearRefusal.CANT_SEARCH -> "This player can't be searched"
+        WearRefusal.CANT_CHOOSE_DEVICE -> "Pick a device on your phone"
         WearRefusal.UNKNOWN -> "Your phone couldn't do that"
     }
 

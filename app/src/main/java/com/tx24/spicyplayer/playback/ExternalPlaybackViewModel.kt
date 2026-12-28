@@ -183,6 +183,8 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val canSeek: Boolean = false,
     val outputLabel: String = "Detecting output",
+    /** Where the music plays, when that isn't the phone's own speaker. */
+    val playingOn: PlayingOn? = null,
     val lyricDelayMs: Int = 0,
     /** This song's own delay, on top of [lyricDelayMs] ([SongDelays]). */
     val songDelayMs: Int = 0,
@@ -734,6 +736,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         override fun onMetadataChanged(metadata: MediaMetadata?) = updateFromController(metadataChanged = true)
         override fun onPlaybackStateChanged(playbackState: PlaybackState?) = updateFromController()
         override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = refreshQueue()
+        override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = refreshOutputRoute()
         override fun onSessionDestroyed() = refresh()
     }
 
@@ -751,6 +754,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             val status = lyricsFolder.status()
             mutableState.value = mutableState.value.copy(lyricsFolder = status)
         }
+        viewModelScope.launch { MediaNotificationDevices.names.collect { refreshOutputRoute() } }
         // The widget shows the screen's own pick while the screen is up.
         viewModelScope.launch {
             state.map { it.lyrics to it.translation }.distinctUntilChanged().collect { (lyrics, translation) ->
@@ -2420,8 +2424,13 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     private fun refreshOutputRoute() {
         val active = controller
         val route = if (active?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
-            AudioOutputRoute("remote:${active.packageName}", "Remote playback (device unknown)")
+            val device = MediaNotificationDevices.names.value[active.sessionToken]
+            AudioOutputRoute("remote:${active.packageName}", device?.name ?: "Remote playback (device unknown)", device ?: UNNAMED_DEVICE)
         } else outputProfiles.currentRoute()
+        val playingOn = route.device.takeIf { active != null }
+        if (playingOn != mutableState.value.playingOn || route.label != mutableState.value.outputLabel) {
+            mutableState.value = mutableState.value.copy(playingOn = playingOn, outputLabel = route.label)
+        }
         if (route.key != outputRoute.key) {
             outputRoute = route
             SyncTrace.add(SystemClock.elapsedRealtime(), "output: ${route.label}")

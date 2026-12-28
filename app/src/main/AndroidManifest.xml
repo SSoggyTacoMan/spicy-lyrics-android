@@ -24,6 +24,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- Holds the system's list of devices to play on. -->
+        <package android:name="com.android.systemui" />
         <!-- Player apps' names, for their delays. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

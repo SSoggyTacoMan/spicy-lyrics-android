@@ -33,6 +33,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.tx24.spicyplayer.LyricsActivity
 import com.tx24.spicyplayer.lyrics.LocalLyricsStore
@@ -45,10 +46,14 @@ import com.tx24.spicyplayer.network.data.spotify.LocalTrackMetadata
 import com.tx24.spicyplayer.network.data.spotify.SharedSpotify
 import com.tx24.spicyplayer.playback.AudioOutputProfiles
 import com.tx24.spicyplayer.playback.LyricClock
+import com.tx24.spicyplayer.playback.MediaNotificationDevices
+import com.tx24.spicyplayer.playback.OutputPicker
+import com.tx24.spicyplayer.playback.PlayingOn
 import com.tx24.spicyplayer.playback.SessionAccessService
 import com.tx24.spicyplayer.playback.SessionStickiness
 import com.tx24.spicyplayer.playback.PlayerDelays
 import com.tx24.spicyplayer.playback.SongDelays
+import com.tx24.spicyplayer.playback.UNNAMED_DEVICE
 import com.tx24.spicyplayer.playback.bestSession
 import com.tx24.spicyplayer.playback.lookupRequest
 import com.tx24.spicyplayer.playback.lyricPositionMs
@@ -59,12 +64,15 @@ import com.tx24.spicyplayer.ui.background.CoverColors
 import com.tx24.spicyplayer.wear.WatchFeed
 import com.tx24.spicyplayer.wear.WatchTrack
 import com.tx24.spicyplayer.wear.WearBridge
+import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearCommandType
 import com.tx24.spicyplayer.wear.proto.WearEnergy
 import com.tx24.spicyplayer.wear.proto.WearFailure
 import com.tx24.spicyplayer.wear.proto.WearLookupStep
 import com.tx24.spicyplayer.wear.proto.WearPlayer
 import com.tx24.spicyplayer.wear.proto.WearProgress
+import com.tx24.spicyplayer.wear.proto.WearQueue
+import com.tx24.spicyplayer.wear.proto.WearQueueItem
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import kotlinx.coroutines.CancellationException
@@ -180,6 +188,8 @@ internal object NowPlayingHolder {
     private var next: Pair<String, String>? = null
     private var nextAfter: Long? = null
     private var nextFrom: MediaSession.Token? = null
+    private var queueJob: Job? = null
+    private var devicesJob: Job? = null
     /** Looks up how loud the song is, for the watch's moving background; [energyFor] is the song it was asked for. */
     private var energyJob: Job? = null
     private var energyFor: String? = null
@@ -190,8 +200,8 @@ internal object NowPlayingHolder {
         override fun onTrack(track: WatchTrack) = Unit
         override fun onLyrics(key: String?, lyrics: LyricsState.Ready?, notice: WearStatus?, failure: WearFailure?) = Unit
         override fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean) = Unit
-        override fun onCommand(type: WearCommandType, arg: Long): WearRefusal? {
-            when (type) {
+        override fun onCommand(command: WearCommand): WearRefusal? {
+            when (val type = command.type) {
                 WearCommandType.VOLUME_UP -> if (!adjustVolume(AudioManager.ADJUST_RAISE)) return WearRefusal.FIXED_VOLUME
                 WearCommandType.VOLUME_DOWN -> if (!adjustVolume(AudioManager.ADJUST_LOWER)) return WearRefusal.FIXED_VOLUME
                 // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
@@ -209,8 +219,20 @@ internal object NowPlayingHolder {
                             // A player that lists what it takes, and not this (Spotify Free): it would ignore it.
                             val actions = session.playbackState?.actions ?: 0L
                             if (actions != 0L && actions and PlaybackState.ACTION_SEEK_TO == 0L) return WearRefusal.CANT_SEEK
-                            seekToLyric(arg)
+                            seekToLyric(command.arg)
                         }
+                        // Sent even when the player doesn't list it (Spotify doesn't): some do it anyway.
+                        WearCommandType.PLAY_QUEUE_ITEM -> {
+                            if (session.queue.orEmpty().none { it.queueId == command.arg }) return WearRefusal.CANT_JUMP
+                            session.transportControls.skipToQueueItem(command.arg)
+                        }
+                        WearCommandType.PLAY_SEARCH -> {
+                            val title = command.title?.takeIf { it.isNotBlank() } ?: return WearRefusal.CANT_SEARCH
+                            if (!session.canSearch()) return WearRefusal.CANT_SEARCH
+                            session.playSearch(title, command.artist.orEmpty())
+                        }
+                        WearCommandType.CHOOSE_DEVICE ->
+                            if (context?.let { OutputPicker.open(it, session.packageName) } != true) return WearRefusal.CANT_CHOOSE_DEVICE
                         else -> return WearRefusal.UNKNOWN
                     }
                 }
@@ -449,6 +471,8 @@ internal object NowPlayingHolder {
             show()
         }
         WearBridge.onLookUpAgain = ::lookUpAgain
+        devicesJob?.cancel()
+        devicesJob = scope?.launch { MediaNotificationDevices.names.collect { publishPlayer() } }
         // What it was last handed is forgotten with the bridge's copy.
         watchTrackKey = null
         watchArt = null
@@ -499,6 +523,8 @@ internal object NowPlayingHolder {
         val app = context.applicationContext
         if (!running) return start(app)
         attachWatch()
+        // It says what it reads only now: the queue wasn't kept for it before.
+        if (WearBridge.lacksQueue) nextAfter = null
         // Started before access was granted: follow the music now that it may be.
         if (sessionManager == null) connect(app) else update()
     }
@@ -536,17 +562,62 @@ internal object NowPlayingHolder {
         }
     }.getOrNull()
 
+    private fun MediaController.canSearch(): Boolean = (playbackState?.actions ?: 0L) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L
+
+    /** Has the player find the song itself. With its artist known it's asked for as that song; else as words, as the assistant asks. */
+    private fun MediaController.playSearch(title: String, artist: String) {
+        val named = Bundle()
+        if (artist.isNotBlank()) {
+            named.putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
+            named.putString(MediaStore.EXTRA_MEDIA_TITLE, title)
+            named.putString(MediaStore.EXTRA_MEDIA_ARTIST, artist)
+        }
+        transportControls.playFromSearch(listOf(title, artist).filter(String::isNotBlank).joinToString(" "), named)
+    }
+
     /** The queue is another process's, so it's read when it or the place in it changes, not on every report. */
     private fun readNext() {
         nextAfter = controller?.playbackState?.activeQueueItemId
         nextFrom = controller?.sessionToken
-        next = if (!WearBridge.wanted) null else runCatching { nextInQueue(controller?.queue.orEmpty(), nextAfter) }.getOrNull()
+        if (!WearBridge.wanted) {
+            next = null
+            return
+        }
+        val queue = runCatching { controller?.queue }.getOrNull().orEmpty()
+        val at = queue.indexOfFirst { it.queueId == nextAfter }
+        next = (if (at < 0) null else queue.getOrNull(at + 1))?.description?.let { item ->
+            item.title?.toString()?.takeIf(String::isNotBlank)?.let { it to item.subtitle?.toString().orEmpty() }
+        }
+        if (WearBridge.state.value.queueNodes.isNotEmpty()) sendQueue(queue.drop(at.coerceAtLeast(0)).take(WearQueue.MAX_ITEMS), playing = at >= 0)
     }
 
-    private fun nextInQueue(queue: List<MediaSession.QueueItem>, current: Long?): Pair<String, String>? {
-        val at = queue.indexOfFirst { it.queueId == current }
-        val item = (if (at < 0) null else queue.getOrNull(at + 1)) ?: return null
-        return item.description.title?.toString()?.takeIf(String::isNotBlank)?.let { it to item.description.subtitle?.toString().orEmpty() }
+    /** The queue for the watch: its names at once, and again with the covers once those are read. */
+    private fun sendQueue(items: List<MediaSession.QueueItem>, playing: Boolean) {
+        val app = context ?: return
+        val key = songKey
+        queueJob?.cancel()
+        fun queue(covers: Map<String, ByteArray>) = WearQueue.of(
+            key,
+            items.map { item ->
+                val song = item.description
+                WearQueueItem(item.queueId, song.title?.toString().orEmpty().ifBlank { "Unknown track" }, song.subtitle?.toString().orEmpty(), covers[QueueCovers.keyOf(song)]?.takeIf { it.isNotEmpty() })
+            },
+            playing,
+        )
+        val covers = QueueCovers.known(items.map { it.description })
+        WearBridge.onQueue(queue(covers))
+        if (items.all { QueueCovers.keyOf(it.description) in covers }) return
+        queueJob = scope?.launch {
+            val loaded = QueueCovers.load(app, items.map { it.description })
+            if (songKey == key && loaded.size > covers.size) WearBridge.onQueue(queue(loaded))
+        }
+    }
+
+    /** Where the music plays, for the line under the song on the watch; null for the phone's own speaker. */
+    private fun playingOn(): PlayingOn? {
+        val session = controller ?: return null
+        if (session.playsElsewhere()) return MediaNotificationDevices.names.value[session.sessionToken] ?: UNNAMED_DEVICE
+        return outputProfiles?.currentRoute()?.device
     }
 
     private fun publishPlayer() {
@@ -561,6 +632,8 @@ internal object NowPlayingHolder {
                 buffering = state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING,
                 nextTitle = next?.first,
                 nextArtist = next?.second,
+                device = playingOn(),
+                canSearch = controller?.canSearch() == true,
             ),
         )
     }
