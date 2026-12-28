@@ -2417,7 +2417,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val playing = playback.state == PlaybackState.STATE_PLAYING
         val speed = LyricClock.playingSpeed(playing, playback.playbackSpeed)
         val relayed = controller?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
-        val report = LyricClock.Report(playback.state, playing, playback.position, playback.lastPositionUpdateTime, speed, relayed)
+        val polled = controller?.isOwnBridge(getApplication<Application>().packageName) == true
+        val report = LyricClock.Report(playback.state, playing, playback.position, playback.lastPositionUpdateTime, speed, relayed, polled)
         // Spotify reports buffering at its end position about a second before the next song
         // starts. Stopping the clock there freezes a line that runs to the end halfway through,
         // so the clock carries on until the next song's report.
@@ -2454,14 +2455,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             SYNC_TAG,
             "report ${controller?.packageName} state=${playback.state} pos=${playback.position} " +
                 "age=${now - playback.lastPositionUpdateTime}ms speed=${playback.playbackSpeed} " +
-                "drift=${outcome.driftMs}ms applied=${outcome.appliedMs}ms bias=${outcome.biasMs}ms force=$force snap=${snap || resync || firstOfTrack} relayed=$relayed",
+                "drift=${outcome.driftMs}ms applied=${outcome.appliedMs}ms bias=${outcome.biasMs}ms force=$force snap=${snap || resync || firstOfTrack} relayed=$relayed polled=$polled",
         )
         SyncTrace.add(
             now,
             (if (trackChanged) "new song: " else "") +
                 "state=${playback.state} pos=${playback.position} age=${now - playback.lastPositionUpdateTime} " +
                 "speed=${playback.playbackSpeed} drift=${outcome.driftMs} moved=${outcome.appliedMs} bias=${outcome.biasMs}" +
-                (if (snap || resync || firstOfTrack) " snap" else "") + (if (relayed) " relayed" else ""),
+                (if (snap || resync || firstOfTrack) " snap" else "") + (if (relayed) " relayed" else "") + (if (polled) " polled" else ""),
         )
         mutableState.value = mutableState.value.copy(clockDriftMs = outcome.driftMs)
     }

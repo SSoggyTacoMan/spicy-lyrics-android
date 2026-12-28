@@ -25,7 +25,7 @@ Play something in Spotify on another device. The lyrics screen names that device
 
 ## What to expect
 
-- Songs and seeks on the other device show within about 3 seconds while music plays, and within about 10 seconds after a pause.
+- Songs, pauses, resumes and seeks on the other device show within about 3 seconds while music plays and during the first minute of a pause. After that, while it stays paused or nothing plays, it checks every 10 seconds.
 - Play, pause, skip and seek in Spicy control the other device.
 - Music playing on the phone itself comes first, unless the lyrics are already following another device: they stay with that one until it pauses.
 - Podcasts and ads have no lyrics, so they count as nothing playing.

@@ -70,6 +70,14 @@ private val MediaController.active: Boolean
 private val MediaController.relayed: Boolean
     get() = playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
 
+/** Whether a session with [packageName] of [relayed] is the app's own bridge for Spotify on another device. */
+internal fun isOwnBridge(packageName: String?, ownPackage: String, relayed: Boolean): Boolean =
+    relayed && packageName == ownPackage
+
+/** Whether this session is the app's own mirror of Spotify playing on another device. */
+internal fun MediaController.isOwnBridge(ownPackage: String): Boolean =
+    isOwnBridge(packageName, ownPackage, relayed)
+
 /**
  * Whether the Spotify app's session says less than Spotify's servers do. It stops following other
  * devices after a while and is left on an old song, so it only counts for music on this phone: while

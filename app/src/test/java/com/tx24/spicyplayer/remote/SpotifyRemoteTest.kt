@@ -94,6 +94,38 @@ class SpotifyRemoteTest {
         assertEquals(asked, spotify.requests.size)
     }
 
+    /** Lets [millis] pass on the main looper in small steps, giving the network a moment after each. */
+    private fun advance(millis: Long, stepMs: Long = 100) {
+        var left = millis
+        while (left > 0) {
+            val step = minOf(stepMs, left)
+            main.idleFor(Duration.ofMillis(step))
+            Thread.sleep(2)
+            left -= step
+        }
+    }
+
+    @Test fun aFreshPauseIsAskedAboutEveryThreeSeconds() {
+        spotify.always(200, playing(isPlaying = false, progress = 61_000))
+        remote.start()
+        until("following", stepMs = 1) { (link as? RemoteLink.Connected)?.song != null }
+        val before = spotify.requests.count { it.method == "GET" }
+        advance(7_000)
+        val asked = spotify.requests.count { it.method == "GET" } - before
+        assertTrue("expected at least two more polls in 7 s of a fresh pause, got $asked", asked >= 2)
+    }
+
+    @Test fun aLongPauseSlowsDownToEveryTenSeconds() {
+        spotify.always(200, playing(isPlaying = false, progress = 61_000))
+        remote.start()
+        until("following", stepMs = 1) { (link as? RemoteLink.Connected)?.song != null }
+        advance(70_000)
+        val before = spotify.requests.count { it.method == "GET" }
+        advance(7_000)
+        val asked = spotify.requests.count { it.method == "GET" } - before
+        assertTrue("expected at most one poll in 7 s of a long pause, got $asked", asked <= 1)
+    }
+
     @Test fun aLostConnectionKeepsTheSongUntilItsEnd() {
         follow(progress = 100_000)
         until("offline") { link == RemoteLink.Offline }
