@@ -1237,8 +1237,11 @@ private fun Player(
         val titleWidth = d * 0.68f
         val titleMeasurer = rememberTextMeasurer()
         // Measured here: left to itself the marquee also rolls names that fit.
-        val titleFits = remember(title, titleStyle, titleWidth, titleMeasurer) {
-            titleMeasurer.measure(title, titleStyle, maxLines = 1, softWrap = false).size.width <= with(fitted) { titleWidth.toPx() }
+        // Not while composing: the lyrics are measured on another thread, and a font it has just
+        // loaded can't be read from a composition that started before.
+        var titleFits by remember(title, titleStyle, titleWidth) { mutableStateOf(true) }
+        LaunchedEffect(title, titleStyle, titleWidth, titleMeasurer) {
+            titleFits = titleMeasurer.measure(title, titleStyle, maxLines = 1, softWrap = false).size.width <= with(fitted) { titleWidth.toPx() }
         }
         val roll = if (settings.reducedMotion || titleFits) Modifier else Modifier
             // A name too long for its line rolls by, fading at both ends.
