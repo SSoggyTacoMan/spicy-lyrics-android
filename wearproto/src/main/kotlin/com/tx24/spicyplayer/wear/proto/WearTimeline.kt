@@ -22,8 +22,12 @@ class WearTimeline(lyrics: WearLyrics) {
     data class Break(override val startMs: Long, override val endMs: Long, val dots: List<Pair<Long, Long>>) : Row
 
     val synced = lyrics.type != WearSyncType.STATIC
-    val wordSynced = lyrics.type == WearSyncType.SYLLABLE
-    val rows: List<Row> = build(lyrics.lines, synced)
+
+    /** A line-synced song's lines have no times of their words' own: each is timed as a whole, whether or not it says so. */
+    val rows: List<Row> = build(
+        if (lyrics.type == WearSyncType.LINE) lyrics.lines.map { it.copy(lineTimed = true) } else lyrics.lines,
+        synced,
+    )
 
     /** The row being sung at [positionMs]: the last that has started, -1 before any. */
     fun activeIndex(positionMs: Long): Int {
