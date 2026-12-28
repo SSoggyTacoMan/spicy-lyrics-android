@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.lyrics
 
+import com.tx24.spicyplayer.network.data.NO_KEY_MESSAGE
 import com.tx24.spicyplayer.network.data.ProviderAttempt
 import com.tx24.spicyplayer.network.data.ProviderAttemptOutcome
 import com.tx24.spicyplayer.network.data.ProviderFailureCategory
@@ -110,6 +111,14 @@ class LyricsNoticesTest {
         assertEquals(NoticeKind.ServerError, error.kind)
         assertEquals("503", error.code)
         assertEquals("LRCLIB (HTTP 503), NETEASE (HTTP 503), MUSIXMATCH (rate limited)", error.detail)
+    }
+
+    @Test fun aMissingKeyIsNotARejectedOne() {
+        fun reason(message: String?) = LyricsNotices.reason(
+            ProviderAttempt("spicy_lyrics", ProviderAttemptOutcome.UNAVAILABLE, failureCategory = ProviderFailureCategory.AUTHENTICATION, message = message),
+        )
+        assertEquals("no key", reason(NO_KEY_MESSAGE))
+        assertEquals("key rejected", reason("Invalid key"))
     }
 
     @Test fun mixedFailuresAreUnavailable() {
