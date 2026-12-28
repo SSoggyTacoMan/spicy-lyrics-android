@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.media.MediaDescription
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import coil.ImageLoader
 import coil.imageLoader
@@ -79,7 +80,8 @@ internal object QueueCovers {
             if (song.iconBitmap == null && uri == null) return@withContext null
             val picture = song.iconBitmap ?: fetch(context, uri!!, PX) ?: return@withContext null
             val side = minOf(picture.width, picture.height)
-            val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+            val hardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && picture.config == Bitmap.Config.HARDWARE
+            val readable = if (hardware) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
             val square = Bitmap.createBitmap(readable, (readable.width - side) / 2, (readable.height - side) / 2, side, side)
             ByteArrayOutputStream().also {
                 Bitmap.createScaledBitmap(square, PX, PX, true).compress(Bitmap.CompressFormat.JPEG, QUALITY, it)
