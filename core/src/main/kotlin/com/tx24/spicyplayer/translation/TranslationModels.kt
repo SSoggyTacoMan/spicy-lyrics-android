@@ -125,7 +125,11 @@ private val INSTRUMENTAL_MARKER = Regex("(?:\\[(?:instrumental|interlude|music)]
 fun languageCode(code: String?): String? {
     val tag = code?.trim()?.lowercase(Locale.ROOT)?.replace('_', '-') ?: return null
     val base = tag.substringBefore('-').let { LANGUAGE_ALIASES[it] ?: it }.takeUnless { it in NO_LANGUAGE } ?: return null
-    if (base == "zh" && tag.split('-').drop(1).any { it in TRADITIONAL_CHINESE_SUBTAGS }) return CHINESE_TRADITIONAL
+    if (base == "zh") {
+        val subtags = tag.split('-').drop(1)
+        // A script that's named says it; the region is only a hint without one (`zh-Hans-HK` is Simplified).
+        if ("hans" !in subtags && subtags.any { it in TRADITIONAL_CHINESE_SUBTAGS }) return CHINESE_TRADITIONAL
+    }
     return base
 }
 

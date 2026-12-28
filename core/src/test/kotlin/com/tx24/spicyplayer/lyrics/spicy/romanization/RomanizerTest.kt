@@ -10,6 +10,12 @@ class RomanizerTest {
         assertEquals("annyeonghaseyo", KoreanRomanizer.romanize("안녕하세요"))
     }
 
+    @Test fun anEllipsisSplitAcrossSyllablesEndsNoSentence() {
+        val split = RomanizationService.romanize(listOf(listOf("α", ".", ".", ".", "β"))).single()
+        assertEquals(listOf("A", "b"), listOf(split.first(), split.last()))
+        assertEquals("B", RomanizationService.romanize(listOf(listOf("α", ".", "β"))).single().last())
+    }
+
     @Test fun cyrillicAndGreek() {
         assertEquals("privet", CyrillicRomanizer.romanize("привет"))
         assertEquals("kalēmera", GreekRomanizer.romanize("καλημέρα"))

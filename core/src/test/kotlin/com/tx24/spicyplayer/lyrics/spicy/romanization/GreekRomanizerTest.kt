@@ -29,6 +29,11 @@ class GreekRomanizerTest {
         "καλημέρα κόσμε" to "kalēmera kosme",
     )
 
+    @Test fun latinBesideGreekStaysAsWritten() {
+        assertEquals("a café", GreekRomanizer.romanize("α café"))
+        assertEquals("a CHiCO", GreekRomanizer.romanize("α CHiCO"))
+    }
+
     @Test fun matchesThePackage() {
         for ((greek, latin) in cases) assertEquals(greek, latin, GreekRomanizer.romanize(greek))
     }
