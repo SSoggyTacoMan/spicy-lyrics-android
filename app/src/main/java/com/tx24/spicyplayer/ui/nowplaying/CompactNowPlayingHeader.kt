@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.tx24.spicyplayer.lyrics.spicy.canvas.LyricsLayoutCalculator
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -690,28 +691,30 @@ private fun HeaderArtwork(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    LaunchedEffect(artwork?.fingerprint) {
-        // Keep the last cover when the player has none to show.
-        val next = artwork ?: return@LaunchedEffect
-        incoming = null
-        slide.snapTo(0f)
-        blur.snapTo(0f)
-        val resting = current
-        if (resting == null || resting.sameCover(next)) {
+    val latestArtwork by rememberUpdatedState(artwork)
+    LaunchedEffect(Unit) {
+        // One change at a time, each to its end: a cover that comes while another slides in waits for
+        // it, and only the newest is taken then. Players publish a song's cover more than once, and
+        // starting over would bring the last song's back to slide away again. Without a cover to
+        // show, the last one stays.
+        snapshotFlow { latestArtwork }.filterNotNull().collect { next ->
+            val resting = current
+            if (resting == null || resting.sameCover(next)) {
+                current = next
+                return@collect
+            }
+            incoming = next
+            enterFrom = if (latestDirection == TrackDirection.Backward) -1f else 1f
+            coroutineScope {
+                launch { slide.animateTo(1f, tween(750, easing = CoverEnterEasing)) }
+                launch { blur.animateTo(1f, tween(850, easing = CssEase)) }
+            }
+            delay(1_100L - 850L)
             current = next
-            return@LaunchedEffect
+            incoming = null
+            slide.snapTo(0f)
+            blur.snapTo(0f)
         }
-        incoming = next
-        enterFrom = if (latestDirection == TrackDirection.Backward) -1f else 1f
-        coroutineScope {
-            launch { slide.animateTo(1f, tween(750, easing = CoverEnterEasing)) }
-            launch { blur.animateTo(1f, tween(850, easing = CssEase)) }
-        }
-        delay(1_100L - 850L)
-        current = next
-        incoming = null
-        slide.snapTo(0f)
-        blur.snapTo(0f)
     }
 
     val density = LocalDensity.current
