@@ -36,11 +36,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +56,7 @@ import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
+import com.tx24.spicyplayer.wear.settings.WearSettings
 
 // The rows of a settings page: choices, switches, plates and buttons.
 
@@ -112,26 +115,35 @@ internal fun SpicyRow(
     )
 }
 
-/** A row's label over its value. */
+/** A row's label over its value. A label too long for two lines rolls along one instead. */
 @Composable
 internal fun RowScope.SpicyLabelValue(label: String, value: String?, changed: Boolean = false) {
     val ink = SpicyInk
+    val style = SpicyText.Body.copy(color = ink.primary, fontSize = 15.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Medium)
+    val still = WearSettings.of(LocalContext.current).reducedMotion
+    var cut by remember(label) { mutableStateOf(false) }
     Column(Modifier.weight(1f).then(if (changed) Modifier.semantics { stateDescription = "Changed" } else Modifier)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = SpicyText.Body.copy(color = ink.primary, fontSize = 15.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (cut && !still) RollingLine(label, style, Modifier.weight(1f, fill = false))
+            else Text(
+                label, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow) cut = true },
+                modifier = Modifier.weight(1f, fill = false),
+            )
             // A quiet dot on a row that isn't how a new install has it.
             if (changed) Box(Modifier.padding(start = 5.dp).size(5.dp).clip(RoundedCornerShape(50)).background(ink.secondary))
         }
-        if (value != null) {
-            // Set back by its own edge, to start where the label does.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                RollingText(
-                    value, SpicyText.Footnote.copy(color = ink.secondary), maxWidth + ROLL_EDGE,
-                    Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = -ROLL_EDGE), alignment = Alignment.CenterStart,
-                )
-            }
-        }
+        if (value != null) RollingLine(value, SpicyText.Footnote.copy(color = ink.secondary), Modifier.fillMaxWidth())
     }
+}
+
+/** A [RollingText] set back by its own edge, to start where plain text beside it does. */
+@Composable
+private fun RollingLine(text: String, style: TextStyle, modifier: Modifier) = BoxWithConstraints(modifier) {
+    RollingText(
+        text, style, maxWidth + ROLL_EDGE,
+        Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = -ROLL_EDGE), alignment = Alignment.CenterStart,
+    )
 }
 
 /** A setting with a fixed list of choices: a row that opens a menu of them, the chosen one ticked. */
