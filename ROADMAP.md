@@ -31,7 +31,7 @@ and the phone polish pass in section 9.
 | Watch-local playback (Spotify on the watch) | ✅ built and unit-tested; not yet tried with a real player |
 | Release signing, Play Store | ⛔ not started |
 
-Local checks that pass: `:wearproto:test` (30 tests), `:core:test`, `:app:assembleDebug`,
+Local checks that pass: `:wearproto:test`, `:core:test`, `:app:assembleDebug`,
 `:wear:assembleDebug`, `:wear:assembleProfile`.
 
 Verified on the emulator (Wear OS 6, 454 px round, software GL): lyrics, duet tint, background
@@ -497,7 +497,7 @@ can't build; none of it has been seen on a watch.
 
 ### 3.22 The player, readable lines and calmer song changes (2026-12-28)
 
-On branch `mobile/watch-player-polish`. Seen on the Wear OS 6 and phone emulators, then on a Galaxy Watch 6 with
+Merged as #21, with the last fixes in #23. Seen on the Wear OS 6 and phone emulators, then on a Galaxy Watch 6 with
 Spotify on a Pixel 9; the section 5 table says what those two still have to show.
 
 - **The watch's player** has pages: the controls, the cover (up), a list (down) with search, queue, device,
@@ -548,14 +548,15 @@ Spotify on a Pixel 9; the section 5 table says what those two still have to show
 | Song and next-song strips | emulator | ✅ |
 | Song changes, Watch page steps, settings reset | phone emulator, made-up player | ✅ |
 | Watch-face chip | Galaxy Watch 6 | ✅ pill, card, and a tap opens the lyrics |
-| Open on the watch from the phone | the link on the emulator | ⚠️ not from a phone |
+| Open on the watch from the phone | Pixel 9 and Galaxy Watch 6 | ✅ the phone's page goes from "Watch app closed" to "Connected", with the watch asleep too |
+| Settings and back on the phone | Pixel 9, Spotify | ✅ fades back onto the line being sung, no lyrics lookup |
 | Settings + preview + Now | emulator | ✅ |
 | Empty state / demo | emulator | ✅ |
 | Spring style | emulator recordings, unit tests | ✅ one word at a time; about 42 fps on a Galaxy Watch 6 (debug build, while recording) |
 | Right-to-left lyrics | emulator | ✅ Hebrew and Arabic |
 | Kawarp on a real GPU | Galaxy Watch 6 | ✅ |
-| Ambient | emulator | ✅ one line and wake; burn-in shift not seen; ⚠️ not on a real watch |
-| Translations and romanization on the watch | emulator, demo song | ⚠️ not with a real song |
+| Ambient | emulator | ✅ one line and wake; burn-in shift not seen; ⚠️ not on a real watch: on its charger a Galaxy Watch 6 turns the screen off instead, so it has to be worn |
+| Translations and romanization on the watch | Galaxy Watch 6, demo song | ✅ centred under their line; ⚠️ not with a real song, nor right to left |
 | Tile / complication | emulator | ✅ tile; ⚠️ complication not seen |
 | Phone + watch pairing, settings both ways | Pixel 9 and Galaxy Watch 6 | ✅ |
 | Song changes on the phone | Pixel 9, Spotify | ✅ no flash, no old lines; a debug build drops frames right after an install |
