@@ -57,6 +57,13 @@ show() {
 
 show lyrics com.tx24.spicyplayer.wear.DEMO
 show transport com.tx24.spicyplayer.wear.DEMO --es open transport
+show player com.tx24.spicyplayer.wear.DEMO --es open player
+show seek com.tx24.spicyplayer.wear.DEMO --es open seek
+show cover com.tx24.spicyplayer.wear.DEMO --es open cover
+show browse com.tx24.spicyplayer.wear.DEMO --es open browse
+show queue com.tx24.spicyplayer.wear.DEMO --es open queue
+show device com.tx24.spicyplayer.wear.DEMO --es open device
+show delay com.tx24.spicyplayer.wear.DEMO --es open delay
 show settings com.tx24.spicyplayer.wear.DEMO --es open settings
 show settings-text com.tx24.spicyplayer.wear.DEMO --es open settings/Text
 show settings-controls com.tx24.spicyplayer.wear.DEMO --es open settings/Controls

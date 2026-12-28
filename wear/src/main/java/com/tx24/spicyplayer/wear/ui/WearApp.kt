@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -235,6 +236,8 @@ private fun LyricsScreen(
             }
             DemoHooks.OPEN_PLAYER, DemoHooks.OPEN_COVER, DemoHooks.OPEN_BROWSE, DemoHooks.OPEN_SEEK -> {
                 pager.scrollToPage(1)
+                // The pages there have to be laid out before one can be chosen.
+                repeat(2) { withFrameNanos {} }
                 pages.scrollToPage(
                     when (demoOpen) {
                         DemoHooks.OPEN_COVER -> PlayerLayout.COVER

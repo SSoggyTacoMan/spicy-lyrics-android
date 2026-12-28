@@ -73,7 +73,7 @@ internal fun Pill(text: String, modifier: Modifier) {
         maxLines = 2,
         modifier = modifier
             .padding(horizontal = d * 0.18f, vertical = d * 0.085f)
-            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.82f), RoundedCornerShape(50))
             .glassPill()
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = 10.dp, vertical = 3.dp),
@@ -166,10 +166,11 @@ internal val PlayingOnKind.glyph: ImageVector
 
 /**
  * The screen's background, of the style the watch is set to: the phone's Kawarp still set flowing
- * again, the cover itself, the song's colours, or nothing. Its clock is the page's frame loop.
+ * again, the cover itself, the song's colours, or nothing. Its clock is the page's frame loop;
+ * with none it stands still.
  */
 @Composable
-internal fun ScreenBackdrop(state: WatchRepository.State, repository: WatchRepository, settings: WearSettings, timeNs: () -> Long) {
+internal fun ScreenBackdrop(state: WatchRepository.State, repository: WatchRepository, settings: WearSettings, timeNs: (() -> Long)?) {
     val backdrop = remember(state.backdrop) { state.backdrop?.asImageBitmap() }
     val cover = remember(state.cover) { state.cover?.asImageBitmap() }
     SongBackdrop(

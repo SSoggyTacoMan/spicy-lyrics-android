@@ -105,8 +105,11 @@ internal fun SongBackdrop(
     accent: Color,
     motion: Boolean,
     dim: Float,
-    /** The page's frame clock, in nanoseconds; read in the draw block so only this canvas redraws. */
-    timeNs: () -> Long,
+    /**
+     * The page's frame clock, in nanoseconds; read in the draw block so only this canvas redraws.
+     * Null holds the background where it is: a list's screen has no frames of its own.
+     */
+    timeNs: (() -> Long)?,
     music: BackdropMusic,
     positionSeconds: () -> Float,
     modifier: Modifier = Modifier,
@@ -158,8 +161,8 @@ internal fun SongBackdrop(
                 },
         ) {
             drawRect(WearColors.Background)
-            val nanos = timeNs()
-            if (motion) clock.advance(nanos, positionSeconds(), music)
+            val nanos = timeNs?.invoke()
+            if (motion && nanos != null) clock.advance(nanos, positionSeconds(), music)
             val seconds = if (motion) clock.seconds else 0f
             if (style == BackgroundStyle.Black) return@Canvas
             // Read whether or not the melt has begun, so its first step draws.

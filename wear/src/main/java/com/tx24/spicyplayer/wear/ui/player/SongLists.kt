@@ -2,7 +2,6 @@ package com.tx24.spicyplayer.wear.ui.player
 
 import android.app.Activity
 import android.app.RemoteInput
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -32,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
@@ -50,6 +51,7 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.input.RemoteInputIntentHelper
@@ -104,7 +106,7 @@ internal fun BrowsePage(
     val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY && state.lyrics.type != WearSyncType.STATIC
     val haptic = LocalHapticFeedback.current
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))) {
-        SongList("Browse") {
+        SongList("Browse", indicator = false) {
             if (canSearch) item {
                 SpicyMenuRow(Glyphs.Search, "Search", state.track?.playerName?.takeIf { it.isNotBlank() }?.let { "In $it" } ?: "Say or type a song", onSearch)
             }
@@ -137,13 +139,14 @@ internal fun QueuePage(state: WatchRepository.State, repository: WatchRepository
     SongList("Queue", initial = 0) {
         val track = state.track
         if (track != null) item {
-            SongRow(track.title, track.artist, queue?.items?.firstOrNull()?.takeIf { queue.playing }?.thumb, playing = state.clock?.playing == true, onClick = null)
+            val cover = remember(state.cover) { state.cover?.asImageBitmap() }
+            SongRow(track.title, track.artist, cover, playing = state.clock?.playing == true, onClick = null)
         }
         if (next.isEmpty()) {
             val only = nextSong(state)
             if (only != null) {
                 item { ListLabel("Up next") }
-                item { SongRow(only.title, only.artist, null, onClick = null) }
+                item { SongRow(only.title, only.artist, null as ByteArray?, onClick = null) }
             } else item { ListNote(if (track == null) "Nothing is playing." else "This player doesn't share its queue.") }
         } else {
             item { ListLabel("Up next") }
@@ -309,21 +312,27 @@ internal fun rememberSongSearch(onQuery: (String) -> Unit): () -> Unit {
 /** A list on its own screen: the song's background held still behind it, and what became of a command over it. */
 @Composable
 private fun ListScreen(state: WatchRepository.State, repository: WatchRepository, settings: WearSettings, content: @Composable () -> Unit) {
-    val opened = remember { SystemClock.elapsedRealtimeNanos() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        ScreenBackdrop(state, repository, settings) { opened }
+        ScreenBackdrop(state, repository, settings, timeNs = null)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
-        AppScaffold(timeText = {}) { WithInk(Ink.Neutral) { content() } }
+        // The scaffold would paint its own black over the background.
+        AppScaffold(timeText = {}, containerColor = Color.Transparent) { WithInk(Ink.Neutral) { content() } }
         CommandNote(state, repository, settings.haptics, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 /** Rows under a title, shrinking into the round screen's top and bottom. */
 @Composable
-private fun SongList(title: String, initial: Int = 0, rows: ScalingLazyListScope.() -> Unit) {
+private fun SongList(
+    title: String,
+    initial: Int = 0,
+    /** The player's page dots stand where the scroll bar would. */
+    indicator: Boolean = true,
+    rows: ScalingLazyListScope.() -> Unit,
+) {
     val list = rememberScalingLazyListState(initialCenterItemIndex = initial)
     val d = LocalWatchMetrics.current.diameterDp.dp
-    ScreenScaffold(scrollState = list, timeText = { TimeText() }) {
+    ScreenScaffold(scrollState = list, timeText = { TimeText() }, scrollIndicator = { if (indicator) ScrollIndicator(list, Modifier.align(Alignment.CenterEnd)) }) {
         ScalingLazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
@@ -339,9 +348,13 @@ private fun SongList(title: String, initial: Int = 0, rows: ScalingLazyListScope
 }
 
 @Composable
-private fun SongRow(title: String, artist: String, thumb: ByteArray?, playing: Boolean = false, onClick: (() -> Unit)?) {
+private fun SongRow(title: String, artist: String, thumb: ByteArray?, onClick: (() -> Unit)?) =
+    SongRow(title, artist, rememberThumb(thumb), playing = false, onClick)
+
+@Composable
+private fun SongRow(title: String, artist: String, cover: ImageBitmap?, playing: Boolean, onClick: (() -> Unit)?) {
     SpicyRow(onClick = onClick) {
-        Thumb(rememberThumb(thumb), 34.dp)
+        Thumb(cover, 34.dp)
         Spacer(Modifier.width(10.dp))
         SpicyLabelValue(title, if (playing) listOf("Playing", artist).filter(String::isNotBlank).joinToString(" \u00b7 ") else artist.ifBlank { null })
     }

@@ -451,7 +451,7 @@ private fun BoxScope.Below(
             },
             style = SpicyText.Time.copy(fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center),
             maxLines = 1,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * 0.172f)
+            modifier = Modifier.align(Alignment.Center).offset(y = d * 0.165f)
                 .clip(CircleShape)
                 .clickable(enabled = !seek.active, onClickLabel = "Show time left or song length", role = Role.Button) {
                     showRemaining = !showRemaining
@@ -463,18 +463,18 @@ private fun BoxScope.Below(
     val phonePlayer = state.phonePlayer(repository)
     val device = state.player?.device
     val lineStyle = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (11.5f * metrics.scale).sp, textAlign = TextAlign.Center)
-    val line = Modifier.align(Alignment.Center).offset(y = d * 0.243f)
+    val line = Modifier.align(Alignment.Center).offset(y = d * 0.229f)
     if (device != null) DeviceLine(device, lineStyle, line)
     else WearNotices.next(state.player)?.let {
         Text(it, style = lineStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = line.width(d * 0.58f))
     }
-    val button = d * 0.155f
+    val button = d * 0.15f
     @Composable
     fun FootButton(glyph: ImageVector, description: String, page: PlayerPage) =
         GlassButton(onClick = { onInteract(); onOpen(page) }, contentDescription = description, size = button, touch = metrics.touchDp.dp) {
             Icon(glyph, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
         }
-    Row(Modifier.align(Alignment.Center).offset(y = d * 0.352f), horizontalArrangement = Arrangement.Center) {
+    Row(Modifier.align(Alignment.Center).offset(y = d * 0.36f), horizontalArrangement = Arrangement.Center) {
         when {
             overlay || !phonePlayer -> FootButton(Glyphs.Settings, "Settings", PlayerPage.SETTINGS)
             else -> {

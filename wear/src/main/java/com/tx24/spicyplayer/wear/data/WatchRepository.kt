@@ -687,7 +687,7 @@ internal class WatchRepository private constructor(private val context: Context)
     private fun fail(message: String?, quiet: Boolean = false) {
         // A heartbeat that doesn't come back is normal, not an error worth a toast: without an
         // answer the clock just falls back to the wall clocks.
-        if (quiet) return
+        if (quiet || demo) return
         Log.i(TAG, "not sent: $message")
         main.post { phone = phone.copy(commandError = WearNotices.OUT_OF_REACH) }
     }
