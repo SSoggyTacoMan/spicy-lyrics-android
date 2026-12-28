@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -120,7 +123,13 @@ internal fun RowScope.SpicyLabelValue(label: String, value: String?, changed: Bo
             if (changed) Box(Modifier.padding(start = 5.dp).size(5.dp).clip(RoundedCornerShape(50)).background(ink.secondary))
         }
         if (value != null) {
-            Text(value, style = SpicyText.Footnote.copy(color = ink.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Set back by its own edge, to start where the label does.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                RollingText(
+                    value, SpicyText.Footnote.copy(color = ink.secondary), maxWidth + ROLL_EDGE,
+                    Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = -ROLL_EDGE), alignment = Alignment.CenterStart,
+                )
+            }
         }
     }
 }

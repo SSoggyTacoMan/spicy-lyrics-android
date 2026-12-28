@@ -236,7 +236,7 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
   and artist, one line each; play on a white disc dead centre, turning into pause,
   with the phone's skip glyphs either side; one line under it, the device the music plays on when that isn't
   the phone, else the elapsed and total time (a tap swaps the length for what's left); and two buttons at the foot, the device and the queue (the settings over the lyrics, and with an older phone).
-  A song, artist or device whose name doesn't fit rolls sideways here, on the cover page and in the lyrics' strips (`RollingText`), and ends in an ellipsis with less motion asked for.
+  A song, artist or device whose name doesn't fit rolls sideways here, on the cover page, in the lyrics' strips and under a row's name in the lists (`RollingText`), and ends in an ellipsis with less motion asked for.
   The glass is smaller than the area that takes the touch, which is never under 48 dp. The glyphs and
   glass are copies of the phone's (`ui/theme/Glyphs.kt` and `ui/theme/SpicyChrome.kt` in `:wear`); keep
   them in step with `ui/controls/TransportGlyphs.kt` and `ui/theme/SpicyTokens.kt` in `:app`. Over the

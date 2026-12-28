@@ -38,7 +38,10 @@ internal val ROLL_EDGE = 4.dp
  * fit. With less motion asked for it ends in an ellipsis instead.
  */
 @Composable
-internal fun RollingText(text: String, style: TextStyle, width: Dp, modifier: Modifier = Modifier, waitMs: Int = 1_500, dpPerSecond: Dp = 30.dp) {
+internal fun RollingText(
+    text: String, style: TextStyle, width: Dp, modifier: Modifier = Modifier, waitMs: Int = 1_500, dpPerSecond: Dp = 30.dp,
+    alignment: Alignment = Alignment.Center,
+) {
     val still = WearSettings.of(LocalContext.current).reducedMotion
     val measurer = rememberTextMeasurer()
     val roomPx = with(LocalDensity.current) { (width - ROLL_EDGE * 2).toPx() }
@@ -61,7 +64,7 @@ internal fun RollingText(text: String, style: TextStyle, width: Dp, modifier: Mo
             )
         }
         .basicMarquee(iterations = 2, initialDelayMillis = waitMs, velocity = dpPerSecond)
-    Box(modifier.widthIn(max = width), contentAlignment = Alignment.Center) {
+    Box(modifier.widthIn(max = width), contentAlignment = alignment) {
         Text(
             text,
             style = style,
