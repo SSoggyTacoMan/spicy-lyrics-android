@@ -6,6 +6,8 @@ import com.tx24.spicyplayer.wear.anim.WordPose
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.focusable
+import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,8 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -82,18 +82,11 @@ import kotlin.math.abs
 internal fun LyricsCanvas(
     layout: LyricsLayout,
     timeline: WearTimeline,
-    fontSize: TextUnit,
     accent: Color,
     effectLevel: EffectLevel,
     motionStyle: MotionStyle,
     alignment: Alignment,
-    lineSpacing: LineSpacing,
-    lineWidth: LineWidth,
     linesShown: LinesShown,
-    interludeDots: Boolean,
-    romanization: RomanizationMode,
-    translation: TranslationMode,
-    backgroundVocals: Boolean,
     glow: Boolean,
     distanceBlur: Boolean,
     fadePrevious: Boolean,
@@ -127,9 +120,6 @@ internal fun LyricsCanvas(
     val textWidth = with(density) { layout.columnPx.toFloat() }
     val haptic = LocalHapticFeedback.current
 
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-
     // Redraws whenever the frame ticks; the poses are read in the draw block, not composed.
     val version = remember { derivedStateOf { frame.posesVersion } }
 
@@ -140,7 +130,6 @@ internal fun LyricsCanvas(
     var flash by remember { mutableStateOf(-1 to 0L) }
     Canvas(
         modifier = modifier
-            .focusRequester(focus)
             .onSizeChanged {
                 frame.viewport = it.height.toFloat()
             }
@@ -154,6 +143,9 @@ internal fun LyricsCanvas(
                 }
                 true
             }
+            // The crown's turns go to whoever has the focus: this, whenever its page is up.
+            .requestFocusOnHierarchyActive()
+            .focusable()
             .pointerInput(layout) {
                 // Vertical only: a sideways swipe belongs to the pager, which is how the song page
                 // is reached. A drag here would otherwise swallow it.

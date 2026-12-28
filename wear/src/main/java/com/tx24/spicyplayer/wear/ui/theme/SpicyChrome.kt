@@ -60,12 +60,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -260,6 +262,9 @@ private val PressBounce = keyframes {
 
 private const val DISABLED_ALPHA = 0.35f
 
+/** What holding a [TransportButton] does: [start] says whether it took, [move] follows the finger from the button's middle. */
+internal class ButtonHold(val label: String, val start: () -> Boolean, val move: (Offset) -> Unit, val end: () -> Unit)
+
 /**
  * A bare white transport glyph, [width] across at [aspect], in a touch area of [touch]: no
  * circle behind it, as on the phone. [rotate] turns it round, for the previous button.
@@ -277,11 +282,14 @@ internal fun TransportButton(
     enabled: Boolean = true,
     /** On a white disc the size of the button, the glyph cut dark: the main control. */
     filled: Boolean = false,
+    /** What holding the button does, where it does something. */
+    hold: ButtonHold? = null,
     onClick: () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentHold by rememberUpdatedState(hold)
     val currentEnabled by rememberUpdatedState(enabled)
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val currentHaptics by rememberUpdatedState(haptics)
@@ -292,18 +300,41 @@ internal fun TransportButton(
                 contentDescription = description
                 if (!enabled) disabled()
                 onClick { if (currentEnabled) currentOnClick(); true }
+                if (hold != null && enabled) onLongClick(hold.label) { currentHold?.start?.invoke() == true }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     // Claimed even when there's nothing to do, so it doesn't close the transport.
-                    awaitFirstDown().consume()
+                    val down = awaitFirstDown()
+                    down.consume()
                     if (!currentEnabled) {
                         waitForUpOrCancellation()?.consume()
                         return@awaitEachGesture
                     }
                     scope.launch { scale.animateTo(SHRINK, tween(175, easing = SpicyEase.Press)) }
-                    val up = waitForUpOrCancellation()
+                    var held = false
+                    val up = if (currentHold == null) waitForUpOrCancellation() else try {
+                        withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                    } catch (_: PointerEventTimeoutCancellationException) {
+                        held = currentHold?.start?.invoke() == true
+                        if (held) null else waitForUpOrCancellation()
+                    }
                     scope.launch { scale.animateTo(1f, PressBounce) }
+                    if (held) {
+                        // The finger may go anywhere on the screen now: it keeps talking to this button.
+                        val middle = Offset(size.width / 2f, size.height / 2f)
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                if (!change.pressed) break
+                                currentHold?.move?.invoke(change.position - middle)
+                            }
+                        } finally {
+                            currentHold?.end?.invoke()
+                        }
+                        return@awaitEachGesture
+                    }
                     if (up != null) {
                         up.consume()
                         if (currentHaptics) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)

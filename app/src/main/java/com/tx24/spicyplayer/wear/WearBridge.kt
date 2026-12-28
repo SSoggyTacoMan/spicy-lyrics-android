@@ -76,7 +76,7 @@ internal object WearBridge : WatchFeed {
     /** A call to Play services that hasn't come back in this long has failed: the next send goes. */
     private const val CALL_TIMEOUT_S = 15L
     private const val TRANSLATION_WAIT_MS = 4_000L
-    private const val COVER_PX = 300
+    private const val COVER_PX = 420
     private const val BACKDROP_PX = 180
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
