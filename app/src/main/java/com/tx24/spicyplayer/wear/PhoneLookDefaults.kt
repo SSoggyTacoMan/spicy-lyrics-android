@@ -20,6 +20,7 @@ internal object PhoneLookDefaults {
     val KEYS = setOf(
         "romanize", "romanizationMode", "translationMode", "rendererStyle", "minimalLyricsMode", "lyricsSizePortrait",
         "lyricsFont", "systemFont", "glow", "backgroundType", "staticBackground", "touchHaptics", "keepScreenOn",
+        "smoothScrolling",
         // The font file itself, which a look with the phone's font goes with.
         "customFontFile", "customFontName",
     )
@@ -62,6 +63,7 @@ internal object PhoneLookDefaults {
         .with(LookSettings.motion, (ui["staticBackground"] as? Boolean)?.not())
         .with(LookSettings.haptics, ui["touchHaptics"] as? Boolean)
         .with(LookSettings.keepScreenOn, ui["keepScreenOn"] as? Boolean)
+        .with(LookSettings.smoothScrolling, ui["smoothScrolling"] as? Boolean)
 
     private fun romanization(ui: Map<String, *>): RomanizationMode? {
         if (ui["romanize"] == false) return RomanizationMode.Off

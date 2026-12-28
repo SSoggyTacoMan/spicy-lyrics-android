@@ -17,6 +17,7 @@ import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
 import com.tx24.spicyplayer.wear.anim.AnimLine
 import com.tx24.spicyplayer.wear.anim.AnimSpan
 import com.tx24.spicyplayer.wear.anim.AnimWordGeometry
+import com.tx24.spicyplayer.wear.anim.LineFit
 import com.tx24.spicyplayer.wear.anim.WordDirection
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.WearTimeline
@@ -57,9 +58,16 @@ internal class LyricsLayout(
         val index: Int
         val heightPx: Float
         val startMs: Long
+        /** When the singing in it is over, background vocals included. */
+        val endMs: Long
         /** The room after this row, before the next: not part of the text being centred. */
         val gapPx: Float
+        /** How far under the row's middle the eye rests while the song is on it. */
+        val eyePx: Float get() = 0f
     }
+
+    /** One row of drawn text: how far its middle is from the middle of its lyric row, and how wide it is. */
+    class Extent(val fromMiddle: Float, val widthPx: Float)
 
     /** A word's slice of its line: where its letters sit, and its place in the line it came from. */
     class Word(
@@ -97,7 +105,7 @@ internal class LyricsLayout(
         val text: String,
         val words: List<Word>,
         override val startMs: Long,
-        val endMs: Long,
+        override val endMs: Long,
         val opposite: Boolean,
         val lineTimed: Boolean,
         val background: Boolean,
@@ -115,11 +123,37 @@ internal class LyricsLayout(
     class Vocal(override val startMs: Long, val lead: Line, val background: List<Line>, rowIndex: Int, override val gapPx: Float) : Row {
         override val index: Int = rowIndex
         override val heightPx: Float = lead.heightPx + background.sumOf { it.heightPx.toDouble() }.toFloat() + gapPx
+        override val endMs: Long = maxOf(lead.endMs, background.maxOfOrNull { it.endMs } ?: 0L)
+
+        /** Every row of text in it, for fitting the whole to the round screen. */
+        val extents: List<Extent> = buildList {
+            val middle = (heightPx - gapPx) / 2f
+            var top = 0f
+            for (line in listOf(lead) + background) {
+                var y = top + line.fontSizePx * TOP_GAP
+                for (text in listOf(line.lit) + line.under) {
+                    for (row in 0 until text.lineCount) {
+                        add(Extent(y + (text.getLineTop(row) + text.getLineBottom(row)) / 2f - middle, text.getLineRight(row) - text.getLineLeft(row)))
+                    }
+                    y += text.size.height
+                }
+                top += line.heightPx
+            }
+        }
     }
 
     /** A break in the singing, drawn as three dots that fill in turn and close again. */
-    class Break(override val startMs: Long, override val index: Int, dotHeightPx: Float, val dotPx: Float, val stateIndex: Int, override val gapPx: Float) : Row {
-        override val heightPx: Float = dotHeightPx * 1.4f + gapPx
+    class Break(
+        override val startMs: Long,
+        override val endMs: Long,
+        override val index: Int,
+        val dotPx: Float,
+        val stateIndex: Int,
+        override val gapPx: Float,
+        /** The dots sit above the middle, with the line to come close under them. */
+        override val eyePx: Float,
+    ) : Row {
+        override val heightPx: Float = dotPx * 1.7f + gapPx
     }
 
     val rows: List<Row>
@@ -153,8 +187,6 @@ internal class LyricsLayout(
             lineHeight = fontSize * UNDER_SCALE * LINE_HEIGHT,
         )
         val constraints = Constraints(maxWidth = columnPx)
-        val dotStyle = TextStyle(fontSize = fontSize * DOT_SCALE)
-        val dotHeight = measurer.measure(AnnotatedString("•"), dotStyle).size.height.toFloat()
         // Room under every line, so the words don't sit on top of each other on a small screen.
         val rowGap = fontPx * gapEm * lineSpacing.scale
 
@@ -171,7 +203,7 @@ internal class LyricsLayout(
                         endMs = row.endMs,
                         dots = row.dots.map { AnimSpan(it.first, it.second) },
                     )
-                    built += Break(row.startMs, index, dotHeight, fontPx * DOT_EM, anim.size - 1, rowGap)
+                    built += Break(row.startMs, row.endMs, index, fontPx * DOT_EM, anim.size - 1, rowGap * BREAK_GAP, fontPx * BREAK_EYE_EM)
                 }
                 is WearTimeline.Vocal -> {
                     val index = built.size
@@ -348,18 +380,16 @@ internal class LyricsLayout(
             }
         }
         if (text.isEmpty()) return null
-        // A long line reads better a size down than wrapped over three rows on a watch: it's
-        // measured at full size and stepped down until it needs no more than [MAX_ROWS] rows.
-        var factor = 1f
-        var style = baseStyle
-        var lit = measurer.measure(text, style.copy(color = Color.White), constraints = constraints)
-        var steps = 0
-        while (lit.lineCount > MAX_ROWS && steps < SHRINK_STEPS) {
-            steps++
-            factor *= SHRINK
-            style = baseStyle.copy(fontSize = baseStyle.fontSize * factor, lineHeight = baseStyle.lineHeight * factor)
-            lit = measurer.measure(text, style.copy(color = Color.White), constraints = constraints)
+        // A long line steps down a little to save a row, then wraps: it's never too small to read.
+        fun styleAt(factor: Float) =
+            if (factor == 1f) baseStyle else baseStyle.copy(fontSize = baseStyle.fontSize * factor, lineHeight = baseStyle.lineHeight * factor)
+        val measured = HashMap<Float, TextLayoutResult>()
+        fun litAt(factor: Float) = measured.getOrPut(factor) {
+            measurer.measure(text, styleAt(factor).copy(color = Color.White), constraints = constraints)
         }
+        val factor = LineFit.factor(baseStyle.fontSize.value) { litAt(it).lineCount }
+        val style = styleAt(factor)
+        val lit = litAt(factor)
         val shrunk = underStyle.copy(
             fontSize = underStyle.fontSize * factor,
             lineHeight = underStyle.lineHeight * factor,
@@ -423,17 +453,17 @@ internal class LyricsLayout(
     companion object {
         const val BACKGROUND_SCALE = 0.74f
         const val UNDER_SCALE = LookMetrics.UNDER_SCALE
-        const val DOT_SCALE = 0.62f
         /** A break's dot across, against the text: the size of the phone's. */
         const val DOT_EM = 0.36f
         const val UNDER_GAP_PX = 6f
         /** How tall a wrapped text row is, as a share of the text size: tighter than the font's own. */
         const val LINE_HEIGHT = 1.12f
-        /** Rows a line may wrap to before it's drawn a size down. */
-        const val MAX_ROWS = 2
-        /** Each step down for a line too long for [MAX_ROWS], and how many steps there are. */
-        const val SHRINK = 0.9f
-        const val SHRINK_STEPS = 4
+        /** The room after a break's dots, against the room after a line. */
+        const val BREAK_GAP = 0.55f
+        /** How far under a break's dots the eye rests, in em of the text. */
+        const val BREAK_EYE_EM = 0.6f
+        /** A hair of room above a line's text, so its accents aren't clipped. */
+        const val TOP_GAP = 0.10f
         private const val UNDER_ROMANIZATION_ALPHA = 0.5f
         private const val UNDER_TRANSLATION_ALPHA = 0.45f
 

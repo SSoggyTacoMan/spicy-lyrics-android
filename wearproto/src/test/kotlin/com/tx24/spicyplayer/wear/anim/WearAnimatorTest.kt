@@ -124,7 +124,28 @@ class WearAnimatorTest {
 
         val back = animator.playFor(rows, 1_000, 1)[0].words[0]
         assertEquals(-20f, back.fill, 0.001f)
-        assertEquals(0.95f, back.scale, 0.01f)
+        assertEquals(1f, back.scale, 0.01f)
+    }
+
+    @Test fun `words that run on under the next still fill one at a time`() {
+        val rows = listOf(line(0, 0, 3_000, word(0, 3_000), word(1_000, 3_000), word(2_000, 3_000)))
+        for (motion in listOf(Motion.Full, Motion.None)) {
+            val animator = WearAnimator()
+            for (at in 0L..3_000L step 16L) {
+                val filling = animator.step(rows, at, 0.016f, motion)[0].words.count { it.fill > -20f && it.fill < 100f }
+                assertTrue("$motion at $at: $filling words filling", filling <= 1)
+            }
+        }
+    }
+
+    @Test fun `a word's swell is over by the time the line has moved on`() {
+        val rows = listOf(line(0, 0, 1_200, *Array(4) { word(it * 300L, it * 300L + 300L) }))
+        val animator = WearAnimator()
+        for (at in 0L..1_900L step 16L) {
+            val poses = animator.step(rows, at, 0.016f, Motion.Full)[0].words
+            assertTrue("at $at", poses.count { it.scale > 1.015f } <= 2)
+        }
+        assertTrue(animator.step(rows, 1_900, 0.016f, Motion.Full)[0].words.all { it.still })
     }
 
     @Test fun `with motion turned off, a word fills in place`() {

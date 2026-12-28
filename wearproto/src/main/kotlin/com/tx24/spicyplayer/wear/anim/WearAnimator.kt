@@ -2,7 +2,9 @@ package com.tx24.spicyplayer.wear.anim
 
 import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
 import com.tx24.spicyplayer.lyrics.spicy.animation.BezierEase
+import com.tx24.spicyplayer.lyrics.spicy.animation.DotWave
 import com.tx24.spicyplayer.lyrics.spicy.animation.Ease
+import com.tx24.spicyplayer.lyrics.spicy.animation.SpringMotion
 
 import kotlin.math.abs
 import kotlin.math.exp
@@ -70,6 +72,12 @@ class AnimLine(
 ) {
     /** Bloom's fixed working of the line, built the first time it's animated. */
     internal val bloomPlan by lazy { BloomPlan(this) }
+
+    /** The words as Spring sweeps them: each done by the time a later one starts. */
+    internal val sweeps: List<AnimSpan> by lazy {
+        val ends = SpringMotion.sweepEnds(LongArray(words.size) { words[it].startMs }, LongArray(words.size) { words[it].endMs })
+        words.mapIndexed { i, word -> AnimSpan(word.startMs, ends[i]) }
+    }
 }
 
 /** One word's pose for a frame. */
@@ -86,7 +94,11 @@ class WordPose(
      * and glow. Empty for a word drawn whole.
      */
     val letters: List<LetterPose> = emptyList(),
-)
+) {
+    /** At its place and full size with no halo, so it can be drawn along with the rest of its line. */
+    val still: Boolean
+        get() = letters.isEmpty() && abs(scale - 1f) < 0.004f && abs(lift) < 0.003f && glow < 0.02f
+}
 
 /** One letter of a held word: fill, swell, sideways push (em) and glow. */
 class LetterPose(
@@ -390,7 +402,8 @@ class WearAnimator {
         val group = BloomMotion.dotGroup(elapsed, duration, closeMs = 0)
         return line.dots.mapIndexed { index, _ ->
             val lit = BloomMotion.dotOpacity(elapsed, duration, index, count, closeMs = 0) * group.opacity
-            DotPose(scale = 1f, lift = 0f, lit = lit, glow = if (glows) lit * 0.4f else 0f)
+            val wave = if (glows) DotWave.at(elapsed, index) else 0f
+            DotPose(scale = 1f + DotWave.GROW * wave, lift = 0f, lit = lit, glow = if (glows) lit * (0.4f + 0.6f * wave) else 0f)
         }
     }
 
@@ -514,7 +527,7 @@ class WearAnimator {
         if (line.words.isEmpty()) return NO_WORDS
         if (motion == Motion.None) {
             // No motion at all: each word simply lights as its own time comes.
-            return line.words.map { span ->
+            return line.sweeps.map { span ->
                 WordPose(UNSUNG_FILL + FILL_RANGE * progressAt(positionMs, span.startMs, span.endMs), 1f, 0f, 0f)
             }
         }
@@ -522,7 +535,7 @@ class WearAnimator {
             ElementState.Active -> {
                 settledPoses.remove(index)
                 restPoses.remove(index)
-                line.words.mapIndexed { word, span -> liveWord(index, word, span, positionMs, dt) }
+                line.sweeps.mapIndexed { word, span -> liveWord(index, word, span, positionMs, dt) }
             }
             ElementState.Sung -> {
                 restPoses.remove(index)
@@ -603,7 +616,14 @@ class WearAnimator {
                 springs.lift.setGoal(DOT_LIFT_SPLINE.at(at))
                 springs.lit.setGoal(DOT_LIT_SPLINE.at(at))
                 springs.glow.setGoal(DOT_GLOW_SPLINE.at(at))
-                DotPose(springs.scale.step(dt), springs.lift.step(dt), springs.lit.step(dt), springs.glow.step(dt))
+                val wave = DotWave.at((positionMs - line.startMs).toDouble(), dot)
+                val lit = springs.lit.step(dt)
+                DotPose(
+                    scale = springs.scale.step(dt) * (1f + DotWave.GROW * wave),
+                    lift = springs.lift.step(dt),
+                    lit = lit,
+                    glow = (springs.glow.step(dt) * (0.4f + 0.6f * wave)).coerceIn(0f, 1f),
+                )
             }
         }
     }
@@ -671,12 +691,12 @@ private class Tween(initial: Float) {
 private val NO_WORDS: List<WordPose> = emptyList()
 private val NO_DOTS: List<DotPose> = emptyList()
 
-/** A word at rest: a shade smaller than full size, and a hair low, as it waits to be sung. */
-private val RESTING_WORD = WordPose(-20f, 0.95f, 0.01f, 0f)
+/** A word at rest: where and how big the line's own text is, so a line starts without a jump. */
+private val RESTING_WORD = WordPose(-20f, SpringMotion.REST_SCALE, 0f, 0f)
 
-private const val SCALE_REST = 0.95f
+private const val SCALE_REST = SpringMotion.REST_SCALE
 private const val SCALE_SUNG = 1f
-private const val LIFT_REST = 0.01f
+private const val LIFT_REST = 0f
 private const val LIFT_SUNG = 0f
 private const val UNSUNG_FILL = -20f
 private const val SUNG_FILL = 100f
@@ -686,8 +706,8 @@ internal const val REST_OPACITY = 0.34f
 internal const val REST_BACKGROUND = 0.24f
 
 /** A word swells to this and settles back to full size; it rises a sixtieth of its size and back. */
-private val SCALE_SPLINE = Spline(0f to 0.95f, 0.7f to 1.0505f, 1f to 1f)
-private val LIFT_SPLINE = Spline(0f to 0.01f, 0.9f to -1f / 60f, 1f to 0f)
+private val SCALE_SPLINE = Spline(0f to SCALE_REST, SpringMotion.PEAK_AT to SpringMotion.PEAK_SCALE, 1f to 1f)
+private val LIFT_SPLINE = Spline(0f to LIFT_REST, 0.7f to -1f / 40f, 1f to 0f)
 private val GLOW_SPLINE = Spline(0f to 0f, 0.15f to 1f, 0.6f to 1f, 1f to 0f)
 private val DOT_SCALE_SPLINE = Spline(0f to 0.75f, 0.7f to 1.05f, 1f to 1f)
 private val DOT_LIFT_SPLINE = Spline(0f to 0f, 0.9f to -0.12f, 1f to 0f)
@@ -695,13 +715,14 @@ private val DOT_LIT_SPLINE = Spline(0f to 0.35f, 0.6f to 1f, 1f to 1f)
 private val DOT_GLOW_SPLINE = Spline(0f to 0f, 0.6f to 1f, 1f to 1f)
 private val LINE_GLOW_SPLINE = Spline(0f to 0f, 0.5f to 1f, 1f to 0f)
 
-// Spring tuning, in hertz and as a share of critical damping.
-private const val SCALE_FREQUENCY = 0.88f
-private const val SCALE_DAMPING = 0.64f
-private const val LIFT_FREQUENCY = 1.45f
-private const val LIFT_DAMPING = 0.4f
-private const val GLOW_FREQUENCY = 1.18f
-private const val GLOW_DAMPING = 0.56f
+// Spring tuning, in hertz and as a share of critical damping. Quick and near critically damped, so
+// a word's swell belongs to that word: slower and looser, it was still swinging three words on.
+private const val SCALE_FREQUENCY = 1.9f
+private const val SCALE_DAMPING = 0.85f
+private const val LIFT_FREQUENCY = 1.9f
+private const val LIFT_DAMPING = 0.8f
+private const val GLOW_FREQUENCY = 1.7f
+private const val GLOW_DAMPING = 0.85f
 private const val DOT_SCALE_FREQUENCY = 0.7f
 private const val DOT_SCALE_DAMPING = 0.6f
 private const val DOT_LIFT_FREQUENCY = 1.25f

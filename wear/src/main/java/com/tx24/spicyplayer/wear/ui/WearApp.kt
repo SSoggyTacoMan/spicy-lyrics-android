@@ -551,7 +551,7 @@ private fun frameStep(
         // The transport covers the lyrics: tick the chrome clock only.
         frame.tickChrome(nanos / 1_000_000)
     } else {
-        val snapped = frame.tick(layout, position, nanos / 1_000_000, motion, settings.fadePrevious)
+        val snapped = frame.tick(layout, position, nanos / 1_000_000, motion, settings.fadePrevious, settings.smoothScrolling)
         val row = activeRow(layout, frame.poses, position)
         // A soft tick as each line is reached while playing, so the lyrics' pace is felt as well as seen.
         if (clock.sing(layout, row) && settings.haptics && row >= 0 && playing) {
@@ -763,6 +763,8 @@ private fun LyricsPage(
                 onLongPress = onOpenSettings,
                 rotaryActive = rotaryActive,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
+                    // The canvas fades its own edges, which needs a layer of its own.
+                    compositingStrategy = CompositingStrategy.Offscreen
                     // Read here for the frame's tick, so a fade redraws the layer alone.
                     frame.posesVersion
                     alpha = lyricAlpha * entering.value * (LyricsFrame.CUT_FROM + (1f - LyricsFrame.CUT_FROM) * frame.appearing)

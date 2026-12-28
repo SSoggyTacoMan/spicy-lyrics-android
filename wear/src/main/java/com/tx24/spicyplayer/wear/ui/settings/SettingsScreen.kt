@@ -207,6 +207,7 @@ private fun ScalingLazyListScope.motionRows(settings: WearSettings) {
     item {
         SpicyPicker("Style", settings.motionStyle.label, MotionStyle.entries.map { it.label to it }, changed = settings.motionStyle != Defaults.motionStyle) { settings.motionStyle = it }
     }
+    item { SpicyToggleRow("Smooth scrolling", settings.smoothScrolling, changed = settings.smoothScrolling != Defaults.smoothScrolling) { settings.smoothScrolling = it } }
     item { SpicyToggleRow("Glow", settings.glow, changed = settings.glow != Defaults.glow) { settings.glow = it } }
     item { SpicyToggleRow("Fade sung lines", settings.fadePrevious, changed = settings.fadePrevious != Defaults.fadePrevious) { settings.fadePrevious = it } }
     item { SpicyToggleRow("Dots in breaks", settings.interludeDots, changed = settings.interludeDots != Defaults.interludeDots) { settings.interludeDots = it } }
@@ -241,6 +242,8 @@ private fun ScalingLazyListScope.backgroundRows(settings: WearSettings) {
 
 private fun ScalingLazyListScope.controlRows(settings: WearSettings) {
     item { DelayStepper(settings) }
+    item { SpicyToggleRow("Song name at the start", settings.songStrip, changed = settings.songStrip != Defaults.songStrip) { settings.songStrip = it } }
+    item { SpicyToggleRow("Next song at the end", settings.nextStrip, changed = settings.nextStrip != Defaults.nextStrip) { settings.nextStrip = it } }
     item { SpicyToggleRow("Tap to seek", settings.tapToSeek, changed = settings.tapToSeek != Defaults.tapToSeek) { settings.tapToSeek = it } }
     item { SpicyToggleRow("Keep the screen on", settings.keepScreenOn, changed = settings.keepScreenOn != Defaults.keepScreenOn) { settings.keepScreenOn = it } }
     item { SpicyToggleRow("Haptics", settings.haptics, changed = settings.haptics != Defaults.haptics) { settings.haptics = it } }

@@ -1,11 +1,9 @@
 package com.tx24.spicyplayer.wear.anim
 
-import com.tx24.spicyplayer.lyrics.spicy.animation.BezierEase
 import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
-import com.tx24.spicyplayer.lyrics.spicy.animation.Ease
 
 import kotlin.math.abs
-import kotlin.math.sqrt
+import kotlin.math.exp
 
 /**
  * The phone's scroll into the next line, for a watch: the list moves on one curve while the rows
@@ -25,9 +23,10 @@ class RippleScroll {
     private var startedMs = 0L
     private var durationMs = 0f
     private var jumped = true
-    /** Rows set off one after another (Bloom); false moves them as one block (Spring). */
+    /** Rows set off one after another (Bloom); false moves them as one block on a spring (Spring). */
     private var rippling = true
-    private var ease: Ease = BloomMotion.SCROLL_EASE
+    /** The block's speed as its spring set off, in px a second. */
+    private var velocity = 0f
 
     /** Where the scroll is for [row] at [nowMs]: the same for every row when not moving. */
     fun offset(row: Int, nowMs: Long): Float {
@@ -36,7 +35,8 @@ class RippleScroll {
         val elapsed = nowMs - startedMs - delay
         if (elapsed <= 0L) return from
         if (elapsed >= durationMs) return to
-        val u = ease.at((elapsed / durationMs).toFloat())
+        if (!rippling) return springAt(elapsed / 1_000f)
+        val u = BloomMotion.SCROLL_EASE.at((elapsed / durationMs).toFloat())
         return from + (to - from) * u
     }
 
@@ -47,28 +47,39 @@ class RippleScroll {
     /** The move to [goal], started now, taking [durationMs] (clamped to what the phone uses). */
     fun start(fromValue: Float, goal: Float, targetRow: Int, nowMs: Long, durationMs: Float) {
         if (abs(goal - fromValue) < 0.01f && targetRow == target) return
-        move(fromValue, goal, targetRow, nowMs, durationMs.coerceIn(MIN_MS, MAX_MS), rippling = true, BloomMotion.SCROLL_EASE)
+        move(fromValue, goal, targetRow, nowMs, durationMs.coerceIn(MIN_MS, MAX_MS), rippling = true)
     }
 
     /**
-     * The phone's Spring scroll to [goal]: the whole column as one block on a front-loaded curve,
-     * longer the further it goes. [scale] is the watch's px per px of the phone's 56 px lyrics,
-     * which is what the phone measures the distance in.
+     * Spring's scroll to [goal]: the whole column as one block on a critically damped spring, as
+     * the phone's smooth scrolling. It never overshoots, and a new goal keeps the speed the column
+     * had, so back-to-back lines read as one motion.
      */
-    fun glide(fromValue: Float, goal: Float, targetRow: Int, nowMs: Long, scale: Float) {
+    fun glide(fromValue: Float, goal: Float, targetRow: Int, nowMs: Long) {
         if (abs(goal - fromValue) < 0.01f && targetRow == target) return
-        val frames = sqrt(abs(goal - fromValue) / scale.coerceAtLeast(0.01f)).coerceAtMost(MAX_GLIDE_FRAMES)
-        move(fromValue, goal, targetRow, nowMs, frames / 60f * 1_000f, rippling = false, GLIDE_EASE)
+        val speed = if (rippling || settled(nowMs)) 0f else springSpeed((nowMs - startedMs) / 1_000f)
+        move(fromValue, goal, targetRow, nowMs, GLIDE_MS, rippling = false)
+        velocity = speed
     }
 
-    private fun move(fromValue: Float, goal: Float, targetRow: Int, nowMs: Long, durationMs: Float, rippling: Boolean, ease: Ease) {
+    private fun springAt(seconds: Float): Float {
+        val offset = from - to
+        return to + (offset + (velocity + OMEGA * offset) * seconds) * exp(-OMEGA * seconds)
+    }
+
+    private fun springSpeed(seconds: Float): Float {
+        val rate = velocity + OMEGA * (from - to)
+        return (velocity - OMEGA * rate * seconds) * exp(-OMEGA * seconds)
+    }
+
+    private fun move(fromValue: Float, goal: Float, targetRow: Int, nowMs: Long, durationMs: Float, rippling: Boolean) {
         from = fromValue
         to = goal
         target = targetRow
         startedMs = nowMs
         this.durationMs = durationMs
         this.rippling = rippling
-        this.ease = ease
+        velocity = 0f
         jumped = false
     }
 
@@ -87,8 +98,9 @@ class RippleScroll {
     companion object {
         const val MIN_MS = 480f
         const val MAX_MS = 750f
-        private const val MAX_GLIDE_FRAMES = 90f
-        private val GLIDE_EASE = BezierEase(0.4f, 0f, 0f, 1f)
+        /** Spring's scroll: this many hertz, critically damped, and at rest after [GLIDE_MS]. */
+        private const val OMEGA = 1.35f * 6.2831855f
+        const val GLIDE_MS = 1_100f
         private val ROW_DELAYS_MS = longArrayOf(0L, 25L, 44L, 56L, 63L)
 
         /** How long a row [below] the line waits before it sets off. */

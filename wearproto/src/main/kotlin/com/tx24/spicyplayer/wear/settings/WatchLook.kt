@@ -139,13 +139,19 @@ object LookSettings {
     val tapToSeek = switch("tap_to_seek", true)
     val haptics = switch("haptics", true)
     val keepScreenOn = switch("keep_screen_on", true)
+    /** The lyrics glide from line to line; off, each line fades in where it stands. */
+    val smoothScrolling = switch("smooth_scrolling", true)
+    /** The song's name and cover, over the lyrics for a moment as it starts. */
+    val songStrip = switch("song_strip", true)
+    /** What plays next, over the lyrics as the song ends. */
+    val nextStrip = switch("next_strip", true)
 
     val DELAY_RANGE get() = -1_000..1_000
 
     val all: List<LookSetting<*>> = listOf(
         textSize, alignment, lineWidth, lineSpacing, linesShown, font, motionStyle, effects, glow, fadePrevious, interludeDots,
         romanizationMode, translationMode, backgroundVocals, background, backgroundDim, motion, delayMs, haptics, keepScreenOn,
-        accent, distanceBlur, followFontScale, powerMode, tapToSeek,
+        accent, distanceBlur, followFontScale, powerMode, tapToSeek, smoothScrolling, songStrip, nextStrip,
     )
 
     fun byKey(key: String): LookSetting<*>? = all.firstOrNull { it.key == key }

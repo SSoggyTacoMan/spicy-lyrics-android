@@ -36,6 +36,9 @@ internal object Defaults {
     val powerMode = LookSettings.powerMode.default
     val motion = LookSettings.motion.default
     val followFontScale = LookSettings.followFontScale.default
+    val smoothScrolling = LookSettings.smoothScrolling.default
+    val songStrip = LookSettings.songStrip.default
+    val nextStrip = LookSettings.nextStrip.default
 }
 
 /**
@@ -71,6 +74,12 @@ internal class WearSettings private constructor(context: Context) {
     var fadePrevious by look(LookSettings.fadePrevious)
     var keepScreenOn by look(LookSettings.keepScreenOn)
     var tapToSeek by look(LookSettings.tapToSeek)
+    /** The lyrics glide from line to line; off, each line fades in where it stands. */
+    var smoothScrolling by look(LookSettings.smoothScrolling)
+    /** The song's name and cover over the lyrics for a moment as it starts. */
+    var songStrip by look(LookSettings.songStrip)
+    /** What plays next over the lyrics as the song ends. */
+    var nextStrip by look(LookSettings.nextStrip)
     var haptics by look(LookSettings.haptics)
     /** The watch's own lyric delay, on top of the phone's: positive shows the lyrics earlier. */
     var delayMs by look(LookSettings.delayMs)
@@ -204,6 +213,9 @@ internal class WearSettings private constructor(context: Context) {
         powerMode = Defaults.powerMode
         motion = Defaults.motion
         followFontScale = Defaults.followFontScale
+        smoothScrolling = Defaults.smoothScrolling
+        songStrip = Defaults.songStrip
+        nextStrip = Defaults.nextStrip
         keep(LookSync(follows = sync.follows, replacedAt = sync.replacedAt, pickedAt = sync.pickedAt))
         phoneLook?.let { carryOut(sync.take(it)) }
     }

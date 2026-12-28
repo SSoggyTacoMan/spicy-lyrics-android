@@ -3,6 +3,7 @@ package com.tx24.spicyplayer.wear.ui.lyrics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.tx24.spicyplayer.lyrics.spicy.animation.SpringMotion
 import com.tx24.spicyplayer.wear.anim.AnimStyle
 import com.tx24.spicyplayer.wear.anim.ElementState
 import com.tx24.spicyplayer.wear.anim.LinePose
@@ -105,7 +106,10 @@ internal class LyricsFrame(val style: AnimStyle) {
         nowMs: Long,
         motion: Motion,
         fadePrevious: Boolean,
+        /** Off, a new line fades in where it stands instead of the column moving to it. */
+        smooth: Boolean = true,
     ): Int {
+        val cuts = motion == Motion.None || !smooth
         val dtMs = if (lastFrameMs == 0L) FRAME_MS else (nowMs - lastFrameMs).coerceIn(1L, MAX_FRAME_MS)
         lastFrameMs = nowMs
         this.nowMs = nowMs
@@ -127,7 +131,6 @@ internal class LyricsFrame(val style: AnimStyle) {
             if (active >= 0) {
                 // The next line after the song's place, and the room before it: the move into a
                 // line takes longer the more room there is before it, as the phone times it.
-                // Spring moves as the line starts, as the phone's Spring does.
                 val next = if (style == AnimStyle.Spring) -1
                 else layout.rows.indexOfFirst { it is LyricsLayout.Vocal && it.startMs > positionMs }
                 val goalRow = if (next >= 0) next else active
@@ -135,19 +138,24 @@ internal class LyricsFrame(val style: AnimStyle) {
                 val duration = RippleScroll.durationFor(room)
                 // The move starts before the line does, as far ahead as it takes, so the words
                 // arrive with the voice rather than after it.
-                // With motion off the change is one step, so it waits for the line to be over.
-                val lead = motion != Motion.None && next >= 0 && layout.rows[next].startMs - positionMs <= minOf(duration, room.toFloat())
-                val goal = if (lead) next else active
+                // With no move the change is one step, so it waits for the line to be over.
+                val lead = !cuts && next >= 0 && layout.rows[next].startMs - positionMs <= minOf(duration, room.toFloat())
+                val goal = when {
+                    // Spring leaves a line once its last word has settled, ahead of the next if there's room.
+                    style == AnimStyle.Spring -> springRow(layout, positionMs, if (cuts) 0L else SPRING_LEAD_MS).takeIf { it >= 0 } ?: active
+                    lead -> next
+                    else -> active
+                }
                 val target = focusFor(layout, goal)
                 val current = scroll.offset(goal, nowMs)
                 // A seek or a new song: taken at once, so the whole song doesn't slide past. With
-                // motion off, every line change is.
-                if (motion == Motion.None || seeked || abs(target - current) > viewport * JUMP_VIEWPORTS) {
-                    if (motion == Motion.None && !seeked && abs(target - current) > 1f) cutAtMs = nowMs
+                // motion or smooth scrolling off, every line change is.
+                if (cuts || seeked || abs(target - current) > viewport * JUMP_VIEWPORTS) {
+                    if (cuts && !seeked && abs(target - current) > 1f) cutAtMs = nowMs
                     scroll.jump(target)
                     scrollRow = -1
                 } else if (goal != scrollRow) {
-                    if (style == AnimStyle.Spring) scroll.glide(current, target, goal, nowMs, layout.fontPx / REFERENCE_TEXT_PX)
+                    if (style == AnimStyle.Spring) scroll.glide(current, target, goal, nowMs)
                     else scroll.start(current, target, goal, nowMs, duration)
                     scrollRow = goal
                 }
@@ -178,8 +186,8 @@ internal class LyricsFrame(val style: AnimStyle) {
         const val CUT_FROM = 0.25f
         /** A jump in the song this far past the time that went by is a seek. */
         const val SEEK_MS = 1_000L
-        /** The phone's lyric size, which Spring's scroll distance is measured in. */
-        const val REFERENCE_TEXT_PX = 56f
+        /** How far ahead of a line Spring sets off for it, when the line before is over. */
+        const val SPRING_LEAD_MS = 320L
         const val MAX_FRAME_MS = 100L
         /** Beyond this much screen the scroll jumps rather than gliding. */
         const val JUMP_VIEWPORTS = 1.2f
@@ -191,16 +199,29 @@ internal fun roomBefore(layout: LyricsLayout, row: Int, positionMs: Long): Long 
     for (i in row - 1 downTo 0) {
         val previous = layout.rows.getOrNull(i) ?: break
         if (previous is LyricsLayout.Vocal) {
-            return (layout.rows[row].startMs - previous.lead.endMs).coerceAtLeast(0L)
+            return (layout.rows[row].startMs - previous.endMs).coerceAtLeast(0L)
         }
     }
     return (layout.rows.getOrNull(row)?.startMs ?: 0L).coerceAtLeast(0L)
 }
 
-/** The scroll at which [row]'s middle sits where the eye is. */
+/** The scroll at which [row] sits where the eye is: its middle, or for a break a little under it. */
 internal fun focusFor(layout: LyricsLayout, row: Int): Float {
     val entry = layout.rows.getOrNull(row) ?: return 0f
-    return layout.tops.getOrElse(row) { 0f } + (entry.heightPx - entry.gapPx) / 2f
+    return layout.tops.getOrElse(row) { 0f } + (entry.heightPx - entry.gapPx) / 2f + entry.eyePx
+}
+
+/**
+ * The row Spring's view is on at [positionMs]: a line keeps it until its last word has filled and
+ * settled, then the next one takes it, [leadMs] before it starts where there's room.
+ */
+internal fun springRow(layout: LyricsLayout, positionMs: Long, leadMs: Long): Int {
+    val at = layout.active(positionMs)
+    val row = layout.rows.getOrNull(at) ?: return -1
+    val previous = layout.rows.getOrNull(at - 1)
+    if (previous != null && positionMs < SpringMotion.leaveAt(previous.endMs, row.startMs, row.endMs)) return at - 1
+    val next = layout.rows.getOrNull(at + 1) ?: return at
+    return if (positionMs >= SpringMotion.leaveAt(row.endMs, next.startMs, next.endMs, leadMs)) at + 1 else at
 }
 
 /** The row being sung, or the nearest row when the song is between lines. */

@@ -203,6 +203,7 @@ private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.Sta
                 row.Pick(LookSettings.motionStyle, "Style", MotionStyle.entries, { it.label })
             }
             Card {
+                row.Flip(LookSettings.smoothScrolling, "Smooth scrolling")
                 row.Flip(LookSettings.glow, "Glow")
                 row.Flip(LookSettings.fadePrevious, "Fade sung lines")
                 row.Flip(LookSettings.interludeDots, "Dots in breaks")
@@ -235,6 +236,10 @@ private fun WatchTabRows(tab: WatchTab, looks: WatchLooks, state: WatchLooks.Sta
                 row.Flip(LookSettings.haptics, "Haptics")
                 row.Flip(LookSettings.keepScreenOn, "Keep the screen on")
                 row.Pick(LookSettings.powerMode, "Power", PowerMode.entries, { it.name })
+            }
+            Card {
+                row.Flip(LookSettings.songStrip, "Song name at the start")
+                row.Flip(LookSettings.nextStrip, "Next song at the end")
             }
             Card {
                 ToggleRow("Follow my phone's lyrics settings", state.follow, looks::setFollow, enabled = enabled, searchDescription = "Sync settings to the watch.")
