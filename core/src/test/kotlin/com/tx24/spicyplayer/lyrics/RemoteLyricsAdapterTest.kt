@@ -88,6 +88,18 @@ class RemoteLyricsAdapterTest {
         }
     }
 
+    @Test fun aCommaInALineTimedRomanizationGoesOnTheWordBefore() {
+        val head = """<iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration>""" +
+            """<text for="L1"><span begin="0s" end="4s">kimi , aruita</span></text></transliteration></transliterations></iTunesMetadata>"""
+        val ttml = """<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line"><head><metadata>$head</metadata></head>""" +
+            """<body><div><p begin="0s" end="4s" itunes:key="L1">君、歩いた</p></div></body></tt>"""
+        val source = LyricsSourceDescriptor("example", "Example", 1, emptySet())
+        val selection = RemoteLyricsSelection(source, RemoteLyricsPayload(ttmlLyrics = ttml), RemoteLyricsQuality.LINE_SYNCED)
+
+        val romaji = RemoteLyricsAdapter.render(selection, 4_000).lines.single().words.filter { !it.romanized.isNullOrEmpty() }
+        assertEquals(listOf("kimi" to false, "," to true, "aruita" to false), romaji.map { it.romanized to it.attached })
+    }
+
     @Test fun aLineTimedSourceRomanizationSurvivesTheSplit() {
         val head = """<iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><transliterations><transliteration>""" +
             """<text for="L1"><span begin="0s" end="2s">kimi to</span> <span begin="2s" end="4s">aruita</span></text></transliteration></transliterations></iTunesMetadata>"""

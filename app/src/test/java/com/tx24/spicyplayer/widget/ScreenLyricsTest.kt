@@ -22,6 +22,14 @@ class ScreenLyricsTest {
     }
 
     @Test
+    fun `they end with the song, picked for one play as they may be`() {
+        val screen = ScreenLyrics<String>()
+        screen.keep("a", "words")
+        assertNull(screen.of("b"))
+        assertNull(screen.of("a"))
+    }
+
+    @Test
     fun `the newest are the ones kept`() {
         val screen = ScreenLyrics<String>()
         screen.keep("a", "words")

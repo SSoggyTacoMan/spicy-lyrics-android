@@ -184,7 +184,7 @@ internal fun Player(
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }) {
                 Names(state, settings)
                 Transport(state, repository, settings, seek, duration, onInteract)
-                Below(state, repository, seek, overlay, duration, secVersion, onInteract, onOpen)
+                Below(state, repository, settings, seek, overlay, duration, secVersion, onInteract, onOpen)
             }
             if (seek.active || controls < 1f) SeekFace(seek, target, line?.second, duration, 1f - controls, d)
         }
@@ -427,6 +427,7 @@ private fun BoxScope.Transport(
 private fun BoxScope.Below(
     state: WatchRepository.State,
     repository: WatchRepository,
+    settings: WearSettings,
     seek: SeekMode,
     overlay: Boolean,
     duration: Long,
@@ -471,7 +472,7 @@ private fun BoxScope.Below(
     val button = d * 0.15f
     @Composable
     fun FootButton(glyph: ImageVector, description: String, page: PlayerPage) =
-        GlassButton(onClick = { onInteract(); onOpen(page) }, contentDescription = description, size = button, touch = metrics.touchDp.dp) {
+        GlassButton(onClick = { onInteract(); onOpen(page) }, contentDescription = description, size = button, touch = metrics.touchDp.dp, haptics = settings.haptics) {
             Icon(glyph, contentDescription = null, tint = ink.primary, modifier = Modifier.size(button * 0.5f))
         }
     Row(Modifier.align(Alignment.Center).offset(y = d * 0.36f), horizontalArrangement = Arrangement.Center) {

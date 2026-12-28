@@ -124,8 +124,10 @@ internal fun MeasureLyrics(
         if (key == null || stage.measured?.key == key) return@LaunchedEffect
         val began = SystemClock.elapsedRealtime()
         // Only the words about to be seen are waited for; the rest follow once the song is up.
+        // The clock is read here, on its own thread: reading it settles its drift.
+        val from = position()
         val built = withContext(Dispatchers.Default) {
-            layoutOf(key, measurer, density).also { it.prepareWords((it.active(position()) - 1).coerceAtLeast(0), FIRST_ROWS) }
+            layoutOf(key, measurer, density).also { it.prepareWords((it.active(from) - 1).coerceAtLeast(0), FIRST_ROWS) }
         }
         Diagnostics.measured = "${built.rows.size} rows in ${SystemClock.elapsedRealtime() - began} ms"
         Log.i("SpicyWear", "measured ${Diagnostics.measured}")
@@ -134,7 +136,8 @@ internal fun MeasureLyrics(
         frame.manual.max = focusFor(built, built.rows.lastIndex.coerceAtLeast(0))
         frame.openOn(built, position())
         stage.measured = LyricsStage.Measured(key, song, key.timeline, built)
-        withContext(Dispatchers.Default) { built.prepareWords(built.active(position()), keepGoing = { isActive }) }
+        val next = built.active(position())
+        withContext(Dispatchers.Default) { built.prepareWords(next, keepGoing = { isActive }) }
     }
 }
 

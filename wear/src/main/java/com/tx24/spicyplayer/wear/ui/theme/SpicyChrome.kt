@@ -377,12 +377,14 @@ internal fun GlassButton(
     modifier: Modifier = Modifier,
     /** The area that takes the touch, round the glass. */
     touch: Dp = size,
+    haptics: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentHaptics by rememberUpdatedState(haptics)
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val fill by animateColorAsState(
         if (pressed) Glass.FillPressed else Glass.Fill,
@@ -407,7 +409,7 @@ internal fun GlassButton(
                     scope.launch { scale.animateTo(1f, tween(280, easing = SpicyEase.Overshoot)) }
                     if (up != null) {
                         up.consume()
-                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                        if (currentHaptics) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                         currentOnClick()
                     }
                 }

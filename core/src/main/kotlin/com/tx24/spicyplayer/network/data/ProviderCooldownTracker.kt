@@ -13,11 +13,14 @@ import javax.inject.Singleton
 /** In-memory cooldown gate. A Room-backed implementation can replace it without provider changes. */
 @Singleton
 class ProviderCooldownTracker @Inject constructor() {
-    private data class Rest(val until: Instant, val reason: String?)
+    /** [down]: it rests for not answering, not because it asked to be left alone. */
+    private data class Rest(val until: Instant, val reason: String?, val down: Boolean = false)
     private val deadlines = ConcurrentHashMap<String, Rest>()
 
-    fun record(sourceId: String, retryAt: Instant, reason: String? = null) {
-        deadlines.merge(sourceId, Rest(retryAt, reason)) { current, proposed ->
+    fun record(sourceId: String, retryAt: Instant, reason: String? = null) = rest(sourceId, Rest(retryAt, reason))
+
+    private fun rest(sourceId: String, rest: Rest) {
+        deadlines.merge(sourceId, rest) { current, proposed ->
             if (proposed.until > current.until) proposed else current
         }
     }
@@ -45,7 +48,7 @@ class ProviderCooldownTracker @Inject constructor() {
     fun down(sourceId: String, now: Instant, reason: String? = null) {
         val times = failures.merge(sourceId, 1, Int::plus) ?: 1
         val rest = DOWN_REST.multipliedBy(1L shl (times - 1).coerceAtMost(MAX_DOUBLINGS))
-        record(sourceId, now.plus(rest), reason)
+        rest(sourceId, Rest(now.plus(rest), reason, down = true))
     }
 
     fun answered(sourceId: String) {
@@ -54,10 +57,8 @@ class ProviderCooldownTracker @Inject constructor() {
 
     /** The sources resting only for being down may be asked again now: someone asked for it. */
     fun retryDown() {
-        failures.keys.toList().forEach { id ->
-            failures.remove(id)
-            deadlines.remove(id)
-        }
+        failures.clear()
+        deadlines.forEach { (id, rest) -> if (rest.down) deadlines.remove(id, rest) }
     }
 
     fun clear(sourceId: String) {

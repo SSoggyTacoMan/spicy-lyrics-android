@@ -215,9 +215,9 @@ internal object NowPlayingHolder {
     private var nextFrom: MediaSession.Token? = null
     private var queueJob: Job? = null
     private var devicesJob: Job? = null
-    /** Looks up how loud the song is, for the watch's moving background; [energyFor] is the song it was asked for. */
+    /** Looks up how loud the song is, for the watch's moving background; [energyFor] is the song and length it was asked for. */
     private var energyJob: Job? = null
-    private var energyFor: String? = null
+    private var energyFor: Pair<String, Long>? = null
     private var hearingVolume = false
 
     /** What the watch asks of the holder: the transport. */
@@ -689,15 +689,18 @@ internal object NowPlayingHolder {
         val app = context ?: return
         val key = songKey ?: return
         val asked = request?.takeIf { it.title.isNotBlank() && it.artist.isNotBlank() } ?: return
-        if (!WearBridge.state.value.wantsEnergy || energyFor == key || durationMs <= 0L) return
-        // The phone's own background doesn't follow the music: nor does the watch's.
-        if (app.getSharedPreferences("ui", 0).all["beatReactiveBackground"] == false) return
-        energyFor = key
+        // Players often give a song's length a moment after its name.
+        val length = durationMs
+        if (energyFor == key to length || length <= 0L || !energyWanted(app)) return
+        energyFor = key to length
         energyJob?.cancel()
         energyJob = scope?.launch {
             // Skipping through songs, only the one that stays is looked up.
             delay(ENERGY_SETTLE_MS)
-            val length = durationMs
+            if (!energyWanted(app)) {
+                energyFor = null
+                return@launch
+            }
             val energy = withContext(Dispatchers.IO) {
                 runCatching {
                     val extras = SharedSpotify.extras(app.cacheDir)
@@ -707,9 +710,13 @@ internal object NowPlayingHolder {
                     WearEnergy.sample(key, length) { ms -> motion.energyAt(ms / 1_000f) }
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             }
-            if (energy != null && songKey == key) WearBridge.onEnergy(energy)
+            if (energy != null && songKey == key && durationMs == length) WearBridge.onEnergy(energy)
         }
     }
+
+    /** Where the phone's own background doesn't follow the music, nor does the watch's. */
+    private fun energyWanted(app: Context): Boolean = WearBridge.wanted && WearBridge.state.value.wantsEnergy &&
+        app.getSharedPreferences("ui", 0).all["beatReactiveBackground"] != false
 
     /** How the lyrics screen's own lookup for song [key] is getting on: the watch says so while it waits. */
     fun progress(key: String?, step: WearLookupStep, done: Int = 0, total: Int = 0) {

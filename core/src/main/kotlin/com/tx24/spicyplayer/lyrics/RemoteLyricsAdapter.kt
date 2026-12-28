@@ -166,12 +166,13 @@ object RemoteLyricsAdapter {
 
     /**
      * Some sources send a comma or full stop as a word of its own ("you , I"): it goes on the word
-     * before it. Only those two: French sets a space before "?", "!", ":" and ";".
+     * before it. Only those two: French sets a space before "?", "!", ":" and ";". A romanization
+     * split into pieces of its own ([wrappable]) has no text, only its romanized piece.
      */
     private fun punctuated(line: TimedLine): TimedLine = line.copy(words = line.words.mapIndexed { i, word ->
-        val mark = word.text.trim()
+        val mark = word.text.ifBlank { word.romanized.orEmpty() }.trim()
         if (i == 0 || word.attached || mark != "," && mark != ".") word
-        else word.copy(text = mark, romanized = word.romanized?.trim(), attached = true)
+        else word.copy(text = word.text.trim(), romanized = word.romanized?.trim(), attached = true)
     })
 
     private fun wrapPieces(text: String, attached: Boolean): List<Pair<String, Boolean>> =

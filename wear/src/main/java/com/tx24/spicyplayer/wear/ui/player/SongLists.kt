@@ -378,7 +378,8 @@ private fun ListNote(text: String) = Text(
 private fun RoundStep(glyph: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
     val metrics = LocalWatchMetrics.current
     val size = metrics.diameterDp.dp * 0.17f
-    GlassButton(onClick = onClick, contentDescription = description, size = size, touch = metrics.touchDp.dp) {
+    // The step it makes is felt already.
+    GlassButton(onClick = onClick, contentDescription = description, size = size, touch = metrics.touchDp.dp, haptics = false) {
         Icon(glyph, contentDescription = null, tint = Ink.Neutral.primary, modifier = Modifier.size(size * 0.46f))
     }
 }

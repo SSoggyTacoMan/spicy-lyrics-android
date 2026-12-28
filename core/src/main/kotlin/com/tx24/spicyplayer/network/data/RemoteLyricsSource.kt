@@ -213,6 +213,8 @@ class RemoteLyricsSource @Inject constructor(
         startBlends()
         // Sources that gave no answer at all, and whether any other did: with none, it's the network.
         val down = mutableMapOf<String, ProviderResult.Unavailable>()
+        // Its rest counts from when it failed: a timeout alone takes a good part of a minute's rest.
+        val began = System.nanoTime()
         var reached = false
         // Not asked yet counts as still out: a relayed answer can land below sources the lead skipped.
         fun outstanding() = pending + waiting + toAsk.map { it.descriptor.id }.filter { it !in known }
@@ -248,7 +250,7 @@ class RemoteLyricsSource @Inject constructor(
                 }
                 // At once: a song skipped before its lookup ends has still found them out.
                 if (reached) {
-                    down.forEach { (source, failed) -> cooldowns.down(source, now, failed.message) }
+                    down.forEach { (source, failed) -> cooldowns.down(source, now.plusNanos(System.nanoTime() - began), failed.message) }
                     down.clear()
                 }
                 known[id] = result
