@@ -19,15 +19,15 @@ and the phone polish pass in section 9.
 |---|---|
 | Word-synced lyrics on the watch | ✅ working, verified on the emulator and a Galaxy Watch 6 (demo, 60 fps, < 0.5% janky) |
 | Phone → watch song, lyrics, clock | ✅ working (Data Layer) |
-| Player (transport, seek dial, cover page, queue, device, search) | ✅ working on the emulator with the demo song; not yet with a phone's player |
+| Player (transport, seek dial, cover page, queue, device, search) | ✅ working on a Galaxy Watch 6 with Spotify on a Pixel 9; the search page is not yet tried there |
 | Settings on the watch (25+ options) | ✅ working, verified |
-| Bloom and Spring motion, from the phone's code | ✅ both implemented and seen on the emulator |
+| Bloom and Spring motion, from the phone's code | ✅ both implemented and seen on a Galaxy Watch 6 |
 | Kawarp shader background on the watch | ✅ implemented; fallbacks for old/software GPUs. On a Galaxy Watch 6 it costs 7–8 ms of GPU time per frame when moving (over the 4 ms target) |
 | Tile and complication | ✅ implemented; the tile is rendered on a Galaxy Watch 6, the complication not yet seen on a face |
 | Ambient (wrist-down) | ✅ implemented, long lines wrap; not yet seen on a watch |
-| Watch-face chip that opens the lyrics | ✅ implemented, stays while the song plays with the app closed; not yet seen on a Galaxy Watch |
+| Watch-face chip that opens the lyrics | ✅ implemented, stays while the song plays with the app closed; opens the lyrics on a Galaxy Watch 6 |
 | Demo song for debug builds | ✅ working |
-| Real phone + real watch pairing | ⛔ not yet tried |
+| Real phone + real watch pairing | ✅ working, Pixel 9 and Galaxy Watch 6 |
 | Watch-local playback (Spotify on the watch) | ✅ built and unit-tested; not yet tried with a real player |
 | Release signing, Play Store | ⛔ not started |
 
@@ -497,8 +497,8 @@ can't build; none of it has been seen on a watch.
 
 ### 3.22 The player, readable lines and calmer song changes (2026-12-28)
 
-On branch `mobile/watch-player-polish`. Seen on the Wear OS 6 and phone emulators with the demo song
-and a made-up player; the section 5 table says what real devices still have to show.
+On branch `mobile/watch-player-polish`. Seen on the Wear OS 6 and phone emulators, then on a Galaxy Watch 6 with
+Spotify on a Pixel 9; the section 5 table says what those two still have to show.
 
 - **The watch's player** has pages: the controls, the cover (up), a list (down) with search, queue, device,
   recent songs and the lyrics' delay. Holding play opens a seek dial. `WearProtocol` 3 carries the
@@ -522,7 +522,14 @@ and a made-up player; the section 5 table says what real devices still have to s
 - **Missing backgrounds**: a player names a cover before it has it. It was asked for once; now again, for the
   page, the widget and the watch.
 - **Playing On**: the device under the artists, on both.
-- **The watch-face chip** stays while the song plays and leads to the lyrics.
+- **The watch-face chip** stays while the song plays and leads to the lyrics. It was never posted before, so One UI
+  showed the player's own media controls instead.
+- **Names that don't fit** roll sideways on the watch: the player, the cover page, the strips and the second line of a
+  list's rows.
+- **Found on the real pair and fixed:** the watch said the phone was gone for a moment as it opened, the device and the
+  volume went away at each song change, a line-synced song's lines lit in steps, and on the phone the
+  new cover slid in twice (Spotify sends an empty picture first) and the last song's lines showed for a
+  moment under the new title.
 - **Settings → Watch** shows what's left to set up as steps, opens the app on the watch, and "Reset all
   settings" is in Advanced → Backup.
 - **Demo links** moved from the watch's empty state to Settings → About.
@@ -536,20 +543,22 @@ and a made-up player; the section 5 table says what real devices still have to s
 | Lyrics, sweep, duet, background vocals | emulator screenshots | ✅ |
 | Line change motion | emulator frames across changes | ✅ (after the reflow fix) |
 | Player + ring scrub | emulator taps | ✅ |
-| Seek dial, cover, list, queue, recent, device, delay pages | emulator, demo song | ✅ layout; the queue, search and device commands need a phone's player |
+| Seek dial, cover, list, queue, recent, device, delay pages | emulator, demo song | ✅ layout; ✅ queue, device, volume and seek on a Galaxy Watch 6 with Spotify; ⚠️ search not tried there |
 | Side buttons | emulator key events | ✅ one press and two |
 | Song and next-song strips | emulator | ✅ |
 | Song changes, Watch page steps, settings reset | phone emulator, made-up player | ✅ |
-| Watch-face chip | — | ⛔ needs a Galaxy Watch |
+| Watch-face chip | Galaxy Watch 6 | ✅ pill, card, and a tap opens the lyrics |
 | Open on the watch from the phone | the link on the emulator | ⚠️ not from a phone |
 | Settings + preview + Now | emulator | ✅ |
 | Empty state / demo | emulator | ✅ |
-| Spring style | emulator recordings, unit tests | ✅ one word at a time; smoothness needs a real GPU |
+| Spring style | emulator recordings, unit tests | ✅ one word at a time; about 42 fps on a Galaxy Watch 6 (debug build, while recording) |
 | Right-to-left lyrics | emulator | ✅ Hebrew and Arabic |
-| Kawarp on a real GPU | — | ⚠️ emulator falls back (software GL) |
-| Ambient | emulator | ✅ one line and wake; burn-in shift not seen |
+| Kawarp on a real GPU | Galaxy Watch 6 | ✅ |
+| Ambient | emulator | ✅ one line and wake; burn-in shift not seen; ⚠️ not on a real watch |
+| Translations and romanization on the watch | emulator, demo song | ⚠️ not with a real song |
 | Tile / complication | emulator | ✅ tile; ⚠️ complication not seen |
-| Phone + watch pairing | — | ⛔ not tried |
+| Phone + watch pairing, settings both ways | Pixel 9 and Galaxy Watch 6 | ✅ |
+| Song changes on the phone | Pixel 9, Spotify | ✅ no flash, no old lines; a debug build drops frames right after an install |
 | Frame times on Exynos W930 | — | ⛔ not measured |
 
 ---
