@@ -64,6 +64,7 @@ import com.tx24.spicyplayer.playback.lyricPositionMs
 import com.tx24.spicyplayer.playback.lyricsKey
 import com.tx24.spicyplayer.playback.savedSpotifyId
 import com.tx24.spicyplayer.playback.sessionSpotifyId
+import com.tx24.spicyplayer.playback.upcomingRequests
 import com.tx24.spicyplayer.ui.background.CoverColors
 import com.tx24.spicyplayer.wear.WatchFeed
 import com.tx24.spicyplayer.wear.WatchTrack
@@ -103,7 +104,9 @@ import kotlinx.coroutines.launch
 internal object NowPlayingHolder {
     private const val WAITING = "Play something to see its lyrics here"
     private const val NO_ACCESS = "Open Spicy Lyrics to allow notification access"
-    private const val LOOKING = "Looking for lyrics…"
+    private const val LOOKING = "Loading lyrics…"
+    /** How long the lyrics screen has to offer a song's lyrics before they're looked up without it. */
+    private const val SCREEN_WAIT_MS = 12_000L
     private const val NO_LYRICS = "No lyrics for this song"
     private const val LOOKUP_FAILED = "Couldn't load lyrics"
     private const val NO_SONG_INFO = "The player doesn't say what's playing"
@@ -116,7 +119,7 @@ internal object NowPlayingHolder {
     /** A cover loaded from its address: sharp enough for the watch's full-screen picture. */
     private const val COVER_LOAD_PX = 640
     /** How long the watch waits for a new song's cover before it's told the song without. */
-    private const val COVER_WAIT_MS = 1_200L
+    private const val COVER_WAIT_MS = 600L
     /** How long the last song's cover stays when the player sends a song without one. */
     private const val COVER_GRACE_MS = 3_000L
     private const val COVER_RADIUS_PX = 14f
@@ -184,10 +187,14 @@ internal object NowPlayingHolder {
     var last: LyricsWidget.Content? = null
         private set
     private var lookupJob: Job? = null
+    /** Looks the queue's next songs up for the watch, while nothing else does. */
+    private var aheadJob: Job? = null
     /** The lyrics screen is up and picks the lyrics itself. */
     private var appShowing = false
-    /** Lyrics the screen offered for a song this holder hasn't seen yet. */
-    private var pendingOffer: Offer? = null
+    /** What the screen last offered: for a song this holder hasn't seen yet, or sees again after a stop. */
+    private val screenLyrics = ScreenLyrics<Offer>()
+    /** The wait for the lyrics screen to offer this song's lyrics. */
+    private var screenWait: Job? = null
     /** This holder's own lookup, while its lyrics are the ones shown: the watch may want it translated. */
     private var lookedUp: BackgroundLyrics.Result.Found? = null
     private var translationJob: Job? = null
@@ -222,7 +229,7 @@ internal object NowPlayingHolder {
             when (val type = command.type) {
                 WearCommandType.VOLUME_UP -> if (!adjustVolume(AudioManager.ADJUST_RAISE)) return WearRefusal.FIXED_VOLUME
                 WearCommandType.VOLUME_DOWN -> if (!adjustVolume(AudioManager.ADJUST_LOWER)) return WearRefusal.FIXED_VOLUME
-                // The watch's "Open on the phone" button: bring the phone's lyrics screen up.
+                // The watch's "Open on phone" button: bring the phone's lyrics screen up.
                 WearCommandType.OPEN_ON_PHONE -> context?.let { app ->
                     runCatching { app.startActivity(Intent(app, LyricsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
@@ -429,7 +436,6 @@ internal object NowPlayingHolder {
         songKey = null
         watchTrackKey = null
         watchArt = null
-        pendingOffer = null
         clearSong(WAITING)
         // The cover's pictures are made again on the next start (the job went with the scope),
         // and the watch, whose bridge forgot the song, is told it anew.
@@ -447,6 +453,8 @@ internal object NowPlayingHolder {
     /** Whether the lyrics screen is up, picking the lyrics itself; once it isn't, the widget looks songs up. */
     fun setAppShowing(showing: Boolean) {
         appShowing = showing
+        // The screen fetches ahead itself.
+        if (showing) aheadJob?.cancel()
         if (!showing && running && leads.isEmpty() && lookupJob?.isActive != true) lookUpSong()
     }
 
@@ -456,16 +464,14 @@ internal object NowPlayingHolder {
      */
     fun offer(key: String?, lyrics: LyricsState, forWatch: LyricsState.Ready? = null) {
         if (key == null || (lyrics !is LyricsState.Ready && lyrics !is LyricsState.Error)) return
-        val offer = Offer(key, lyrics, forWatch)
-        if (!running || key != songKey) {
-            pendingOffer = offer
-            return
-        }
+        val offer = Offer(lyrics, forWatch)
+        screenLyrics.keep(key, offer)
+        if (!running || key != songKey) return
         take(offer)
         show()
     }
 
-    private class Offer(val key: String, val lyrics: LyricsState, val forWatch: LyricsState.Ready?)
+    private class Offer(val lyrics: LyricsState, val forWatch: LyricsState.Ready?)
 
     private fun take(offer: Offer) {
         take(offer.lyrics)
@@ -523,7 +529,7 @@ internal object NowPlayingHolder {
     }
 
     /**
-     * The watch opened, or its "Ask again" was tapped ([force]: past the cached answer). A lookup
+     * The watch opened, or its "Try again" was tapped ([force]: past the cached answer). A lookup
      * that failed, or was never made, is made now; one that's running or has lyrics is left alone.
      */
     private fun lookUpAgain(force: Boolean) {
@@ -532,6 +538,8 @@ internal object NowPlayingHolder {
         val running = lookupJob?.isActive == true
         // No lookup of its own yet: the lyrics screen is up and making it, or the phone's screen was off.
         val missing = notice == LOOKING && !running && !appShowing
+        // "Try again" while it's still looking: that lookup is already the answer.
+        if (force && running) return
         if (!force && !missing && (running || failure?.retryable != true)) return
         waitForLyrics()
         lookUpSong(force)
@@ -844,14 +852,24 @@ internal object NowPlayingHolder {
             noLyrics(NoticeKind.UnknownTrack)
             return
         }
-        pendingOffer?.takeIf { it.key == key }?.let { offer ->
-            pendingOffer = null
+        // Lyrics the screen found stay good once it's gone; a failure of its is tried again here.
+        screenLyrics.of(key)?.takeIf { appShowing || it.lyrics is LyricsState.Ready }?.let { offer ->
             take(offer)
+            fetchAhead()
             return
         }
         // While the lyrics screen is up it offers its own lyrics, kept even from before a widget
         // was placed ([offer]), so looking up here would only ask the sources twice.
-        if (!appShowing) lookUpSong()
+        if (appShowing) waitForScreen() else lookUpSong()
+    }
+
+    /** The screen is looking the song up. Should nothing come of it, this holder does it after all. */
+    private fun waitForScreen() {
+        screenWait?.cancel()
+        screenWait = scope?.launch {
+            delay(SCREEN_WAIT_MS)
+            if (notice == LOOKING && leads.isEmpty() && lookupJob?.isActive != true) lookUpSong()
+        }
     }
 
     private fun recheckSpotifyId(metadata: MediaMetadata) {
@@ -876,29 +894,58 @@ internal object NowPlayingHolder {
         translationJob?.cancel()
         // An older lookup of the same song (before its Spotify ID was known, say) mustn't land over this one.
         lookupJob?.cancel()
+        aheadJob?.cancel()
         lookupJob = scope?.launch {
-            val result = lookup.lookUp(request, romanize, manual, force) { step, done, total ->
-                main.post { if (leads.isEmpty()) progress(key, step, done, total) }
+            // The lyrics up are this lookup's own, shown early: a better source's may replace them.
+            var early: LyricsState.Ready? = null
+            fun current() = songKey == key && (leads.isEmpty() || early != null)
+            val result = lookup.lookUp(
+                request, romanize, manual, force,
+                onStep = { step, done, total -> main.post { if (leads.isEmpty()) progress(key, step, done, total) } },
+            ) { found ->
+                withContext(Dispatchers.Main) {
+                    if (!current()) return@withContext
+                    early = found.lyrics
+                    take(found.lyrics, stillLooking = true)
+                    lookedUpPlain = !romanize
+                    show()
+                }
             }
-            if (songKey != key || leads.isNotEmpty()) return@launch
+            if (!current()) return@launch
             when (result) {
                 is BackgroundLyrics.Result.Found -> {
-                    take(result.lyrics)
+                    if (result.lyrics !== early) take(result.lyrics)
                     lookedUpPlain = !romanize
                     lookedUp = result
                     translateForWatch()
                 }
-                BackgroundLyrics.Result.None -> noLyrics(NoticeKind.NoLyrics)
-                is BackgroundLyrics.Result.Failed -> noLyrics(result.notice.kind)
+                // What's up stays up.
+                BackgroundLyrics.Result.None -> if (early == null) noLyrics(NoticeKind.NoLyrics)
+                is BackgroundLyrics.Result.Failed -> if (early == null) noLyrics(result.notice.kind)
             }
             show()
+            fetchAhead()
         }
     }
 
-    private fun take(lyrics: LyricsState) {
+    /**
+     * The queue's next songs, into the disk cache, while the watch is open and the lyrics screen
+     * isn't up to do it: a song change on the watch then has its lyrics at once.
+     */
+    private fun fetchAhead() {
+        val app = context ?: return
+        val lookup = lookup ?: return
+        if (appShowing || !WearBridge.watchOpen) return
+        val songs = controller?.upcomingRequests(app.getSharedPreferences("spotify_id_overrides", 0)).orEmpty()
+        aheadJob?.cancel()
+        if (songs.isNotEmpty()) aheadJob = scope?.launch { lookup.fetchAhead(songs) }
+    }
+
+    /** [stillLooking]: the lookup that found them goes on, for better ones. */
+    private fun take(lyrics: LyricsState, stillLooking: Boolean = false) {
         when (lyrics) {
             is LyricsState.Ready -> {
-                lookupJob?.cancel()
+                if (!stillLooking) lookupJob?.cancel()
                 screenOffLookup.clear()
                 watchLyrics = lyrics
                 leads = WidgetLines.leads(lyrics.lines)
@@ -932,6 +979,7 @@ internal object NowPlayingHolder {
 
     private fun clearSong(notice: String) {
         lookupJob?.cancel()
+        screenWait?.cancel()
         screenOffLookup.clear()
         request = null
         title = ""

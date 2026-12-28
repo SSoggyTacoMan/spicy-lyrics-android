@@ -302,7 +302,7 @@ internal object WearBridge : WatchFeed {
     /** The holder takes up a change of [romanization]. */
     var onRomanization: (() -> Unit)? = null
 
-    /** The holder looks the song up again: past the cache for "Ask again", else only what failed or was never asked. */
+    /** The holder looks the song up again: past the cache for "Try again", else only what failed or was never asked. */
     var onLookUpAgain: ((force: Boolean) -> Unit)? = null
 
     // ---- The watch app's messages ------------------------------------------------------------
@@ -397,9 +397,9 @@ internal object WearBridge : WatchFeed {
                 album = request.album,
                 durationSeconds = (request.durationMs / 1_000L).toInt(),
             )
-            var result = lookup.lookUp(asked, request.romanize, force = request.retry) { step, done, total ->
+            var result = lookup.lookUp(asked, request.romanize, force = request.retry, onStep = { step, done, total ->
                 onProgress(WearProgress(request.key, step, done, total))
-            }
+            })
             (result as? BackgroundLyrics.Result.Found)?.let { found ->
                 // The lyrics aren't held up for a slow translator.
                 withTimeoutOrNull(TRANSLATION_WAIT_MS) { lookup.translated(asked, found, request.title, request.artist) }?.let { result = found.copy(lyrics = it) }

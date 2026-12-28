@@ -115,9 +115,6 @@ private const val RAPID_SWITCH_BACKOFF_MS = 400L
 /** Beats Spotify is less sure of than this aren't tapped to. */
 private const val CALIBRATION_BEAT_CONFIDENCE = 0.2f
 
-/** Upcoming queue entries whose lyrics are fetched ahead. */
-private const val FETCH_AHEAD = 3
-
 /** How long after our own skip a track change is still taken to be its result. */
 private const val SKIP_DIRECTION_WINDOW_MS = 3_000L
 
@@ -1709,33 +1706,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         metadata.lookupRequest(spotifyTrackId)
 
     /**
-     * Fetches the next [FETCH_AHEAD] queue entries into the disk cache, one at a time: started only once the current song is settled and cancelled by
+     * Fetches the queue's next songs ([upcomingRequests]) into the disk cache, one at a time: started only once the current song is settled and cancelled by
      * the next lookup, so it never competes with the song on screen. Cached entries cost nothing.
      */
     private fun warmAhead() {
         // A lookup that finished after the app was left doesn't start fetching ahead.
         if (!uiStarted.value) return
         val session = controller ?: return
-        val queue = session.queue.orEmpty()
-        val at = queue.indexOfFirst { it.queueId == session.playbackState?.activeQueueItemId }
-        if (at < 0) return
-        // Each with its saved manual Spotify ID, which has cache entries of its own.
-        val upcoming = queue.drop(at + 1).take(FETCH_AHEAD).mapNotNull { item ->
-            val d = item.description
-            val title = d.title?.toString().orEmpty()
-            val artist = d.subtitle?.toString().orEmpty()
-            val names = TrackNameCleaner.clean(title, artist)
-            if (names.title.isBlank() || names.artist.isBlank()) return@mapNotNull null
-            val durationMs = d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            val manual = savedOverride(title, artist, durationMs) { overrideStore.getString(it, null) }?.id
-            LyricsLookupRequest(
-                artist = names.artist,
-                title = names.title,
-                album = "",
-                durationSeconds = (durationMs / 1_000L).toInt(),
-                spotifyTrackId = manual,
-            ) to manual
-        }
+        val upcoming = session.upcomingRequests(overrideStore)
         val backend = lyricsBackend
         warmJob = viewModelScope.launch(Dispatchers.IO) {
             for ((request, manual) in upcoming) {

@@ -103,6 +103,36 @@ internal fun MediaMetadata.lookupRequest(spotifyTrackId: String?): LyricsLookupR
     )
 }
 
+/** How many of the queue's next songs are looked up ahead. */
+private const val FETCH_AHEAD = 3
+
+/**
+ * The next songs in the player's queue as the sources are asked for them, each with the manual
+ * Spotify ID saved for it in [overrides] (which has cache entries of its own); empty when the
+ * player doesn't say where in its queue it is.
+ */
+internal fun MediaController.upcomingRequests(overrides: SharedPreferences): List<Pair<LyricsLookupRequest, String?>> {
+    val songs = runCatching { queue }.getOrNull().orEmpty()
+    val at = songs.indexOfFirst { it.queueId == playbackState?.activeQueueItemId }
+    if (at < 0) return emptyList()
+    return songs.drop(at + 1).take(FETCH_AHEAD).mapNotNull { item ->
+        val song = item.description
+        val title = song.title?.toString().orEmpty()
+        val artist = song.subtitle?.toString().orEmpty()
+        val names = TrackNameCleaner.clean(title, artist)
+        if (names.title.isBlank() || names.artist.isBlank()) return@mapNotNull null
+        val durationMs = song.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val manual = savedOverride(title, artist, durationMs) { overrides.getString(it, null) }?.id
+        LyricsLookupRequest(
+            artist = names.artist,
+            title = names.title,
+            album = "",
+            durationSeconds = (durationMs / 1_000L).toInt(),
+            spotifyTrackId = manual,
+        ) to manual
+    }
+}
+
 /** The song's lyrics from the Lyrics Manager: a saved song, else a file in the lyrics folder. */
 internal fun savedLyricsFor(request: LyricsLookupRequest, store: LocalLyricsStore, folder: LyricsFolder): RemoteLyricsSelection? =
     store.get(request.title, request.artist)?.let { savedSelection(it, persistent = true) }
