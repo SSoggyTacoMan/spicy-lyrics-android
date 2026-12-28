@@ -47,6 +47,9 @@ class PhoneLookDefaultsTest {
         assertEquals(FontChoice.Phone, of("lyricsFont" to "Custom", font = true)[LookSettings.font])
         assertFalse(of("lyricsFont" to "Custom", font = false).has(LookSettings.font))
         assertEquals(FontChoice.System, of("lyricsFont" to "System")[LookSettings.font])
+        // The switch from before there was a choice, until one is made.
+        assertEquals(FontChoice.System, of("systemFont" to true)[LookSettings.font])
+        assertEquals(FontChoice.Bundled, of("systemFont" to true, "lyricsFont" to "Default")[LookSettings.font])
     }
 
     @Test

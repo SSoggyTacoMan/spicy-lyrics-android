@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * What the phone last told the watch, kept from the Data Layer so the app opens on the last song
@@ -124,6 +125,10 @@ internal class WatchRepository private constructor(private val context: Context)
     )
     /** One decode at a time, in the order asked: the song before its lyrics. */
     private val decoder = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+    /** The font can take a minute over Bluetooth, and must not hold a song up. */
+    private val fontWorker = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+    /** What came in since the stored items were asked for: a stored one is older than these. Main thread. */
+    private val heardLive = HashSet<String>()
     private var listening = false
     private var dataListener: DataClient.OnDataChangedListener? = null
     private var messageListener: MessageClient.OnMessageReceivedListener? = null
@@ -384,9 +389,12 @@ internal class WatchRepository private constructor(private val context: Context)
 
     /** A HELLO of ours is out, so the phone's is an answer to it. */
     private var greeting = false
+        get() = field && SystemClock.elapsedRealtime() - greetedAtMs < GREETING_MS
+    private var greetedAtMs = 0L
 
     private fun sendHello(quiet: Boolean = false) {
         greeting = true
+        greetedAtMs = SystemClock.elapsedRealtime()
         val flags = helloFlags() or if (romanizationWanted) WearCommand.WANTS_ROMANIZATION else 0
         send(WearCommand(WearCommandType.HELLO, arg = WearProtocol.VERSION.toLong(), flags = flags), quiet)
     }
@@ -728,12 +736,15 @@ internal class WatchRepository private constructor(private val context: Context)
         if (demo) return
         for (event in events) {
             if (event.type == DataEvent.TYPE_DELETED) continue
-            onItem(event.dataItem.uri.path ?: continue, DataMapItem.fromDataItem(event.dataItem).dataMap)
+            val path = event.dataItem.uri.path ?: continue
+            heardLive += path
+            onItem(path, DataMapItem.fromDataItem(event.dataItem).dataMap)
         }
     }
 
     /** What the phone stored before this app listened, which no change will tell of. */
     private fun readItems() {
+        heardLive.clear()
         io.launch {
             val items = runCatching {
                 val buffer = Tasks.await(
@@ -751,7 +762,7 @@ internal class WatchRepository private constructor(private val context: Context)
             // The song before its lyrics and clock, the newest phone's last.
             val order = listOf(WearPaths.SETTINGS, WearPaths.FONT, WearPaths.TRACK, WearPaths.LYRICS, WearPaths.CLOCK, WearPaths.ENERGY)
             val sorted = items.sortedWith(compareBy({ it.second.getLong(WearPaths.KEY_STAMP) }, { order.indexOf(it.first) }))
-            main.post { if (listening && !demo) sorted.forEach { (path, map) -> onItem(path, map) } }
+            main.post { if (listening && !demo) sorted.forEach { (path, map) -> if (path !in heardLive) onItem(path, map) } }
         }
     }
 
@@ -791,9 +802,9 @@ internal class WatchRepository private constructor(private val context: Context)
     /** The phone's lyrics font: fetched once and kept, so it's there with the phone away. */
     private fun onFont(payload: ByteArray, asset: Asset?) {
         val font = WearCodec.decodeFont(payload) ?: return
-        io.launch(decoder) {
+        io.launch(fontWorker) {
             val name = if (asset == null) "" else PhoneFont.save(context, asset.digest ?: "${font.name}${font.bytes}") {
-                Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset)).inputStream
+                Tasks.await(Wearable.getDataClient(context).getFdForAsset(asset), ASSET_TIMEOUT_S, TimeUnit.SECONDS).inputStream
             }
             // One that couldn't be fetched or drawn leaves the last one be.
             if (name != null) {
@@ -947,6 +958,10 @@ internal class WatchRepository private constructor(private val context: Context)
         /** The same, when no phone app is connected: just long enough for one to answer first. */
         private const val NO_PHONE_TIMEOUT_MS = 4_000L
         private const val LOOKUPS_KEPT = 8
+        /** How long a phone's HELLO is an answer to ours, past the last retry; later it's the phone's own. */
+        private const val GREETING_MS = 10_000L
+        /** A picture or a font that takes longer than this to come over is given up on for now. */
+        private const val ASSET_TIMEOUT_S = 30L
         private const val LOCAL_COVER_PX = 300
         private const val LOCAL_BACKDROP_PX = 24
 

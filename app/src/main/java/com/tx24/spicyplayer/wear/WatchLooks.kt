@@ -2,6 +2,7 @@ package com.tx24.spicyplayer.wear
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import com.tx24.spicyplayer.ui.settings.LyricsFontFile
 import com.tx24.spicyplayer.wear.proto.WearFont
 import com.tx24.spicyplayer.wear.settings.LookSetting
@@ -58,21 +59,26 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
     /** The phone's font, where one is picked. */
     val fontFile: File? get() = LyricsFontFile.file(context, (ui.all["customFontFile"] as? String).orEmpty())
 
+    /** What was just set here, and when: a report from before the watch heard of it doesn't undo it. */
+    private val pending = PendingPicks()
+
     /** Sets [setting] on the watch, now or once it's back. */
     fun <T : Any> pick(setting: LookSetting<T>, value: T) {
         val now = state.value
         val at = now.nextTime()
         val onWatch = now.onWatch?.with(setting, value)
         prefs.edit().putString(setting.key, setting.encode(value)).putLong(AT + setting.key, at).apply()
+        pending.set(mapOf(setting.key to setting.encode(value)), SystemClock.elapsedRealtime())
         saveOnWatch(onWatch)
         change(now.copy(picked = now.picked.with(setting, value), pickedAt = now.pickedAt + (setting.key to at), onWatch = onWatch))
     }
 
     /** The watch's settings, as it tells them on opening and as they change there. */
     fun onWatch(look: WatchLook) {
-        saveOnWatch(look)
+        val told = pending.over(look, SystemClock.elapsedRealtime())
+        saveOnWatch(told)
         // Nothing to send back: it's what the watch has.
-        mutableState.value = state.value.copy(onWatch = look)
+        mutableState.value = state.value.copy(onWatch = told)
     }
 
     private fun saveOnWatch(look: WatchLook?) {
@@ -93,6 +99,7 @@ internal class WatchLooks(private val context: Context, private val onChange: ()
             now.picked.values.keys.forEach { remove(it).remove(AT + it) }
             putLong(REPLACED_AT, at)
         }.apply()
+        onWatch?.let { pending.set(it.values, SystemClock.elapsedRealtime()) }
         saveOnWatch(onWatch)
         change(now.copy(picked = WatchLook(), pickedAt = emptyMap(), replacedAt = at, onWatch = onWatch))
     }

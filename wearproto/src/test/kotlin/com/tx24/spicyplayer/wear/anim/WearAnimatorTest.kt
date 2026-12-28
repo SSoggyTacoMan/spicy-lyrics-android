@@ -104,10 +104,15 @@ class WearAnimatorTest {
         val rows = listOf(break_(0, 10_000, 11_000))
         for (style in AnimStyle.entries) {
             val animator = WearAnimator()
+            var seen = 0
             for (at in 9_800L..11_600L step 16L) {
                 val pose = animator.step(rows, at, 0.016f, Motion.None, style)[0]
-                if (pose.opacity > 0.05f) assertEquals("$style at $at", 1f, pose.scale, 0f)
+                if (pose.opacity <= 0.05f) continue
+                seen++
+                assertEquals("$style at $at", 1f, pose.scale, 0f)
+                pose.dots.forEach { assertEquals("$style at $at", 0f, it.glow, 0f) }
             }
+            assertTrue("$style shows its dots", seen > 20)
         }
     }
 
