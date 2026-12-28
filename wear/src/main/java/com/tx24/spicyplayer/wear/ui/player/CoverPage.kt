@@ -53,6 +53,7 @@ import com.tx24.spicyplayer.wear.ui.theme.Glyphs
 import com.tx24.spicyplayer.wear.ui.theme.Ink
 import com.tx24.spicyplayer.wear.ui.theme.LocalAccent
 import com.tx24.spicyplayer.wear.ui.theme.LocalWatchMetrics
+import com.tx24.spicyplayer.wear.ui.theme.RollingText
 import com.tx24.spicyplayer.wear.ui.theme.SpicyEase
 import com.tx24.spicyplayer.wear.ui.theme.SpicyText
 import com.tx24.spicyplayer.wear.ui.theme.TransportIcons
@@ -176,11 +177,10 @@ internal fun CoverPage(state: WatchRepository.State, repository: WatchRepository
                 maxLines = if (hint) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            RollingText(
                 if (hint) "Swipe for the next song" else state.track?.artist.orEmpty(),
-                style = SpicyText.Caption.copy(color = Color.White.copy(alpha = 0.72f), fontSize = (12.5f * metrics.scale).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                SpicyText.Caption.copy(color = Color.White.copy(alpha = 0.72f), fontSize = (12.5f * metrics.scale).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+                d * 0.6f,
             )
         }
         val glyph = if (paused) TransportIcons.Pause else TransportIcons.Play

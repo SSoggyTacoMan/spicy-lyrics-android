@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,13 +17,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,13 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,7 +57,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -92,6 +85,7 @@ import com.tx24.spicyplayer.wear.ui.theme.Ink
 import com.tx24.spicyplayer.wear.ui.theme.LocalWatchMetrics
 import com.tx24.spicyplayer.wear.ui.theme.PlayPauseGlyph
 import com.tx24.spicyplayer.wear.ui.theme.SkipGlyph
+import com.tx24.spicyplayer.wear.ui.theme.RollingText
 import com.tx24.spicyplayer.wear.ui.theme.SpicyEase
 import com.tx24.spicyplayer.wear.ui.theme.SpicyText
 import com.tx24.spicyplayer.wear.ui.theme.TransportButton
@@ -181,7 +175,7 @@ internal fun Player(
             // the screen, so nothing shifts with the song's name and the same controls are in the
             // same spot over the lyrics and on the player's page. Play sits dead centre.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }) {
-                Names(state, settings)
+                Names(state)
                 Transport(state, repository, settings, seek, duration, onInteract)
                 Below(state, repository, settings, seek, overlay, duration, secVersion, onInteract, onOpen)
             }
@@ -292,48 +286,24 @@ private fun ProgressRing(
     }
 }
 
-/** The song's name, rolling by where it's too long, over the artist's. */
+/** The song's name over the artist's, each rolling by where it's too long. */
 @Composable
-private fun BoxScope.Names(state: WatchRepository.State, settings: WearSettings) {
+private fun BoxScope.Names(state: WatchRepository.State) {
     val metrics = LocalWatchMetrics.current
     val d = metrics.diameterDp.dp
     val title = state.track?.title.orEmpty().ifEmpty { "Nothing playing" }
     val style = SpicyText.Title.copy(
         color = Ink.Neutral.primary, fontSize = (16f * metrics.scale).sp, letterSpacing = (-0.01).em, textAlign = TextAlign.Center,
     )
-    val measurer = rememberTextMeasurer()
     val width = d * 0.68f
-    val widthPx = with(LocalDensity.current) { width.toPx() }
-    // Measured here: left to itself the marquee also rolls names that fit. Not while composing:
-    // the lyrics are measured on another thread, and a font it has just loaded can't be read from
-    // a composition that started before.
-    var fits by remember(title, style, widthPx) { mutableStateOf(true) }
-    LaunchedEffect(title, style, widthPx, measurer) {
-        fits = measurer.measure(title, style, maxLines = 1, softWrap = false).size.width <= widthPx
-    }
-    val roll = if (settings.reducedMotion || fits) Modifier else Modifier
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(ROLL_FADE, blendMode = BlendMode.DstIn)
-        }
-        .basicMarquee(iterations = 2, initialDelayMillis = 1_500)
-        .padding(horizontal = d * 0.02f)
-    Text(
-        title,
-        style = style,
-        maxLines = 1,
-        overflow = if (settings.reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
-        modifier = Modifier.align(Alignment.Center).offset(y = d * -0.29f).width(width).then(roll),
-    )
-    Text(
+    RollingText(title, style, width, Modifier.align(Alignment.Center).offset(y = d * -0.29f))
+    RollingText(
         state.track?.artist.orEmpty().ifEmpty { state.track?.playerName.orEmpty() },
-        style = SpicyText.Caption.copy(
+        SpicyText.Caption.copy(
             color = Ink.Neutral.secondary, fontSize = (13f * metrics.scale).sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
         ),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.align(Alignment.Center).offset(y = d * -0.205f).width(width),
+        width,
+        Modifier.align(Alignment.Center).offset(y = d * -0.205f),
     )
 }
 
@@ -491,8 +461,7 @@ internal fun DeviceLine(device: PlayingOn, style: TextStyle, modifier: Modifier)
     val d = LocalWatchMetrics.current.diameterDp.dp
     Row(modifier.semantics(mergeDescendants = true) { contentDescription = "Playing on ${device.name}" }, verticalAlignment = Alignment.CenterVertically) {
         Icon(device.kind.glyph, contentDescription = null, tint = style.color, modifier = Modifier.size(d * 0.05f))
-        Spacer(Modifier.width(d * 0.018f))
-        Text(device.name, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = d * 0.5f))
+        RollingText(device.name, style, d * 0.5f)
     }
 }
 
@@ -571,7 +540,6 @@ private const val SKIP_ASPECT = 35f / 20f
 private const val PAUSE_ASPECT = 15f / 20f
 /** How long the song has to be on its way before the play button says so. */
 private const val BUFFERING_AFTER_MS = 400L
-private val ROLL_FADE = Brush.horizontalGradient(0f to Color.Transparent, 0.025f to Color.Black, 0.975f to Color.Black, 1f to Color.Transparent)
 private const val PLAYER_MAX_FONT_SCALE = 1.15f
 /** Below this the player has no room for a larger font. */
 private const val SMALL_WATCH_DP = 210

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +30,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.wear.compose.material3.Text
 import com.tx24.spicyplayer.wear.anim.SongStrips
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.proto.WearQueueItem
@@ -43,6 +40,8 @@ import com.tx24.spicyplayer.wear.ui.Thumb
 import com.tx24.spicyplayer.wear.ui.rememberThumb
 import com.tx24.spicyplayer.wear.ui.theme.Ink
 import com.tx24.spicyplayer.wear.ui.theme.LocalWatchMetrics
+import com.tx24.spicyplayer.wear.ui.theme.ROLL_EDGE
+import com.tx24.spicyplayer.wear.ui.theme.RollingText
 import com.tx24.spicyplayer.wear.ui.theme.SpicyEase
 import com.tx24.spicyplayer.wear.ui.theme.SpicyText
 import com.tx24.spicyplayer.wear.ui.theme.glassPill
@@ -130,14 +129,19 @@ private fun StripPlate(first: String, second: String, cover: ImageBitmap?, actio
             .glassPill()
             .clickable(onClickLabel = action, role = Role.Button, onClick = onOpen)
             .clearAndSetSemantics { contentDescription = "$first, $second" }
-            .padding(start = d * 0.03f, end = d * 0.055f, top = d * 0.018f, bottom = d * 0.018f),
+            .padding(start = d * 0.03f, end = d * 0.055f - ROLL_EDGE, top = d * 0.018f, bottom = d * 0.018f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Thumb(cover, d * 0.115f)
-        Spacer(Modifier.width(d * 0.03f))
-        Column(Modifier.widthIn(max = d * 0.36f)) {
-            Text(first, style = label.copy(lineHeight = 1.15.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (second.isNotBlank()) Text(second, style = under.copy(lineHeight = 1.2.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(d * 0.03f - ROLL_EDGE))
+        // The plate is only up for a moment, so its names set off sooner and roll faster.
+        val width = d * 0.36f + ROLL_EDGE * 2
+        Column {
+            RollingText(first, label.copy(lineHeight = 1.15.em), width, waitMs = STRIP_WAIT_MS, dpPerSecond = STRIP_SPEED)
+            if (second.isNotBlank()) RollingText(second, under.copy(lineHeight = 1.2.em), width, waitMs = STRIP_WAIT_MS, dpPerSecond = STRIP_SPEED)
         }
     }
 }
+
+private const val STRIP_WAIT_MS = 700
+private val STRIP_SPEED = 50.dp
