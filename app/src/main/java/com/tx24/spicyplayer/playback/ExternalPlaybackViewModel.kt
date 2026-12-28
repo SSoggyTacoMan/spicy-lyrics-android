@@ -39,6 +39,8 @@ import com.tx24.spicyplayer.lyrics.LyricsState
 import com.tx24.spicyplayer.lyrics.NoticeKind
 import com.tx24.spicyplayer.lyrics.NextLyricsBackend
 import com.tx24.spicyplayer.lyrics.RemoteLyricsAdapter
+import com.tx24.spicyplayer.wear.WatchPayloads
+import com.tx24.spicyplayer.wear.proto.WearLookupStep
 import com.tx24.spicyplayer.widget.NowPlayingHolder
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.RemoteLyricsQuality
@@ -113,9 +115,6 @@ private const val RAPID_SWITCH_BACKOFF_MS = 400L
 /** Beats Spotify is less sure of than this aren't tapped to. */
 private const val CALIBRATION_BEAT_CONFIDENCE = 0.2f
 
-/** Upcoming queue entries whose lyrics are fetched ahead. */
-private const val FETCH_AHEAD = 3
-
 /** How long after our own skip a track change is still taken to be its result. */
 private const val SKIP_DIRECTION_WINDOW_MS = 3_000L
 
@@ -181,6 +180,8 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val canSeek: Boolean = false,
     val outputLabel: String = "Detecting output",
+    /** Where the music plays, when that isn't the phone's own speaker. */
+    val playingOn: PlayingOn? = null,
     val lyricDelayMs: Int = 0,
     /** This song's own delay, on top of [lyricDelayMs] ([SongDelays]). */
     val songDelayMs: Int = 0,
@@ -664,6 +665,11 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     private val humanCache = object : LinkedHashMap<RemoteLyricsSelection, LyricsState.Ready>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RemoteLyricsSelection, LyricsState.Ready>) = size > 12
     }
+    /** What the last few songs were shown with, by their lyrics key ([lastShown]). */
+    private val shownBefore = object : LinkedHashMap<String, RemoteLyricsSelection>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RemoteLyricsSelection>) = size > 12
+    }
+
     // Per-source results for recent requests, so a policy change re-picks without refetching.
     private val lookupCache = object : LinkedHashMap<LyricsLookupRequest, MutableMap<String, ProviderResult>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LyricsLookupRequest, MutableMap<String, ProviderResult>>) = size > 30
@@ -732,6 +738,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         override fun onMetadataChanged(metadata: MediaMetadata?) = updateFromController(metadataChanged = true)
         override fun onPlaybackStateChanged(playbackState: PlaybackState?) = updateFromController()
         override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = refreshQueue()
+        override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = refreshOutputRoute()
         override fun onSessionDestroyed() = refresh()
     }
 
@@ -749,6 +756,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             val status = lyricsFolder.status()
             mutableState.value = mutableState.value.copy(lyricsFolder = status)
         }
+        viewModelScope.launch { MediaNotificationDevices.names.collect { refreshOutputRoute() } }
         // The widget shows the screen's own pick while the screen is up.
         viewModelScope.launch {
             state.map { it.lyrics to it.translation }.distinctUntilChanged().collect { (lyrics, translation) ->
@@ -1056,6 +1064,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                 translationCache.clear()
             }
             lookupCache.clear()
+            shownBefore.clear()
             synchronized(renderedCache) { renderedCache.clear() }
             synchronized(humanCache) { humanCache.clear() }
             synchronized(guesses) { guesses.clear() }
@@ -1091,6 +1100,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
      */
     private fun forgetShown(request: LyricsLookupRequest, dropResults: Boolean = true) {
         temporaryLyrics = null
+        currentLyricsKey?.let(shownBefore::remove)
         if (dropResults) lookupCache.remove(request)
         shownSelection?.takeIf { dropResults }?.let { shown ->
             synchronized(renderedCache) { renderedCache.remove(shown) }
@@ -1304,6 +1314,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
 
     private fun changeSources(change: (RemoteLyricsPolicy) -> RemoteLyricsPolicy) {
         lyricsBackend.savePolicy(change(lyricsBackend.policy()))
+        shownBefore.clear()
         refreshSourcePolicy()
         loadLyrics()
     }
@@ -1427,6 +1438,8 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     }
 
     private fun refreshSourcePolicy() {
+        // The next pick may be another source's.
+        shownBefore.clear()
         val policy = lyricsBackend.policy()
         mutableState.value = mutableState.value.copy(
             customSources = lyricsBackend.customSources(),
@@ -1598,6 +1611,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             if (mutableState.value.lyrics !is LyricsState.Ready) {
                 mutableState.value = mutableState.value.copy(lyrics = LyricsState.Loading, lookupStatus = "Starting lyric lookup…")
             }
+            NowPlayingHolder.progress(identity, WearLookupStep.SAVED)
             // The Lyrics Manager's lyrics beat every source and the cache.
             withContext(Dispatchers.IO) { localLyricsFor(identity, request) }?.let { local ->
                 publish(local, identity, request, final = true)
@@ -1638,6 +1652,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             }
             if (skipping && freshLookup) delay(TRACK_SETTLE_MS)
             delay(networkGate.waitBeforeNetwork(SystemClock.elapsedRealtime(), force))
+            NowPlayingHolder.progress(identity, WearLookupStep.SOURCES)
             // A source that queued the song is asked again on its own for a while ([QueuedRetry]).
             var tries = 0
             while (true) {
@@ -1649,8 +1664,10 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
                     }
                 }.getOrElse { error ->
                     if (error is CancellationException) throw error
+                    // Lyrics that are up stay up.
                     mutableState.value = mutableState.value.copy(
-                        lyrics = if (deviceOffline()) LyricsState.Error(NoticeKind.Offline) else LyricsNotices.lookupFailed(error),
+                        lyrics = if (mutableState.value.lyrics is LyricsState.Ready) mutableState.value.lyrics
+                            else if (deviceOffline()) LyricsState.Error(NoticeKind.Offline) else LyricsNotices.lookupFailed(error),
                         lookupStatus = "Lyric lookup failed",
                     )
                     return@launch
@@ -1689,33 +1706,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         metadata.lookupRequest(spotifyTrackId)
 
     /**
-     * Fetches the next [FETCH_AHEAD] queue entries into the disk cache, one at a time: started only once the current song is settled and cancelled by
+     * Fetches the queue's next songs ([upcomingRequests]) into the disk cache, one at a time: started only once the current song is settled and cancelled by
      * the next lookup, so it never competes with the song on screen. Cached entries cost nothing.
      */
     private fun warmAhead() {
         // A lookup that finished after the app was left doesn't start fetching ahead.
         if (!uiStarted.value) return
         val session = controller ?: return
-        val queue = session.queue.orEmpty()
-        val at = queue.indexOfFirst { it.queueId == session.playbackState?.activeQueueItemId }
-        if (at < 0) return
-        // Each with its saved manual Spotify ID, which has cache entries of its own.
-        val upcoming = queue.drop(at + 1).take(FETCH_AHEAD).mapNotNull { item ->
-            val d = item.description
-            val title = d.title?.toString().orEmpty()
-            val artist = d.subtitle?.toString().orEmpty()
-            val names = TrackNameCleaner.clean(title, artist)
-            if (names.title.isBlank() || names.artist.isBlank()) return@mapNotNull null
-            val durationMs = d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            val manual = savedOverride(title, artist, durationMs) { overrideStore.getString(it, null) }?.id
-            LyricsLookupRequest(
-                artist = names.artist,
-                title = names.title,
-                album = "",
-                durationSeconds = (durationMs / 1_000L).toInt(),
-                spotifyTrackId = manual,
-            ) to manual
-        }
+        val upcoming = session.upcomingRequests(overrideStore)
         val backend = lyricsBackend
         warmJob = viewModelScope.launch(Dispatchers.IO) {
             for ((request, manual) in upcoming) {
@@ -1746,6 +1744,9 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     ) {
         if (currentLyricsKey != identity) return
         val selection = (resolution as? RemoteLyricsResolution.Found)?.selection
+        if (!final && selection == null) WatchPayloads.sources(resolution.attempts).let { (done, total) ->
+            NowPlayingHolder.progress(identity, WearLookupStep.SOURCES, done, total)
+        }
         val lyrics = when {
             // Nothing picked yet: whatever is up stays up until the lookup ends.
             selection == null && !final -> mutableState.value.lyrics
@@ -1765,6 +1766,10 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val newPick = selection != shownSelection
         shownSelection = selection
         shownRequest = request
+        if (identity != null) {
+            if (selection != null && lyrics is LyricsState.Ready && temporaryLyrics == null) shownBefore[identity] = selection
+            else if (final) shownBefore.remove(identity)
+        }
         if (newPick && selection != null && lyrics is LyricsState.Ready &&
             synchronized(humanCache) { humanCache[selection] } == null
         ) humanize(selection, lyrics, identity, request)
@@ -1788,6 +1793,19 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         )
         translateCurrent()
         guessLanguage()
+    }
+
+    /**
+     * The lyrics [key]'s song had when it last played, if they're still at hand: a player that
+     * closes its session and opens another, or a skip back, then goes on where it was, without a
+     * loading page. The lookup still runs, and swaps in a better pick if there is one.
+     */
+    private fun lastShown(key: String?): Pair<RemoteLyricsSelection, LyricsState.Ready>? {
+        val selection = shownBefore[key ?: return null] ?: return null
+        val human = if (lyricsBackend.humanRomanizations) synchronized(humanCache) { humanCache[selection] } else null
+        val lyrics = human ?: synchronized(renderedCache) { renderedCache[selection] }
+            ?.takeIf { it.split == lyricsBackend.splitBackgroundVocals && it.written == lyricsBackend.writtenRomaji }?.lyrics
+        return lyrics?.let { selection to it }
     }
 
     /** [selection] rendered for the renderer, from [renderedCache] when it holds it. */
@@ -2057,12 +2075,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
         val lyricsKey = metadata.lyricsKey()
         val lyricsChanged = !lyricsKeyTaken || lyricsKey != currentLyricsKey
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        var before: Pair<RemoteLyricsSelection, LyricsState.Ready>? = null
         if (lyricsChanged) {
             lyricsKeyTaken = true
             clearTranslation()
             guessedDocument = null
             currentLyricsKey = lyricsKey
-            shownSelection = null
+            before = lastShown(lyricsKey)
+            shownSelection = before?.first
             temporaryLyrics = null
             manualSpotifyId = metadata.savedSpotifyId(overrideStore)
             overrideCheckedAtMs = duration
@@ -2110,7 +2130,7 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             lyrics = when {
                 !lyricsChanged -> mutableState.value.lyrics
                 lyricsKey == null -> LyricsState.Idle
-                else -> LyricsState.Loading
+                else -> before?.second ?: LyricsState.Loading
             },
             providerAttempts = if (lyricsChanged) emptyList() else mutableState.value.providerAttempts,
             localLyricsKey = localKey,
@@ -2127,21 +2147,13 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
             trackDirection = direction,
             customActions = customActions,
             artwork = if (refreshArtwork) {
-                val fresh = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                    ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                    ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                    ?: metadata?.description?.iconBitmap
+                val fresh = metadata?.coverBitmap()
                 // Players re-send the same cover with every metadata update, each time as a new
                 // bitmap. Keeping the one already shown spares the header and background redoing it.
                 val shown = mutableState.value.artwork
                 if (!trackChanged && fresh != null && shown != null && fresh.sameAs(shown)) shown else fresh
             } else mutableState.value.artwork,
-            artworkUri = if (refreshArtwork) {
-                metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-                    ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
-                    ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
-                    ?: metadata?.description?.iconUri?.toString()
-            } else mutableState.value.artworkUri,
+            artworkUri = if (refreshArtwork) metadata?.coverUri() else mutableState.value.artworkUri,
         )
         if (lyricsChanged && !uiStarted.value) {
             // Nobody sees the lyrics with the app in the background, and a lookup per song (every
@@ -2413,8 +2425,14 @@ class ExternalPlaybackViewModel(application: Application) : AndroidViewModel(app
     private fun refreshOutputRoute() {
         val active = controller
         val route = if (active?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
-            AudioOutputRoute("remote:${active.packageName}", "Remote playback (device unknown)")
+            val device = MediaNotificationDevices.names.value[active.sessionToken]
+            // The label goes into diagnostics, where the device's own name has no place.
+            AudioOutputRoute("remote:${active.packageName}", "Remote playback", device ?: UNNAMED_DEVICE)
         } else outputProfiles.currentRoute()
+        val playingOn = route.device.takeIf { active != null }
+        if (playingOn != mutableState.value.playingOn || route.label != mutableState.value.outputLabel) {
+            mutableState.value = mutableState.value.copy(playingOn = playingOn, outputLabel = route.label)
+        }
         if (route.key != outputRoute.key) {
             outputRoute = route
             SyncTrace.add(SystemClock.elapsedRealtime(), "output: ${route.label}")

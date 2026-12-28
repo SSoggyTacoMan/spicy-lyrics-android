@@ -1,5 +1,9 @@
 package com.tx24.spicyplayer.wear.proto
 
+import com.tx24.spicyplayer.playback.PlayingOn
+import com.tx24.spicyplayer.playback.PlayingOnKind
+import com.tx24.spicyplayer.wear.settings.PhoneLook
+import com.tx24.spicyplayer.wear.settings.WatchLook
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -236,6 +240,145 @@ object WearCodec {
         )
     }
 
+    fun encodePlayer(player: WearPlayer): ByteArray = write { out ->
+        out.writeNullable(player.key)
+        out.writeInt(player.volume ?: -1)
+        out.writeInt(player.volumeMax)
+        out.writeBoolean(player.buffering)
+        out.writeNullable(player.nextTitle)
+        out.writeNullable(player.nextArtist)
+        // Appended in protocol 3: an older reader stops before them.
+        out.writeNullable(player.device?.name)
+        out.writeByte(player.device?.kind?.ordinal ?: 0)
+        out.writeBoolean(player.device?.remote == true)
+        out.writeBoolean(player.canSearch)
+    }
+
+    fun decodePlayer(bytes: ByteArray): WearPlayer? = read(bytes) { input ->
+        val player = WearPlayer(
+            key = input.readNullable(),
+            volume = input.readInt().takeIf { it >= 0 },
+            volumeMax = input.readInt(),
+            buffering = input.readBoolean(),
+            nextTitle = input.readNullable(),
+            nextArtist = input.readNullable(),
+        )
+        if (input.available() == 0) return@read player
+        val name = input.readNullable()
+        val kind = PlayingOnKind.entries.getOrElse(input.readUnsignedByte()) { PlayingOnKind.OTHER }
+        val remote = input.readBoolean()
+        player.copy(device = name?.let { PlayingOn(it, kind, remote) }, canSearch = input.readBoolean())
+    }
+
+    fun encodeQueue(queue: WearQueue): ByteArray = write { out ->
+        out.writeNullable(queue.key)
+        out.writeBoolean(queue.playing)
+        out.writeVarLong(queue.items.size.toLong())
+        for (item in queue.items) {
+            out.writeLong(item.id)
+            out.writeUTF(item.title)
+            out.writeUTF(item.artist)
+            out.writeVarLong((item.thumb?.size ?: 0).toLong())
+            item.thumb?.let(out::write)
+        }
+    }
+
+    fun decodeQueue(bytes: ByteArray): WearQueue? = read(bytes) { input ->
+        val key = input.readNullable()
+        val playing = input.readBoolean()
+        WearQueue(
+            key,
+            List(input.readCount()) {
+                WearQueueItem(
+                    id = input.readLong(),
+                    title = input.readUTF(),
+                    artist = input.readUTF(),
+                    thumb = input.readCount().takeIf { it > 0 }?.let { ByteArray(it).also(input::readFully) },
+                )
+            },
+            playing,
+        )
+    }
+
+    fun encodeProgress(progress: WearProgress): ByteArray = write { out ->
+        out.writeUTF(progress.key)
+        out.writeByte(progress.step.ordinal)
+        out.writeInt(progress.done)
+        out.writeInt(progress.total)
+    }
+
+    /** Null for a step this build doesn't know: the lookup goes on without a word about it. */
+    fun decodeProgress(bytes: ByteArray): WearProgress? = read(bytes) { input ->
+        WearProgress(input.readUTF(), WearLookupStep.entries[input.readUnsignedByte()], input.readInt(), input.readInt())
+    }
+
+    fun encodeEnergy(energy: WearEnergy): ByteArray = write { out ->
+        out.writeUTF(energy.key)
+        out.writeInt(energy.stepMs)
+        out.writeInt(energy.levels.size)
+        out.write(energy.levels)
+    }
+
+    fun decodeEnergy(bytes: ByteArray): WearEnergy? = read(bytes) { input ->
+        val key = input.readUTF()
+        val stepMs = input.readInt()
+        val count = input.readInt()
+        require(stepMs > 0 && count in 0..input.available()) { "bad loudness" }
+        WearEnergy(key, stepMs, ByteArray(count).also(input::readFully))
+    }
+
+    fun encodeLook(phone: PhoneLook): ByteArray = write { out ->
+        out.writeBoolean(phone.follow)
+        out.writeLong(phone.replacedAt)
+        out.writeVarLong(phone.look.values.size.toLong())
+        phone.look.values.toSortedMap().forEach { (key, value) ->
+            out.writeUTF(key)
+            out.writeUTF(value)
+        }
+        out.writeVarLong(phone.pickedAt.size.toLong())
+        phone.pickedAt.toSortedMap().forEach { (key, at) ->
+            out.writeUTF(key)
+            out.writeLong(at)
+        }
+    }
+
+    fun decodeLook(bytes: ByteArray): PhoneLook? = read(bytes) { input ->
+        val follow = input.readBoolean()
+        val replacedAt = input.readLong()
+        PhoneLook(
+            look = WatchLook(List(input.readCount()) { input.readUTF() to input.readUTF() }.toMap()),
+            follow = follow,
+            replacedAt = replacedAt,
+            pickedAt = List(input.readCount()) { input.readUTF() to input.readLong() }.toMap(),
+        )
+    }
+
+    /**
+     * The settings the watch has, for the phone to show. A phone reads a Message it doesn't know as
+     * a command, so this starts with a byte that's none.
+     */
+    fun encodeWatchLook(look: WatchLook): ByteArray = write { out ->
+        out.writeByte(NOT_A_COMMAND)
+        out.writeVarLong(look.values.size.toLong())
+        look.values.toSortedMap().forEach { (key, value) ->
+            out.writeUTF(key)
+            out.writeUTF(value)
+        }
+    }
+
+    fun decodeWatchLook(bytes: ByteArray): WatchLook? = read(bytes) { input ->
+        require(input.readUnsignedByte() == NOT_A_COMMAND) { "not a look" }
+        WatchLook(List(input.readCount()) { input.readUTF() to input.readUTF() }.toMap())
+    }
+
+    fun encodeFont(font: WearFont): ByteArray = write { out ->
+        out.writeUTF(font.name)
+        out.writeLong(font.bytes)
+    }
+
+    fun decodeFont(bytes: ByteArray): WearFont? = read(bytes) { input -> WearFont(input.readUTF(), input.readLong()) }
+
+    private const val NOT_A_COMMAND = 0xFF
     private const val LOOKUP_ROMANIZE = 1
     private const val LOOKUP_RETRY = 2
 

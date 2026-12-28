@@ -7,15 +7,14 @@ import android.graphics.Shader
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -35,6 +34,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.BackgroundMotionTuning
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.MotionClock
+import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.SongEnergy
 import com.tx24.spicyplayer.wear.settings.BackgroundStyle
 import com.tx24.spicyplayer.wear.ui.theme.WearColors
 import kotlin.math.cos
@@ -62,7 +64,38 @@ private const val TEXT_BED_Y = 0.46f
 /** The warp layer's size as a share of the screen: the shader's cost follows its pixels. */
 private const val WARP_LAYER = 1f / 3f
 /** A song change's crossfade, in milliseconds. */
-private const val CROSSFADE_MS = 700L
+private const val CROSSFADE_MS = 700
+
+/** The music the background moves to: whether it plays, and how loud the song is along its length where that's known. */
+internal class BackdropMusic(val playing: Boolean, val energy: SongEnergy?)
+
+/**
+ * The background's own time: it runs faster through loud passages and nearly stops with the music,
+ * on the phone's own clock ([MotionClock]), slowed for a wrist by the shader's speed. Main thread.
+ */
+private class BackdropClock {
+    private val clock = MotionClock()
+    private var lastNs = 0L
+
+    /** Seconds of the background's motion at an unremarkable loudness. */
+    val seconds: Float get() = clock.time / NORMAL_RATE
+    val scale: Float get() = clock.scale
+
+    /** Once for each new [nanos]: drawing the same frame twice moves nothing. */
+    fun advance(nanos: Long, positionSeconds: Float, music: BackdropMusic) {
+        if (nanos == lastNs) return
+        val dt = if (lastNs == 0L) 0f else (nanos - lastNs) / 1_000_000_000f
+        lastNs = nanos
+        clock.step(dt, positionSeconds, music.playing, music.energy)
+    }
+
+    private companion object {
+        const val NORMAL_RATE = BackgroundMotionTuning.RATE_UNANALYZED * BackgroundMotionTuning.MOTION_INTENSITY
+    }
+}
+
+/** One for the app: the lyrics and the song page show the same background, and swiping between them must not jump it. */
+private val SharedClock = BackdropClock()
 
 @Composable
 internal fun SongBackdrop(
@@ -72,35 +105,43 @@ internal fun SongBackdrop(
     accent: Color,
     motion: Boolean,
     dim: Float,
-    /** The page's frame clock, in nanoseconds; read in the draw block so only this canvas redraws. */
-    timeNs: () -> Long,
+    /**
+     * The page's frame clock, in nanoseconds; read in the draw block so only this canvas redraws.
+     * Null holds the background where it is: a list's screen has no frames of its own.
+     */
+    timeNs: (() -> Long)?,
+    music: BackdropMusic,
+    positionSeconds: () -> Float,
     modifier: Modifier = Modifier,
 ) {
+    val clock = SharedClock
     // RuntimeShader needs Android 13+; on older watches the blurred still is drawn instead.
     val renderer = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) KawarpRenderer() else null
     }
-    val still = if (style == BackgroundStyle.Kawarp) backdrop ?: cover else null
+    val still = when (style) {
+        BackgroundStyle.Kawarp -> backdrop ?: cover
+        BackgroundStyle.Cover -> cover
+        BackgroundStyle.Song, BackgroundStyle.Black -> null
+    }
     // A software canvas (an emulator without a GPU, a screenshot) can't run a RuntimeShader.
     val hardware = LocalView.current.isHardwareAccelerated
-    // The song before this one, while the crossfade runs through the shader's uBlend.
-    var previous by remember { mutableStateOf<ImageBitmap?>(null) }
-    var blendStartNs by remember { mutableLongStateOf(0L) }
-    OnChange(still) { old ->
-        val oldImage = old as? ImageBitmap
-        if (oldImage != null && still != null && oldImage !== still) {
-            previous = oldImage
-            blendStartNs = timeNs()
-        } else if (still == null) {
-            previous = null
-        }
+    // The picture melts into the next one, or into the song's colours while there is none: never a
+    // cut. It runs on its own clock, so it also ends while the background holds still.
+    val melt = remember { StillMelt(still) }
+    val blend = remember { Animatable(1f) }
+    melt.show(still)
+    LaunchedEffect(still) {
+        if (melt.begun) return@LaunchedEffect
+        blend.snapTo(0f)
+        melt.begun = true
+        blend.animateTo(1f, tween(CROSSFADE_MS))
     }
-    val paint = remember(style, still, previous, hardware) {
-        if (style == BackgroundStyle.Kawarp && still != null && hardware &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        ) {
+    val paint = remember(style, melt.current, melt.previous, hardware) {
+        val shown = melt.current ?: melt.previous
+        if (style == BackgroundStyle.Kawarp && shown != null && hardware && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // texCur is what shows at uBlend 0, texNext at 1: the old song melts into the new.
-            runCatching { kawarpPaint(previous ?: still, still) }.getOrNull()
+            runCatching { kawarpPaint(melt.previous ?: shown, shown) }.getOrNull()
         } else null
     }
     // Two layers: the picture, which moves, and the shade over it, which doesn't. Drawn in one
@@ -120,30 +161,31 @@ internal fun SongBackdrop(
                 },
         ) {
             drawRect(WearColors.Background)
-            val nanos = timeNs()
-            val seconds = if (motion) nanos / 1_000_000_000f else 0f
-            when (style) {
-                BackgroundStyle.Kawarp -> {
-                    // A still background is a still: no shader work, no battery, when the motion
-                    // setting is off.
-                    val p = paint
-                    val blend = if (previous != null) ((nanos - blendStartNs) / (CROSSFADE_MS * 1_000_000f)).coerceIn(0f, 1f) else 0f
-                    val warped = motion && p != null &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        renderer?.draw(this, p, seconds, blend, motion = true) == true
-                    when {
-                        warped -> Unit
-                        still != null -> drawHeldStill(still, seconds, motion, zoom = 1.12f, turn = 1.2f)
-                        else -> drawColourField(accent, seconds)
-                    }
-                }
-                BackgroundStyle.Cover -> {
-                    if (cover != null) drawHeldStill(cover, seconds, motion, zoom = 1.16f, turn = 1.8f)
-                    else drawColourField(accent, seconds)
-                }
-                BackgroundStyle.Song -> drawColourField(accent, seconds)
-                BackgroundStyle.Black -> return@Canvas
+            val nanos = timeNs?.invoke()
+            if (motion && nanos != null) clock.advance(nanos, positionSeconds(), music)
+            val seconds = if (motion) clock.seconds else 0f
+            if (style == BackgroundStyle.Black) return@Canvas
+            // Read whether or not the melt has begun, so its first step draws.
+            val value = blend.value
+            val p = if (melt.begun) value else 0f
+            val current = melt.current
+            val previous = melt.previous
+            // How much of the picture there is over the song's colours: all of it between two pictures.
+            val alpha = when {
+                current != null && previous != null -> 1f
+                current != null -> p
+                previous != null -> 1f - p
+                else -> 0f
             }
+            if (alpha < 1f) drawColourField(accent, seconds)
+            if (alpha <= 0f) return@Canvas
+            // A still background is a still: no shader work, no battery, when the motion setting is off.
+            val warped = motion && paint != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                renderer?.draw(this, paint, seconds, clock.scale, blend = p, alpha = alpha) == true
+            if (warped) return@Canvas
+            val (zoom, turn) = if (style == BackgroundStyle.Cover) 1.16f to 1.8f else 1.12f to 1.2f
+            if (previous != null) drawHeldStill(previous, seconds, motion, zoom, turn, if (current != null) 1f else alpha)
+            if (current != null) drawHeldStill(current, seconds, motion, zoom, turn, p)
         }
         if (style == BackgroundStyle.Black) return@Box
         Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
@@ -163,13 +205,17 @@ internal fun SongBackdrop(
     }
 }
 
-/** Runs [block] when [value] changes, with the old value: for the crossfade's previous texture. */
-@Composable
-private fun OnChange(value: Any?, block: (old: Any?) -> Unit) {
-    val previous = remember { mutableStateOf<Any?>(null) }
-    androidx.compose.runtime.LaunchedEffect(value) {
-        block(previous.value)
-        previous.value = value
+/** The picture on the screen and the one before it, changed in the very frame a new one comes. */
+private class StillMelt(var current: ImageBitmap?) {
+    var previous: ImageBitmap? = null
+    /** Its fade is running, or over. */
+    var begun = true
+
+    fun show(still: ImageBitmap?) {
+        if (still === current) return
+        previous = current
+        current = still
+        begun = false
     }
 }
 
@@ -182,13 +228,15 @@ private fun OnChange(value: Any?, block: (old: Any?) -> Unit) {
 private class KawarpRenderer {
     private var failed = false
 
-    fun draw(scope: DrawScope, paint: Paint, seconds: Float, blend: Float, motion: Boolean): Boolean {
+    fun draw(scope: DrawScope, paint: Paint, seconds: Float, zoom: Float, blend: Float, alpha: Float): Boolean {
         if (failed) return false
         return runCatching {
             val shader = paint.shader as RuntimeShader
             shader.setFloatUniform("uResolution", scope.size.width, scope.size.height)
-            shader.setFloatUniform("uTime", WARP_START_SECONDS + if (motion) seconds * WARP_SPEED else 0f)
+            shader.setFloatUniform("uTime", WARP_START_SECONDS + seconds * WARP_SPEED)
+            shader.setFloatUniform("uScale", zoom)
             shader.setFloatUniform("uBlend", blend)
+            paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
             scope.drawIntoCanvas { it.nativeCanvas.drawPaint(paint) }
             true
         }.getOrElse {
@@ -220,7 +268,7 @@ private fun kawarpPaint(current: ImageBitmap, next: ImageBitmap): Paint {
 }
 
 /** A blurred still, drifting and turning slowly: the fallback where the shader can't run. */
-private fun DrawScope.drawHeldStill(image: ImageBitmap, seconds: Float, motion: Boolean, zoom: Float, turn: Float) {
+private fun DrawScope.drawHeldStill(image: ImageBitmap, seconds: Float, motion: Boolean, zoom: Float, turn: Float, alpha: Float) {
     val t = if (motion) seconds else 0f
     val grow = zoom + 0.025f * sin(t * 0.09f)
     val degrees = sin(t * 0.05f) * turn
@@ -232,6 +280,7 @@ private fun DrawScope.drawHeldStill(image: ImageBitmap, seconds: Float, motion: 
                 srcSize = IntSize(image.width, image.height),
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                alpha = alpha,
                 filterQuality = FilterQuality.Low,
             )
         }

@@ -9,7 +9,7 @@
     <string name="tile_pause">Pause</string>
     <string name="tile_tap">Tap for the lyrics</string>
     <string name="tile_play_something">Play something</string>
-    <string name="tile_looking">Looking for lyrics…</string>
+    <string name="tile_looking">Loading lyrics…</string>
     <string name="tile_no_lyrics">No lyrics for this one</string>
     <!-- %1$s: how long ago, e.g. "2 h ago" -->
     <string name="tile_last_synced">Last synced %1$s</string>
@@ -17,7 +17,7 @@
     <string name="song_by">%1$s by %2$s</string>
     <string name="ongoing_channel">Now playing</string>
     <string name="ongoing_channel_about">The song the lyrics are following</string>
-    <string name="ongoing_playing">Playing on your phone</string>
+    <string name="ongoing_title">Spicy Lyrics</string>
     <string name="ongoing_paused">Paused</string>
     <string name="complication_title">Current song</string>
 </resources>

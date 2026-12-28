@@ -79,6 +79,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -98,7 +99,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import com.tx24.spicyplayer.ui.components.LyricsSkeleton
+import com.tx24.spicyplayer.ui.components.LyricsLoading
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -111,11 +112,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import com.tx24.spicyplayer.lyrics.spicy.RenderConfig
 import com.tx24.spicyplayer.lyrics.spicy.ScrollConfig
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -197,7 +200,12 @@ import androidx.compose.ui.unit.IntOffset
 import com.tx24.spicyplayer.ui.controls.PlaybackControlsState
 import com.tx24.spicyplayer.ui.nowplaying.CompactHeaderMetrics
 import com.tx24.spicyplayer.ui.nowplaying.CompactNowPlayingHeader
+import com.tx24.spicyplayer.playback.OutputPicker
+import com.tx24.spicyplayer.ui.nowplaying.LocalShownDevice
 import com.tx24.spicyplayer.ui.nowplaying.LyricsNotice
+import com.tx24.spicyplayer.ui.nowplaying.ShownDevice
+import com.tx24.spicyplayer.ui.nowplaying.LyricsPage
+import com.tx24.spicyplayer.ui.nowplaying.LyricsPageTurn
 import com.tx24.spicyplayer.ui.nowplaying.NoticeActions
 import com.tx24.spicyplayer.ui.nowplaying.PipSongCard
 import com.tx24.spicyplayer.ui.nowplaying.PipDock
@@ -1022,7 +1030,13 @@ private fun LyricsApp(
             PipLyrics(state, viewModel, settings, renderConfig, lyricsViewState, romanize, lowPerformance, heldCanvasUrl)
             return@Scaffold
         }
-        CompositionLocalProvider(LocalControlsRevealGuard provides revealGuard) {
+        val outputPicker = remember(context) { OutputPicker.available(context) }
+        val shownDevice = remember(state.playingOn, state.sourcePackage, settings.showPlayingOn, outputPicker) {
+            state.playingOn?.takeIf { settings.showPlayingOn }?.let { device ->
+                ShownDevice(device, state.sourcePackage?.takeIf { outputPicker }?.let { player -> { OutputPicker.open(context, player) } })
+            }
+        }
+        CompositionLocalProvider(LocalControlsRevealGuard provides revealGuard, LocalShownDevice provides shownDevice) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -1401,6 +1415,8 @@ private fun LyricsApp(
                         }
                         LyricsPanel(
                             lyrics = state.lyrics,
+                            song = state.localLyricsKey,
+                            liveSong = { viewModel.state.value.localLyricsKey },
                             translation = state.translation.takeIf { state.translationEnabled },
                             translationMode = settings.translationMode,
                             textCredits = settings.textCredits,
@@ -1930,6 +1946,8 @@ private fun PipLyrics(
         Column(Modifier.fillMaxSize()) {
         LyricsPanel(
             lyrics = state.lyrics,
+            song = state.localLyricsKey,
+            liveSong = { viewModel.state.value.localLyricsKey },
             translation = state.translation.takeIf { state.translationEnabled },
             translationMode = settings.translationMode,
             textCredits = settings.textCredits,
@@ -2266,6 +2284,10 @@ private fun SpotifyLimitMessage(limit: PlayerLimit, onDismiss: () -> Unit) {
 @Composable
 private fun LyricsPanel(
     lyrics: LyricsState,
+    /** Which song [lyrics] are of. */
+    song: String?,
+    /** Which song [currentTimeMs] is of, right now: it's ahead of [song] by a frame when songs change. */
+    liveSong: () -> String?,
     currentTimeMs: () -> Long,
     onSeek: (Long) -> Unit,
     romanize: Boolean,
@@ -2291,22 +2313,50 @@ private fun LyricsPanel(
     textCredits: Boolean = true,
     romanizationCredit: String? = null,
 ) {
-    // The loading skeleton: up as soon as the lookup starts, over whatever the panel
-    // shows, fading in over 0.2s and out over 0.25s (ease-out).
+    // The last song's lyrics fade out and the next one's in. The loading dots are only for a
+    // lookup that takes a while: fading in over 0.2s and out over 0.25s (ease-out).
+    val turn = remember { LyricsPageTurn(LyricsPage(song, lyrics, translation, romanize, romanizationCredit)) }
+    turn.offer(LyricsPage(song, lyrics, translation, romanize, romanizationCredit))
+    val page = turn.page
+    val leaving = turn.leaving
+    LaunchedEffect(leaving, page.song, page.lyrics is LyricsState.Ready) {
+        if (leaving) {
+            animate(turn.alpha, 0f, animationSpec = tween(LyricsPageTurn.OUT_MS, easing = CssEaseOut)) { value, _ -> turn.alpha = value }
+            turn.turned()
+        } else {
+            animate(turn.alpha, 1f, animationSpec = tween(LyricsPageTurn.IN_MS, easing = CssEaseOut)) { value, _ -> turn.alpha = value }
+        }
+    }
+    val loading = page.lyrics == LyricsState.Loading
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        slow = false
+        if (loading) {
+            delay(LyricsPageTurn.LOADING_AFTER_MS)
+            slow = true
+        }
+    }
+    val live by rememberUpdatedState(liveSong)
     Box(modifier) {
-        LyricsPanelContent(
-            lyrics, currentTimeMs, onSeek, romanize, isPlaying, activeLineTopPx, centredLiftPx, noticeBottomPx,
-            viewState, pinnedFooter, maskBottomPx, config, fontSizeScale, noticeActions, Modifier.fillMaxSize(),
-            maskScale = maskScale,
-            translation = translation,
-            translationMode = translationMode,
-            romanizationMode = romanizationMode,
-            textCredits = textCredits,
-            romanizationCredit = romanizationCredit,
-            visible = visible,
-        )
+        // A song's own view: it keeps what it shows until newer lyrics are measured, which is right for a
+        // better source and wrong for the next song, whose first moments would show the last one's lines.
+        key(page.song) {
+            LyricsPanelContent(
+                page.lyrics, { turn.timeMs(live(), currentTimeMs) }, { if (live() == page.song) onSeek(it) }, page.romanize, isPlaying,
+                activeLineTopPx, centredLiftPx, noticeBottomPx,
+                viewState, pinnedFooter, maskBottomPx, config, fontSizeScale, noticeActions,
+                Modifier.fillMaxSize().graphicsLayer { alpha = turn.alpha },
+                maskScale = maskScale,
+                translation = page.translation,
+                translationMode = translationMode,
+                romanizationMode = romanizationMode,
+                textCredits = textCredits,
+                romanizationCredit = page.romanizationCredit,
+                visible = visible,
+            )
+        }
         AnimatedVisibility(
-            visible = lyrics == LyricsState.Loading,
+            visible = loading && slow,
             enter = fadeIn(tween(200, easing = CssEaseOut)),
             exit = fadeOut(tween(250, easing = CssEaseOut)),
         ) {
@@ -2314,11 +2364,11 @@ private fun LyricsPanel(
                 val density = LocalDensity.current.density
                 val metrics = LyricsLayoutMetrics(constraints.maxWidth.toFloat(), density, LyricsType.Syllable, fontSizeScale)
                 val column = metrics.contentSlot(hasDuet = false, isRtl = false, oppositeAligned = false)
-                LyricsSkeleton(
+                LyricsLoading(
                     lineSizeSp = metrics.baseFontSizeSp,
                     lineStartPx = column.startPx,
-                    lineMaxWidthPx = column.widthPx,
-                    topPx = activeLineTopPx ?: 0f,
+                    topPx = activeLineTopPx ?: (constraints.maxHeight * 0.4f),
+                    still = rememberAnimationsRemoved(),
                 )
             }
         }
@@ -2353,7 +2403,12 @@ private fun LyricsPanelContent(
 ) {
     when (lyrics) {
         LyricsState.Idle -> noticeActions?.onAllowAccess.let { allow ->
-            LyricsNotice(
+            var waited by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                delay(LyricsPageTurn.IDLE_AFTER_MS)
+                waited = true
+            }
+            if (waited || allow != null) LyricsNotice(
                 if (allow == null) "Waiting for a song" else "Can't see your music yet",
                 modifier,
                 body = if (allow == null) "Play something in your music app and its lyrics show up here."

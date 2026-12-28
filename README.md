@@ -73,12 +73,16 @@ Spicy Lyrics Mobile is free and open source. If it's useful to you:
 <p align="center">
   <img src="docs/wear/lyrics.png" width="240" alt="Word-synced lyrics on a watch" />
   &nbsp;&nbsp;
-  <img src="docs/wear/transport.png" width="240" alt="The transport on the watch" />
+  <img src="docs/wear/transport.png" width="240" alt="The player on the watch" />
+  &nbsp;&nbsp;
+  <img src="docs/wear/cover.png" width="240" alt="The cover page on the watch" />
 </p>
 
-The watch app shows the same word-synced lyrics on a Galaxy Watch or Pixel Watch, with the
-transport on the wrist. Held words swell letter by letter, a tap on a line seeks there, and a
-small −/+ nudge in the transport fixes the sync on the spot. Lyrics with no timing open as a
+The watch app shows the same word-synced lyrics on a Galaxy Watch or Pixel Watch, with a
+player beside them. Held words swell letter by letter and a tap on a line seeks there. Hold play and
+turn round the screen to move through the song, swipe up for the cover, and swipe down for the queue,
+search, the device it plays on, and a −/+ nudge that fixes the sync on the spot. While a song plays,
+a tap on its chip on the watch face opens the lyrics. Lyrics with no timing open as a
 scrollable page. It follows the phone's player, so Spotify on the phone (including Spotify
 Connect) works; music played on the watch itself (Spotify for Wear OS) is followed too once the
 watch is granted notification access over adb, with its lyrics still looked up by the phone (built and unit-tested, not yet tried on a real
@@ -95,9 +99,9 @@ Install both APKs (the phone's and `wear/build/outputs/apk/debug/wear-debug.apk`
 phone app notification access as usual, and open the watch app while something plays. Both halves
 must be the same build: debug with debug, release with release. A watch app built locally is
 signed with the debug key, so it pairs with a local debug or release phone build, not with the
-GitHub-release APK. Settings → Device → Watch on the phone turns the bridge off, and the watch's
+GitHub-release APK. Settings → Watch on the phone turns the bridge off, and the watch's
 own settings (text size, line width and spacing, one/three/five lines, Bloom or Spring, glow,
-romanization, translation, background and timing) are behind the gear in the transport, and a
+romanization, translation, background and timing) are behind the gear in the player, and a
 rightward swipe on the lyrics leaves the app.
 [docs/wear.md](docs/wear.md) has the detail, and [ROADMAP.md](ROADMAP.md) has the state of
 things and what comes next.

@@ -1,12 +1,15 @@
 package com.tx24.spicyplayer.wear
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -25,11 +28,16 @@ import com.tx24.spicyplayer.wear.proto.WearClock
 import com.tx24.spicyplayer.wear.proto.WearCodec
 import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearCommandType
+import com.tx24.spicyplayer.wear.proto.WearEnergy
 import com.tx24.spicyplayer.wear.proto.WearFailure
+import com.tx24.spicyplayer.wear.proto.WearFont
 import com.tx24.spicyplayer.wear.proto.WearLookupRequest
 import com.tx24.spicyplayer.wear.proto.WearLyrics
 import com.tx24.spicyplayer.wear.proto.WearPaths
+import com.tx24.spicyplayer.wear.proto.WearPlayer
+import com.tx24.spicyplayer.wear.proto.WearProgress
 import com.tx24.spicyplayer.wear.proto.WearProtocol
+import com.tx24.spicyplayer.wear.proto.WearQueue
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearTrack
@@ -54,7 +62,8 @@ import java.util.concurrent.TimeUnit
  * The song and its lyrics go as DataItems, which wait for the watch when it isn't connected; the
  * clock and the answers go as Messages, which want to be neither queued nor replayed. Nothing is
  * written until a watch app has said hello, and it stops once every one has said bye or has been
- * quiet for [WearProtocol.OPEN_FOR_MS], so a phone with no watch pays nothing.
+ * quiet for [WearProtocol.OPEN_FOR_MS], so a phone with no watch pays nothing. A watch that keeps
+ * the song on its watch face gets the DataItems alone for a while longer.
  *
  * What's known about the watch is [state]. Main thread, except the sends: those are packed and
  * made one at a time in [outbox].
@@ -70,7 +79,7 @@ internal object WearBridge : WatchFeed {
     /** A call to Play services that hasn't come back in this long has failed: the next send goes. */
     private const val CALL_TIMEOUT_S = 15L
     private const val TRANSLATION_WAIT_MS = 4_000L
-    private const val COVER_PX = 300
+    private const val COVER_PX = 420
     private const val BACKDROP_PX = 180
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -94,8 +103,20 @@ internal object WearBridge : WatchFeed {
     /** Whether a watch app is open. */
     val watchOpen: Boolean get() = state.value.watchOpen
 
-    /** Whether the bridge wants the player followed: only for an open watch app. */
-    val wanted: Boolean get() = context != null && state.value.let { it.enabled && it.watchOpen }
+    /** Whether the bridge wants the player followed: for an open watch app, or one with the song on its watch face. */
+    val wanted: Boolean get() = context != null && state.value.let { it.enabled && it.songWanted }
+
+    /** An open watch shows the queue, and there's none to send it. */
+    val lacksQueue: Boolean get() = queue == null && state.value.queueNodes.isNotEmpty()
+
+    /** How the watch should look, as decided here; made by [init]. */
+    lateinit var looks: WatchLooks
+        private set
+    /** The font last handed to the Data Layer in this process: its path, or "" for none. */
+    private var sentFont: String? = null
+    private var player: WearPlayer? = null
+    private var energy: WearEnergy? = null
+    private var queue: WearQueue? = null
 
     private var track: PreparedTrack? = null
     private var lyrics: PreparedLyrics? = null
@@ -110,6 +131,7 @@ internal object WearBridge : WatchFeed {
             this.context = app
             val prefs = app.getSharedPreferences(PREFS, 0)
             romanization = prefs.getBoolean(ROMANIZATION, true)
+            looks = WatchLooks(app, ::sendLook)
             change(WatchEvent.Enabled(prefs.getBoolean(ENABLED, true)))
             change(
                 WatchEvent.Restored(
@@ -134,6 +156,28 @@ internal object WearBridge : WatchFeed {
         if (enabled) findWatches()
     }
 
+    /** "Send again": the song, its lyrics and the clock once more, after something didn't go. */
+    fun resend() {
+        val app = context ?: return
+        change(WatchEvent.Resending)
+        refresh()
+        if (wanted) republish(app)
+    }
+
+    /** "Open on the watch": starts the watch app from here. [onDone] hears whether the watch took it; main thread. */
+    fun openOnWatch(onDone: (Boolean) -> Unit) {
+        val app = context ?: return onDone(false)
+        val node = state.value.appNodes.firstOrNull()?.id ?: return onDone(false)
+        scope.launch {
+            val started = runCatching {
+                // The watch opens only links from the phone; its app's own scheme is the shared application ID.
+                val link = Intent(Intent.ACTION_VIEW, Uri.parse("${app.packageName}://open")).addCategory(Intent.CATEGORY_BROWSABLE)
+                RemoteActivityHelper(app).startRemoteActivity(link, node).get(CALL_TIMEOUT_S, TimeUnit.SECONDS)
+            }.onFailure { Log.w(TAG, "couldn't open the watch app", it) }.isSuccess
+            main.post { onDone(started) }
+        }
+    }
+
     fun setEnabled(value: Boolean) {
         val app = context ?: return
         if (value == enabled) return
@@ -150,6 +194,8 @@ internal object WearBridge : WatchFeed {
             runCatching { Wearable.getCapabilityClient(app).removeListener(listener) }
         }
         outbox.clear()
+        // It may have been waiting there.
+        sentFont = null
         lookups.clear()
         heard.forEach { answer(it, WearCommand.nack(WearCommandType.HELLO, WearRefusal.DISABLED)) }
         NowPlayingHolder.stopUnlessWatched()
@@ -216,7 +262,7 @@ internal object WearBridge : WatchFeed {
     private val expire = Runnable {
         change(WatchEvent.Expire(SystemClock.elapsedRealtime()))
         // No widget either: nothing needs the player followed now.
-        if (!watchOpen) NowPlayingHolder.stopUnlessWatched()
+        if (!wanted) NowPlayingHolder.stopUnlessWatched()
         scheduleExpiry()
     }
 
@@ -247,13 +293,16 @@ internal object WearBridge : WatchFeed {
     private fun forgetSong() {
         track = null
         lyrics = null
+        player = null
+        energy = null
+        queue = null
         clockGate.reset()
     }
 
     /** The holder takes up a change of [romanization]. */
     var onRomanization: (() -> Unit)? = null
 
-    /** The holder looks the song up again: past the cache for "Ask again", else only what failed or was never asked. */
+    /** The holder looks the song up again: past the cache for "Try again", else only what failed or was never asked. */
     var onLookUpAgain: ((force: Boolean) -> Unit)? = null
 
     // ---- The watch app's messages ------------------------------------------------------------
@@ -265,13 +314,18 @@ internal object WearBridge : WatchFeed {
             WearCodec.decodeLookup(payload)?.let { onLookup(nodeId, it) } ?: Log.w(TAG, "unreadable lookup")
             return
         }
+        if (path == WearPaths.LOOK) {
+            WearCodec.decodeWatchLook(payload)?.let(looks::onWatch)
+            return
+        }
         val command = WearCodec.decodeCommand(payload) ?: run {
             Log.w(TAG, "unreadable command on $path")
             return
         }
         when (command.type) {
             WearCommandType.BYE -> {
-                change(WatchEvent.Bye(nodeId))
+                val keep = command.flags and WearCommand.KEEPS_SONG != 0
+                change(WatchEvent.Bye(nodeId, if (keep) SystemClock.elapsedRealtime() + WearProtocol.KEEP_FOR_MS else null))
                 scheduleExpiry()
                 lookups.forget(nodeId)
                 NowPlayingHolder.stopUnlessWatched()
@@ -291,11 +345,14 @@ internal object WearBridge : WatchFeed {
         val now = SystemClock.elapsedRealtime()
         val wall = System.currentTimeMillis()
         if (command.type == WearCommandType.HELLO) {
-            change(WatchEvent.Hello(nodeId, command.arg.toInt(), now, wall))
+            change(WatchEvent.Hello(nodeId, command.arg.toInt(), now, wall, command.flags))
             setRomanization(command.flags and WearCommand.WANTS_ROMANIZATION != 0)
             answer(nodeId, hello())
+            sendLook()
         } else {
             change(WatchEvent.Heard(nodeId, now, wall))
+            // Heard from with the app just started here: a hello has it say what it is and wants.
+            if (reopened) answer(nodeId, hello())
         }
         scheduleExpiry()
         if (state.value.nodeOf(nodeId) == null) findWatches()
@@ -311,7 +368,7 @@ internal object WearBridge : WatchFeed {
             }
             else -> {
                 val feed = feed
-                val refusal = if (feed == null) WearRefusal.NO_PLAYER else feed.onCommand(command.type, command.arg)
+                val refusal = if (feed == null) WearRefusal.NO_PLAYER else feed.onCommand(command)
                 answer(nodeId, if (refusal == null) WearCommand.ack(command.type) else WearCommand.nack(command.type, refusal))
             }
         }
@@ -340,7 +397,9 @@ internal object WearBridge : WatchFeed {
                 album = request.album,
                 durationSeconds = (request.durationMs / 1_000L).toInt(),
             )
-            var result = lookup.lookUp(asked, request.romanize, force = request.retry)
+            var result = lookup.lookUp(asked, request.romanize, force = request.retry, onStep = { step, done, total ->
+                onProgress(WearProgress(request.key, step, done, total))
+            })
             (result as? BackgroundLyrics.Result.Found)?.let { found ->
                 // The lyrics aren't held up for a slow translator.
                 withTimeoutOrNull(TRANSLATION_WAIT_MS) { lookup.translated(asked, found, request.title, request.artist) }?.let { result = found.copy(lyrics = it) }
@@ -434,7 +493,71 @@ internal object WearBridge : WatchFeed {
         if (send.store) outbox.post("clock item") { putItem(WearPaths.CLOCK) { it.putByteArray(WearPaths.KEY_PAYLOAD, bytes) } }
     }
 
-    override fun onCommand(type: WearCommandType, arg: Long): WearRefusal? = null
+    override fun onCommand(command: WearCommand): WearRefusal? = null
+
+    override fun onPlayer(player: WearPlayer) {
+        if (player == this.player) return
+        this.player = player
+        tell("player", WearPaths.PLAYER) { WearCodec.encodePlayer(player) }
+    }
+
+    override fun onQueue(queue: WearQueue) {
+        if (queue == this.queue) return
+        this.queue = queue
+        send(queue)
+    }
+
+    /** The player's queue moved on with no watch to show it: the next one to open is sent the new one. */
+    fun forgetQueue() {
+        queue = null
+    }
+
+    private fun send(queue: WearQueue) = tell("queue", WearPaths.QUEUE, state.value.queueNodes) { WearCodec.encodeQueue(queue) }
+
+    /** Any thread: the watch's own lookups report from theirs. */
+    override fun onProgress(progress: WearProgress) = tell("progress", WearPaths.PROGRESS) { WearCodec.encodeProgress(progress) }
+
+    override fun onEnergy(energy: WearEnergy) {
+        this.energy = energy
+        send(energy)
+    }
+
+    /** A Message to every open watch that knows [path]; a newer one in [slot] takes its place in the line. */
+    private fun tell(slot: String, path: String, nodes: Set<String> = state.value.extrasNodes, bytes: () -> ByteArray) {
+        if (nodes.isEmpty()) return
+        outbox.post(slot) {
+            val packed = bytes()
+            nodes.map { runCatching { sendMessage(it, path, packed) } }.firstOrNull { it.isFailure }?.getOrThrow()
+        }
+    }
+
+    /**
+     * The look, and the font it may need, for a watch that has ever been seen: they wait on the
+     * Data Layer, which drops one that's the same as the last. An older watch app leaves them be.
+     */
+    private fun sendLook() {
+        if (context == null || !enabled || state.value.lastSeen == null) return
+        val sent = looks.state.value
+        outbox.post("look") {
+            putItem(WearPaths.SETTINGS, stamped = false) { it.putByteArray(WearPaths.KEY_PAYLOAD, WearCodec.encodeLook(sent.sent)) }
+        }
+        val file = looks.fontFile?.takeIf { !sent.fontTooBig }
+        val font = file?.path.orEmpty()
+        if (font == sentFont) return
+        sentFont = font
+        outbox.post("font") {
+            try {
+                putItem(WearPaths.FONT, stamped = false) { map ->
+                    map.putByteArray(WearPaths.KEY_PAYLOAD, WearCodec.encodeFont(WearFont(if (file == null) "" else sent.fontName.orEmpty(), file?.length() ?: 0L)))
+                    file?.let { map.putAsset(WearPaths.KEY_FONT, Asset.createFromBytes(it.readBytes())) }
+                }
+            } catch (error: Exception) {
+                // Tried again with the next hello.
+                main.post { if (sentFont == font) sentFont = null }
+                throw error
+            }
+        }
+    }
 
     /** Everything again, for a watch that just opened or came back into reach. */
     private fun republish(context: Context) {
@@ -444,6 +567,14 @@ internal object WearBridge : WatchFeed {
         NowPlayingHolder.startForWatch(context)
         track?.takeIf { it.sentStamp != stamp }?.let(::send)
         lyrics?.takeIf { it.sentStamp != stamp }?.let(::send)
+        player?.let { player -> tell("player", WearPaths.PLAYER) { WearCodec.encodePlayer(player) } }
+        queue?.let(::send)
+        energy?.let(::send)
+    }
+
+    private fun send(energy: WearEnergy) {
+        if (!wanted || !state.value.wantsEnergy) return
+        outbox.post("energy") { putItem(WearPaths.ENERGY, stamped = false) { it.putByteArray(WearPaths.KEY_PAYLOAD, WearCodec.encodeEnergy(energy)) } }
     }
 
     private fun send(next: PreparedTrack) {
@@ -469,11 +600,12 @@ internal object WearBridge : WatchFeed {
     private fun answer(nodeId: String, command: WearCommand) =
         outbox.post("answer:$nodeId:${command.type}:${command.arg}") { sendMessage(nodeId, WearPaths.COMMAND, WearCodec.encodeCommand(command)) }
 
-    private fun putItem(path: String, fill: (DataMap) -> Unit) {
+    /** [stamped]: the watch hears of it even if nothing in it changed. */
+    private fun putItem(path: String, stamped: Boolean = true, fill: (DataMap) -> Unit) {
         val app = context ?: return
         val request = PutDataMapRequest.create(path).apply {
             fill(dataMap)
-            dataMap.putLong(WearPaths.KEY_STAMP, stamp)
+            if (stamped) dataMap.putLong(WearPaths.KEY_STAMP, stamp)
         }.asPutDataRequest().setUrgent()
         await(Wearable.getDataClient(app).putDataItem(request))
         change(WatchEvent.Sent(System.currentTimeMillis()))

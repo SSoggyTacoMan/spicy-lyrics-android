@@ -31,8 +31,9 @@ internal val IN_BETWEEN_STATES = setOf(
 
 /**
  * The session to follow among [sessions]: the one followed now ([currentToken]) while [stickiness]
- * keeps it, else a playing local player over a playing remote mirror, else the one followed now,
- * else a local player, else any. The caller resets [stickiness] when the pick changes.
+ * keeps it, else a playing local player over one that plays elsewhere, and that over a mirror of it
+ * (another remote's copy of the song, with no volume to turn, no queue and no search), else the one
+ * followed now, else a local player, else any. The caller resets [stickiness] when the pick changes.
  */
 internal fun bestSession(
     sessions: List<MediaController>,
@@ -50,6 +51,7 @@ internal fun bestSession(
     val live = sessions.filter { it.isPlayingOrBetween() }
     return kept
         ?: live.firstOrNull { it.isLocal() && it.hasSong() }
+        ?: live.firstOrNull { it.hasSong() && it.hasVolume() }
         ?: live.firstOrNull { it.hasSong() }
         ?: live.firstOrNull { it.isLocal() }
         ?: live.firstOrNull()
@@ -73,6 +75,8 @@ private fun MediaController.isPlayingOrBetween(): Boolean {
     val state = playbackState?.state ?: return false
     return state == PlaybackState.STATE_PLAYING || state in IN_BETWEEN_STATES
 }
+
+private fun MediaController.hasVolume(): Boolean = (playbackInfo?.maxVolume ?: 0) > 0
 
 private fun MediaController.isLocal(): Boolean =
     playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL
@@ -101,6 +105,36 @@ internal fun MediaMetadata.lookupRequest(spotifyTrackId: String?): LyricsLookupR
         durationSeconds = (getLong(MediaMetadata.METADATA_KEY_DURATION) / 1_000L).coerceAtLeast(0L).toInt(),
         spotifyTrackId = spotifyTrackId,
     )
+}
+
+/** How many of the queue's next songs are looked up ahead. */
+private const val FETCH_AHEAD = 3
+
+/**
+ * The next songs in the player's queue as the sources are asked for them, each with the manual
+ * Spotify ID saved for it in [overrides] (which has cache entries of its own); empty when the
+ * player doesn't say where in its queue it is.
+ */
+internal fun MediaController.upcomingRequests(overrides: SharedPreferences): List<Pair<LyricsLookupRequest, String?>> {
+    val songs = runCatching { queue }.getOrNull().orEmpty()
+    val at = songs.indexOfFirst { it.queueId == playbackState?.activeQueueItemId }
+    if (at < 0) return emptyList()
+    return songs.drop(at + 1).take(FETCH_AHEAD).mapNotNull { item ->
+        val song = item.description
+        val title = song.title?.toString().orEmpty()
+        val artist = song.subtitle?.toString().orEmpty()
+        val names = TrackNameCleaner.clean(title, artist)
+        if (names.title.isBlank() || names.artist.isBlank()) return@mapNotNull null
+        val durationMs = song.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val manual = savedOverride(title, artist, durationMs) { overrides.getString(it, null) }?.id
+        LyricsLookupRequest(
+            artist = names.artist,
+            title = names.title,
+            album = "",
+            durationSeconds = (durationMs / 1_000L).toInt(),
+            spotifyTrackId = manual,
+        ) to manual
+    }
 }
 
 /** The song's lyrics from the Lyrics Manager: a saved song, else a file in the lyrics folder. */

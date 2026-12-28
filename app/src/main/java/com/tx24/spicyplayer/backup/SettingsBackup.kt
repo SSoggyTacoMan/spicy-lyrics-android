@@ -30,6 +30,17 @@ object SettingsBackup {
      */
     val STORES = listOf("ui", "lyrics_sources", "lyric_output_delays", "song_delays", "player_delays", "spotify_id_overrides", "translation", "song_languages")
 
+    /**
+     * What "Reset all settings" puts back to how it came, each store with the keys that stay: the
+     * sources you added yourself, what you agreed to send where, and which defaults the store has
+     * had. The stores about single songs and single outputs aren't settings, and stay whole.
+     */
+    val RESET: Map<String, Set<String>> = mapOf(
+        "ui" to emptySet(),
+        "lyrics_sources" to setOf("custom", "disclosed", "defaults"),
+        "translation" to setOf("disclosed"),
+    )
+
     class InvalidBackup(message: String) : Exception(message)
 
     fun encode(stores: Map<String, Map<String, Any?>>, appVersion: String): String {

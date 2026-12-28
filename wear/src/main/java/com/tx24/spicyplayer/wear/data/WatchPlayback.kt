@@ -181,6 +181,16 @@ internal class WatchPlayback private constructor(private val context: Context) {
         return true
     }
 
+    /** The watch's own volume and its highest step; null where it can't be turned. */
+    fun volume(): Pair<Int, Int>? = runCatching {
+        context.getSystemService(AudioManager::class.java)?.takeUnless { it.isVolumeFixed }?.let {
+            it.getStreamVolume(AudioManager.STREAM_MUSIC) to it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        }
+    }.getOrNull()
+
+    /** Session [id] is waiting for sound. */
+    fun buffering(id: String): Boolean = controllers[id]?.playbackState?.state in BUFFERING_STATES
+
     private fun release() {
         controllers.forEach { (id, c) -> callbacks[id]?.let(c::unregisterCallback) }
         controllers.clear()
@@ -216,7 +226,9 @@ internal class WatchPlayback private constructor(private val context: Context) {
             PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM,
         )
 
-        /** The grant, for the docs and Settings → Now. */
+        private val BUFFERING_STATES = setOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)
+
+        /** The grant, for the docs and Settings → About. */
         fun grantCommand(context: Context): String =
             "adb shell cmd notification allow_listener ${context.packageName}/${WatchPlayerListener::class.java.name}"
 

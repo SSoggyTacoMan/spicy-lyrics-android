@@ -9,29 +9,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,33 +32,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.ScalingLazyListItemScope
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
-import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import com.tx24.spicyplayer.wear.BuildConfig
-import com.tx24.spicyplayer.wear.R
 import com.tx24.spicyplayer.wear.anim.PowerMode
 import com.tx24.spicyplayer.wear.data.Diagnostics
 import com.tx24.spicyplayer.wear.data.WatchPlayback
@@ -100,288 +79,245 @@ import com.tx24.spicyplayer.wear.settings.TranslationMode
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.theme.Glyphs
 import com.tx24.spicyplayer.wear.ui.theme.Ink
-import com.tx24.spicyplayer.wear.ui.theme.LyricsFont
+import com.tx24.spicyplayer.wear.ui.theme.LocalWatchMetrics
 import com.tx24.spicyplayer.wear.ui.theme.RowShape
 import com.tx24.spicyplayer.wear.ui.theme.SpicyInk
-import com.tx24.spicyplayer.wear.ui.theme.SpicyLabelValue
+import com.tx24.spicyplayer.wear.ui.theme.SpicyMenuRow
+import com.tx24.spicyplayer.wear.ui.theme.SpicyPageTitle
 import com.tx24.spicyplayer.wear.ui.theme.SpicyPicker
 import com.tx24.spicyplayer.wear.ui.theme.SpicyPlate
-import com.tx24.spicyplayer.wear.ui.theme.SpicyRow
-import com.tx24.spicyplayer.wear.ui.theme.SpicySection
 import com.tx24.spicyplayer.wear.ui.theme.SpicyStepButton
 import com.tx24.spicyplayer.wear.ui.theme.SpicyText
 import com.tx24.spicyplayer.wear.ui.theme.SpicyToggleRow
 import com.tx24.spicyplayer.wear.ui.theme.SpicyWideButton
 import com.tx24.spicyplayer.wear.ui.theme.WatchHaptics
 import com.tx24.spicyplayer.wear.ui.theme.WithInk
-import com.tx24.spicyplayer.wear.ui.theme.drawBrandMark
 import com.tx24.spicyplayer.wear.ui.theme.drawBrandRamp
+import com.tx24.spicyplayer.wear.ui.theme.lyricsFontFamily
 import com.tx24.spicyplayer.wear.ui.timingLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** The settings' pages, by what they're about. */
+internal enum class SettingsPage(val title: String, val icon: ImageVector) {
+    Text("Text", Glyphs.TextSize),
+    Motion("Motion", Glyphs.Sparkles),
+    Words("Words", Glyphs.Translate),
+    Background("Background", Glyphs.Palette),
+    Controls("Controls", Glyphs.Timing),
+    Phone("Phone", Glyphs.Phone),
+    About("About", Glyphs.Info),
+}
+
 /**
- * The watch's own settings, as a screen of this app (not a separate activity, so the phone isn't
- * told the watch has gone when it opens), dressed as the phone's Settings: the purple plate with
- * the logo's mark in its corner, lavender ink, tinted rows and the phone's toggles. Every row
- * writes to [WearSettings] as it's tapped; the values are Compose state, so the lyrics screen
- * behind redraws without being reopened.
+ * The watch's own settings, in this activity (so the phone isn't told the watch has gone when they
+ * open), dressed as the phone's Settings: the purple ramp, lavender ink, tinted rows and the phone's
+ * toggles. A short menu, then a page for each subject: a round screen shows three rows at a time, so
+ * one long list is a long way to turn. Every row writes to [WearSettings] as it's tapped; the values
+ * are Compose state, so the lyrics behind redraw without being reopened.
  */
 @Composable
-internal fun SettingsScreen(
-    settings: WearSettings,
-    state: WatchRepository.State,
-    repository: WatchRepository,
-    onDone: () -> Unit,
-) {
-    val mark = rememberVectorPainter(ImageVector.vectorResource(R.drawable.app_glyph))
+internal fun SettingsMenu(settings: WearSettings, state: WatchRepository.State, onOpen: (SettingsPage) -> Unit) = SettingsList("Settings") {
+    items(SettingsPage.entries) { page -> SpicyMenuRow(page.icon, page.title, summary(page, settings, state)) { onOpen(page) } }
+}
+
+/** How a page's settings stand, in a few words. */
+private fun summary(page: SettingsPage, settings: WearSettings, state: WatchRepository.State): String = when (page) {
+    SettingsPage.Text -> "${settings.textSize.label}, ${1 + settings.linesShown.beside * 2} ${if (settings.linesShown == LinesShown.One) "line" else "lines"}"
+    SettingsPage.Motion -> if (settings.reducedMotion || settings.effects == EffectLevel.None) "None" else "${settings.motionStyle.label}, ${settings.effects.label.lowercase()}"
+    SettingsPage.Words -> listOfNotNull(
+        "romanized".takeIf { settings.romanizationMode != RomanizationMode.Off },
+        "translated".takeIf { settings.translationMode != TranslationMode.Off },
+    ).joinToString(", ").replaceFirstChar(Char::uppercase).ifEmpty { "As sung" }
+    SettingsPage.Background -> settings.background.label
+    SettingsPage.Controls -> "Delay, touch, screen"
+    SettingsPage.Phone -> if (state.connected) "Connected" else "Not connected"
+    SettingsPage.About -> "Song, source, reset"
+}
+
+@Composable
+internal fun SettingsPageScreen(page: SettingsPage, settings: WearSettings, state: WatchRepository.State, repository: WatchRepository) =
+    SettingsList(page.title) {
+        when (page) {
+            SettingsPage.Text -> textRows(settings, state)
+            SettingsPage.Motion -> motionRows(settings)
+            SettingsPage.Words -> wordRows(settings)
+            SettingsPage.Background -> backgroundRows(settings)
+            SettingsPage.Controls -> controlRows(settings)
+            SettingsPage.Phone -> phoneRows(settings, state, repository)
+            SettingsPage.About -> aboutRows(settings, state, repository)
+        }
+    }
+
+/** One page: its title over its rows, on the purple ramp. */
+@Composable
+private fun SettingsList(title: String, rows: ScalingLazyListScope.() -> Unit) {
     WithInk(Ink.Purple) {
         AppScaffold {
-            val listState = rememberScalingLazyListState()
-            var query by remember { mutableStateOf("") }
-            ScreenScaffold(scrollState = listState, timeText = { TimeText() }) { padding ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            drawBrandRamp()
-                            drawBrandMark(mark, width = size.width * 0.62f, right = -size.width * 0.14f, top = size.height * 0.02f, degrees = 14f)
-                        },
+            val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+            val d = LocalWatchMetrics.current.diameterDp.dp
+            ScreenScaffold(scrollState = listState, timeText = { TimeText() }) {
+                ScalingLazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().drawBehind { drawBrandRamp() },
+                    // Starts at its title, under the clock, and ends with room to bring the last row up.
+                    autoCentering = null,
+                    contentPadding = PaddingValues(start = d * 0.07f, end = d * 0.07f, top = d * 0.18f, bottom = d * 0.28f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ScalingLazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = padding,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        item { BrandHeading() }
-                        item { SearchField(query) { query = it } }
-                        var section = ""
-                        var found = false
-                        // Searching shows only the settings whose own name or section's matches.
-                        fun row(label: String, content: @Composable ScalingLazyListItemScope.() -> Unit) {
-                            val wanted = query.trim()
-                            if (wanted.isEmpty() || label.contains(wanted, ignoreCase = true) || section.contains(wanted, ignoreCase = true)) {
-                                found = true
-                                item(content = content)
-                            }
-                        }
-                        fun other(content: @Composable ScalingLazyListItemScope.() -> Unit) {
-                            if (query.isBlank()) item(content = content)
-                        }
-                        section = "Now"
-                        other { SpicySection("Now", Icons.Filled.PlayArrow) }
-                        other { NowCard(state, repository) }
-                        WearNotices.version(state.phoneProtocol)?.let { notice ->
-                            other {
-                                Text(
-                                    text = "${notice.title}. ${notice.body}",
-                                    style = SpicyText.Footnote.copy(color = SpicyInk.primary, textAlign = TextAlign.Center),
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                        other { CreditNote(state) }
-                        other { SourceNote(state) }
-
-                        section = "Look"
-                        other { SpicySection("Look", Icons.Filled.Star) }
-                        row("Accent") {
-                            SpicyPicker("Accent", settings.accent.label, AccentStyle.entries.map { it.label to it }, changed = settings.accent != Defaults.accent) {
-                                settings.accent = it
-                            }
-                        }
-                        section = "Lyrics"
-                        other { SpicySection("Lyrics", Icons.AutoMirrored.Filled.List) }
-                        other { Preview(settings, state.lyrics) }
-                        row("Text size") {
-                            SpicyPicker("Text size", settings.textSize.label, TextSize.entries.map { it.label to it }, changed = settings.textSize != Defaults.textSize) {
-                                settings.textSize = it
-                            }
-                        }
-                        row("Follow system font size") {
-                            SpicyToggleRow("Follow system font size", settings.followFontScale, changed = settings.followFontScale != Defaults.followFontScale) {
-                                settings.followFontScale = it
-                            }
-                        }
-                        row("Line width") {
-                            SpicyPicker("Line width", settings.lineWidth.label, LineWidth.entries.map { it.label to it }, changed = settings.lineWidth != Defaults.lineWidth) {
-                                settings.lineWidth = it
-                            }
-                        }
-                        row("Line spacing") {
-                            SpicyPicker("Line spacing", settings.lineSpacing.label, LineSpacing.entries.map { it.label to it }, changed = settings.lineSpacing != Defaults.lineSpacing) {
-                                settings.lineSpacing = it
-                            }
-                        }
-                        row("Lines on screen") {
-                            SpicyPicker("Lines on screen", settings.linesShown.label, LinesShown.entries.map { it.label to it }, changed = settings.linesShown != Defaults.linesShown) {
-                                settings.linesShown = it
-                            }
-                        }
-                        row("Alignment") {
-                            SpicyPicker("Alignment", settings.alignment.label, LyricAlignment.entries.map { it.label to it }, changed = settings.alignment != Defaults.alignment) {
-                                settings.alignment = it
-                            }
-                        }
-                        row("Font") {
-                            SpicyPicker("Font", settings.font.label, FontChoice.entries.map { it.label to it }, changed = settings.font != Defaults.font) {
-                                settings.font = it
-                            }
-                        }
-
-                        section = "Motion"
-                        other { SpicySection("Motion", Icons.Filled.Refresh) }
-                        if (settings.reducedMotion) other {
-                            Text(
-                                text = "Motion is off while the watch removes animations or saves battery.",
-                                style = SpicyText.Footnote.copy(color = SpicyInk.tertiary, textAlign = TextAlign.Center),
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-                            )
-                        }
-                        row("Style") {
-                            SpicyPicker("Style", settings.motionStyle.label, MotionStyle.entries.map { it.label to it }, changed = settings.motionStyle != Defaults.motionStyle) {
-                                settings.motionStyle = it
-                            }
-                        }
-                        row("Amount") {
-                            SpicyPicker("Amount", settings.effects.label, EffectLevel.entries.map { it.label to it }, changed = settings.effects != Defaults.effects) {
-                                settings.effects = it
-                            }
-                        }
-                        row("Glow") { SpicyToggleRow("Glow", settings.glow, changed = settings.glow != Defaults.glow) { settings.glow = it } }
-                        row("Distance blur") { SpicyToggleRow("Distance blur", settings.distanceBlur, changed = settings.distanceBlur != Defaults.distanceBlur) { settings.distanceBlur = it } }
-                        row("Fade sung lines") { SpicyToggleRow("Fade sung lines", settings.fadePrevious, changed = settings.fadePrevious != Defaults.fadePrevious) { settings.fadePrevious = it } }
-                        row("Break dots") { SpicyToggleRow("Break dots", settings.interludeDots, changed = settings.interludeDots != Defaults.interludeDots) { settings.interludeDots = it } }
-
-                        section = "Words"
-                        other { SpicySection("Words", Icons.Filled.Edit) }
-                        row("Romanization") {
-                            SpicyPicker("Romanization", settings.romanizationMode.label, RomanizationMode.entries.map { it.label to it }, changed = settings.romanizationMode != Defaults.romanizationMode) {
-                                settings.romanizationMode = it
-                            }
-                        }
-                        row("Translation") {
-                            SpicyPicker("Translation", settings.translationMode.label, TranslationMode.entries.map { it.label to it }, changed = settings.translationMode != Defaults.translationMode) {
-                                settings.translationMode = it
-                            }
-                        }
-                        row("Background vocals") { SpicyToggleRow("Background vocals", settings.backgroundVocals, changed = settings.backgroundVocals != Defaults.backgroundVocals) { settings.backgroundVocals = it } }
-
-                        section = "Background"
-                        other { SpicySection("Background", Icons.Filled.Favorite) }
-                        row("Style") {
-                            SpicyPicker("Style", settings.background.label, BackgroundStyle.entries.map { it.label to it }, changed = settings.background != Defaults.background) {
-                                settings.background = it
-                            }
-                        }
-                        row("Dim") {
-                            SpicyPicker("Dim", settings.backgroundDim.label, BackgroundDim.entries.map { it.label to it }, changed = settings.backgroundDim != Defaults.backgroundDim) {
-                                settings.backgroundDim = it
-                            }
-                        }
-                        row("Moving background") { SpicyToggleRow("Moving background", settings.motion, changed = settings.motion != Defaults.motion) { settings.motion = it } }
-
-                        section = "Performance"
-                        other { SpicySection("Performance", Icons.Filled.Build) }
-                        row("Power") {
-                            SpicyPicker("Power", settings.powerMode.name, PowerMode.entries.map { it.name to it }, changed = settings.powerMode != Defaults.powerMode) {
-                                settings.powerMode = it
-                            }
-                        }
-
-                        section = "Timing"
-                        other { SpicySection("Timing", Icons.Filled.DateRange) }
-                        row("Lyrics delay") { DelayStepper(settings) }
-                        row("Tap a line to seek") { SpicyToggleRow("Tap a line to seek", settings.tapToSeek, changed = settings.tapToSeek != Defaults.tapToSeek) { settings.tapToSeek = it } }
-                        row("Keep the screen on") { SpicyToggleRow("Keep the screen on", settings.keepScreenOn, changed = settings.keepScreenOn != Defaults.keepScreenOn) { settings.keepScreenOn = it } }
-                        row("Haptics") { SpicyToggleRow("Haptics", settings.haptics, changed = settings.haptics != Defaults.haptics) { settings.haptics = it } }
-                        if (settings.haptics) row("Try the haptics") { HapticPreviewButton() }
-
-                        section = "Gestures"
-                        other { SpicySection("Gestures", Icons.Filled.ThumbUp) }
-                        other {
-                            SpicyPlate {
-                                GESTURES.forEachIndexed { i, (gesture, does) ->
-                                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(SpicyInk.hairline))
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}) {
-                                        Text(gesture, style = SpicyText.Footnote.copy(color = SpicyInk.primary, fontWeight = FontWeight.Medium))
-                                        Text(does, style = SpicyText.Footnote.copy(color = SpicyInk.secondary))
-                                    }
-                                }
-                            }
-                        }
-
-                        section = "Phone"
-                        other { SpicySection("Phone", Icons.Filled.Phone) }
-                        other { ConnectionCard(state) }
-                        other { SpicyWideButton("Ask the phone again") { repository.askAgain() } }
-                        other { SpicyWideButton("Open on the phone") { repository.command(WearCommandType.OPEN_ON_PHONE) } }
-                        other { PingButton(repository) }
-                        if (BuildConfig.DEMO) other { CopyDiagnosticsButton(repository) }
-                        if (!found) item {
-                            Text("No setting by that name", style = SpicyText.Footnote.copy(color = SpicyInk.secondary))
-                        }
-                        item { Spacer(Modifier.height(6.dp)) }
-                        if (query.isBlank()) item { ResetButton(settings) }
-                        item { SpicyWideButton("Done", primary = true, onClick = onDone) }
-                    }
+                    item { SpicyPageTitle(title) }
+                    rows()
                 }
             }
         }
     }
 }
 
-/** The small brand line over the page's title, as at the top of the phone's Settings. */
-@Composable
-private fun BrandHeading() {
-    val ink = SpicyInk
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                ImageVector.vectorResource(R.drawable.app_glyph),
-                contentDescription = null,
-                tint = ink.secondary,
-                modifier = Modifier.width(13.dp).aspectRatio(58.17f / 54.92f),
-            )
-            Text("Spicy Lyrics", style = SpicyText.Footnote.copy(color = ink.secondary, fontWeight = FontWeight.SemiBold))
-        }
-        Text("Settings", style = SpicyText.Title.copy(color = ink.primary, fontSize = 21.sp, letterSpacing = (-0.01).em))
+private fun ScalingLazyListScope.textRows(settings: WearSettings, state: WatchRepository.State) {
+    item { Preview(settings, state.lyrics) }
+    item {
+        SpicyPicker("Size", settings.textSize.label, TextSize.entries.map { it.label to it }, changed = settings.textSize != Defaults.textSize) { settings.textSize = it }
+    }
+    item {
+        SpicyPicker("Lines", settings.linesShown.label, LinesShown.entries.map { it.label to it }, changed = settings.linesShown != Defaults.linesShown) { settings.linesShown = it }
+    }
+    item {
+        SpicyPicker("Spacing", settings.lineSpacing.label, LineSpacing.entries.map { it.label to it }, changed = settings.lineSpacing != Defaults.lineSpacing) { settings.lineSpacing = it }
+    }
+    item {
+        SpicyPicker("Alignment", settings.alignment.label, LyricAlignment.entries.map { it.label to it }, changed = settings.alignment != Defaults.alignment) { settings.alignment = it }
+    }
+    item {
+        SpicyPicker("Font", settings.font.label, FontChoice.entries.filter { it != FontChoice.Phone || settings.phoneFont.isNotEmpty() || settings.font == it }.map { it.label to it }, changed = settings.font != Defaults.font) { settings.font = it }
+    }
+    item {
+        SpicyPicker("Width", settings.lineWidth.label, LineWidth.entries.map { it.label to it }, changed = settings.lineWidth != Defaults.lineWidth) { settings.lineWidth = it }
+    }
+    item { SpicyToggleRow("Follow system font size", settings.followFontScale, changed = settings.followFontScale != Defaults.followFontScale) { settings.followFontScale = it } }
+}
+
+private fun ScalingLazyListScope.motionRows(settings: WearSettings) {
+    if (settings.reducedMotion) item {
+        PageNote("Off while the watch removes animations or saves battery.")
+    }
+    item {
+        SpicyPicker("Animations", settings.effects.label, EffectLevel.entries.map { it.label to it }, changed = settings.effects != Defaults.effects) { settings.effects = it }
+    }
+    item {
+        SpicyPicker("Style", settings.motionStyle.label, MotionStyle.entries.map { it.label to it }, changed = settings.motionStyle != Defaults.motionStyle) { settings.motionStyle = it }
+    }
+    item { SpicyToggleRow("Smooth scrolling", settings.smoothScrolling, changed = settings.smoothScrolling != Defaults.smoothScrolling) { settings.smoothScrolling = it } }
+    item { SpicyToggleRow("Glow", settings.glow, changed = settings.glow != Defaults.glow) { settings.glow = it } }
+    item { SpicyToggleRow("Fade sung lines", settings.fadePrevious, changed = settings.fadePrevious != Defaults.fadePrevious) { settings.fadePrevious = it } }
+    item { SpicyToggleRow("Dots in breaks", settings.interludeDots, changed = settings.interludeDots != Defaults.interludeDots) { settings.interludeDots = it } }
+    item { SpicyToggleRow("Distance blur", settings.distanceBlur, changed = settings.distanceBlur != Defaults.distanceBlur) { settings.distanceBlur = it } }
+}
+
+private fun ScalingLazyListScope.wordRows(settings: WearSettings) {
+    item {
+        SpicyPicker("Romanization", settings.romanizationMode.label, RomanizationMode.entries.map { it.label to it }, changed = settings.romanizationMode != Defaults.romanizationMode) { settings.romanizationMode = it }
+    }
+    item {
+        SpicyPicker("Translation", settings.translationMode.label, TranslationMode.entries.map { it.label to it }, changed = settings.translationMode != Defaults.translationMode) { settings.translationMode = it }
+    }
+    item { SpicyToggleRow("Background vocals", settings.backgroundVocals, changed = settings.backgroundVocals != Defaults.backgroundVocals) { settings.backgroundVocals = it } }
+}
+
+private fun ScalingLazyListScope.backgroundRows(settings: WearSettings) {
+    item {
+        SpicyPicker("Style", settings.background.label, BackgroundStyle.entries.map { it.label to it }, changed = settings.background != Defaults.background) { settings.background = it }
+    }
+    item { SpicyToggleRow("Moving", settings.motion, changed = settings.motion != Defaults.motion) { settings.motion = it } }
+    item {
+        SpicyPicker("Dim", settings.backgroundDim.label, BackgroundDim.entries.map { it.label to it }, changed = settings.backgroundDim != Defaults.backgroundDim) { settings.backgroundDim = it }
+    }
+    item {
+        SpicyPicker("Accent", settings.accent.label, AccentStyle.entries.map { it.label to it }, changed = settings.accent != Defaults.accent) { settings.accent = it }
+    }
+    item {
+        SpicyPicker("Power", settings.powerMode.name, PowerMode.entries.map { it.name to it }, changed = settings.powerMode != Defaults.powerMode) { settings.powerMode = it }
     }
 }
+
+private fun ScalingLazyListScope.controlRows(settings: WearSettings) {
+    item { DelayStepper(settings) }
+    item { SpicyToggleRow("Song name at the start", settings.songStrip, changed = settings.songStrip != Defaults.songStrip) { settings.songStrip = it } }
+    item { SpicyToggleRow("Next song at the end", settings.nextStrip, changed = settings.nextStrip != Defaults.nextStrip) { settings.nextStrip = it } }
+    item { SpicyToggleRow("Tap to seek", settings.tapToSeek, changed = settings.tapToSeek != Defaults.tapToSeek) { settings.tapToSeek = it } }
+    item { SpicyToggleRow("Song on the watch face", settings.onWatchFace, changed = settings.onWatchFace != Defaults.onWatchFace) { settings.onWatchFace = it } }
+    item { SpicyToggleRow("Keep the screen on", settings.keepScreenOn, changed = settings.keepScreenOn != Defaults.keepScreenOn) { settings.keepScreenOn = it } }
+    item { SpicyToggleRow("Haptics", settings.haptics, changed = settings.haptics != Defaults.haptics) { settings.haptics = it } }
+    if (settings.haptics) item { HapticPreviewButton() }
+    item {
+        SpicyPlate {
+            GESTURES.forEachIndexed { i, (gesture, does) ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(SpicyInk.hairline))
+                Column(Modifier.fillMaxWidth().padding(vertical = 9.dp).semantics(mergeDescendants = true) {}) {
+                    Text(gesture, style = SpicyText.Caption.copy(color = SpicyInk.primary, fontWeight = FontWeight.Medium))
+                    Text(does, style = SpicyText.Footnote.copy(color = SpicyInk.secondary))
+                }
+            }
+        }
+    }
+}
+
+private fun ScalingLazyListScope.phoneRows(settings: WearSettings, state: WatchRepository.State, repository: WatchRepository) {
+    item { ConnectionCard(state) }
+    item { SpicyWideButton("Open on phone") { repository.command(WearCommandType.OPEN_ON_PHONE) } }
+    item { SpicyWideButton("Reload lyrics") { repository.askAgain() } }
+    // Only once a phone has sent a look: an older one has none.
+    if (settings.phoneHasLook) {
+        item {
+            SpicyToggleRow("Follow its settings", settings.sync.follows, changed = !settings.sync.follows) {
+                if (it) settings.followPhone() else settings.stopFollowingPhone()
+            }
+        }
+        val own = settings.sync.own.size
+        if (settings.sync.follows && own > 0) item {
+            SpicyWideButton(if (own == 1) "Undo the change made here" else "Undo $own changes made here") { settings.followPhone() }
+        }
+    }
+    item { PingButton(repository) }
+    if (BuildConfig.DEMO) item { CopyDiagnosticsButton(repository) }
+}
+
+private fun ScalingLazyListScope.aboutRows(settings: WearSettings, state: WatchRepository.State, repository: WatchRepository) {
+    WearNotices.version(state.phoneProtocol)?.let { notice -> item { PageNote("${notice.title}. ${notice.body}") } }
+    item { NowCard(state, repository) }
+    item { CreditNote(state) }
+    item { SourceNote(state) }
+    item { ResetButton(settings) }
+    // Test builds: a made-up song, to see the app without a phone.
+    if (BuildConfig.DEMO) {
+        item { SpicyWideButton("Play the demo song") { repository.startDemo() } }
+        item { SpicyWideButton("Demo without timing") { repository.startDemo(static = true) } }
+    }
+}
+
+@Composable
+private fun PageNote(text: String) = Text(
+    text,
+    style = SpicyText.Footnote.copy(color = SpicyInk.secondary, textAlign = TextAlign.Center),
+    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+)
 
 /** The lyric delay as a −/+ stepper: down as well as up, in 50 ms taps. */
 @Composable
 private fun DelayStepper(settings: WearSettings) {
     val ink = SpicyInk
-    SpicyRow(onClick = null) {
-        SpicyLabelValue("Lyrics delay", if (settings.delayMs == 0) "None" else "${if (settings.delayMs > 0) "+" else ""}${settings.delayMs} ms")
-        SpicyStepButton(Glyphs.Minus, "Earlier") { settings.delayMs = (settings.delayMs - 50).coerceAtLeast(-1_000) }
-        Spacer(Modifier.width(6.dp))
-        SpicyStepButton(Glyphs.Plus, "Later") { settings.delayMs = (settings.delayMs + 50).coerceAtMost(1_000) }
-    }
-}
-
-/** Filters the settings by name; tapping it brings up the watch's keyboard or voice input. */
-@Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
-    val ink = SpicyInk
-    SpicyRow(onClick = null) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = ink.secondary, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        BasicTextField(
-            value = query,
-            onValueChange = onChange,
-            singleLine = true,
-            textStyle = SpicyText.Body.copy(color = ink.primary, fontSize = 13.5.sp),
-            cursorBrush = SolidColor(ink.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.weight(1f).semantics { contentDescription = "Search settings" },
-            decorationBox = { field ->
-                if (query.isEmpty()) Text("Search settings", style = SpicyText.Body.copy(color = ink.tertiary, fontSize = 13.5.sp))
-                field()
-            },
-        )
+    SpicyPlate {
+        Text("Lyrics delay", style = SpicyText.Caption.copy(color = ink.secondary, textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            SpicyStepButton(Glyphs.Minus, "Earlier") { settings.delayMs = (settings.delayMs - 50).coerceAtLeast(-1_000) }
+            Text(
+                if (settings.delayMs == 0) "None" else "${if (settings.delayMs > 0) "+" else "\u2212"}${kotlin.math.abs(settings.delayMs)} ms",
+                style = SpicyText.Body.copy(color = ink.primary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            SpicyStepButton(Glyphs.Plus, "Later") { settings.delayMs = (settings.delayMs + 50).coerceAtMost(1_000) }
+        }
     }
 }
 
@@ -391,9 +327,12 @@ private val GESTURES = listOf(
     "Tap elsewhere" to "Show the controls",
     "Long press" to "Settings",
     "Crown or drag" to "Read ahead or back",
-    "Swipe left" to "Song page; the crown is the volume there",
+    "Swipe left" to "Player; the crown is the volume there",
     "Swipe right" to "Close the app",
-    "Drag the ring" to "Move through the song",
+    "Hold play" to "Turn to move through the song",
+    "Drag the ring" to "The same, by the ring",
+    "Player, swipe up" to "Cover: tap twice to pause, push it to skip",
+    "Player, swipe down" to "Search, queue and more",
     "Tap the times" to "Time left or song length",
 )
 
@@ -426,7 +365,7 @@ private fun ResetButton(settings: WearSettings) {
 private fun PingButton(repository: WatchRepository) {
     val note by repository.pingNote.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        SpicyWideButton("Ping phone") { repository.pingByHand() }
+        SpicyWideButton("Test connection") { repository.pingByHand() }
         note?.let {
             Text(it, style = SpicyText.Footnote.copy(color = SpicyInk.secondary), modifier = Modifier.padding(bottom = 2.dp))
         }
@@ -445,7 +384,7 @@ private fun CopyDiagnosticsButton(repository: WatchRepository) {
         }
     }
     SpicyWideButton(if (copied) "Copied and logged" else "Copy diagnostics") {
-        val report = Diagnostics.report(repository)
+        val report = Diagnostics.report(repository, WearSettings.of(context))
         Log.i("SpicyWear", report)
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Spicy Lyrics watch", report))
         copied = true
@@ -466,7 +405,7 @@ private fun NowCard(state: WatchRepository.State, repository: WatchRepository) {
     SpicyPlate {
         rows.forEachIndexed { i, (label, value) ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(SpicyInk.hairline))
-            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = SpicyText.Footnote.copy(color = SpicyInk.secondary), modifier = Modifier.weight(1f))
                 Text(
                     value,
@@ -572,14 +511,11 @@ private fun Preview(settings: WearSettings, lyrics: WearLyrics?) {
     val active = lines.getOrNull(middle) ?: "Midnight city, don't you let me go"
     val before = lines.getOrNull(middle - 1) ?: "Waiting in a car"
     val after = lines.getOrNull(middle + 1) ?: "Every light a promise"
-    val font = when (settings.font) {
-        FontChoice.Bundled -> LyricsFont
-        FontChoice.System -> FontFamily.Default
-    }
+    val font = lyricsFontFamily(settings)
     Box(
         Modifier
             .fillMaxWidth()
-            .height(104.dp)
+            .height(116.dp)
             .clip(RowShape)
             .background(Color.Black.copy(alpha = 0.4f))
             .border(1.dp, SpicyInk.hairlineStrong, RowShape)
@@ -649,11 +585,11 @@ private fun ConnectionCard(state: WatchRepository.State) {
         else -> "No phone yet" to "Install the phone app from the same build as this watch app, open it, and let it see what's playing."
     }
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 6.dp),
+        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = SpicyText.Body.copy(color = SpicyInk.primary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium))
-        Spacer(Modifier.height(2.dp))
+        Text(title, style = SpicyText.Body.copy(color = SpicyInk.primary, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+        Spacer(Modifier.height(4.dp))
         Text(body, style = SpicyText.Footnote.copy(color = SpicyInk.secondary, textAlign = TextAlign.Center))
     }
 }

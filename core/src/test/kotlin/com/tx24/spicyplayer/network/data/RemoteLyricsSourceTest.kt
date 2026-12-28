@@ -6,6 +6,7 @@ import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -509,6 +510,78 @@ class RemoteLyricsSourceTest {
 
         assertTrue(result is RemoteLyricsResolution.NotFound)
         assertEquals(listOf("source"), calls)
+    }
+
+    @Test
+    fun `a source that is down rests a minute, longer each time, until it answers`() = runBlocking {
+        val calls = mutableListOf<String>()
+        var answer: ProviderResult = ProviderResult.Unavailable(ProviderFailureCategory.TIMEOUT, "timed out")
+        val tracker = ProviderCooldownTracker()
+        val flaky = object : RemoteLyricsProvider {
+            override val descriptor = descriptor("flaky", 10)
+            override suspend fun fetch(request: LyricsLookupRequest): ProviderResult = answer.also { calls += "flaky" }
+        }
+        val source = RemoteLyricsSource(setOf(flaky, provider("other", 20, result = ProviderResult.Hit(plain("lyrics")))), tracker)
+        var now = Instant.parse("2026-12-28T09:00:00Z")
+        suspend fun asked(afterSeconds: Long): Boolean {
+            now = now.plusSeconds(afterSeconds)
+            val before = calls.size
+            source.resolveLyrics(request, now = now)
+            return calls.size > before
+        }
+
+        assertTrue(asked(0))
+        assertEquals(false, asked(59))
+        assertTrue(asked(2))
+        // Down twice in a row: two minutes.
+        assertEquals(false, asked(61))
+        // Someone asked for it.
+        tracker.retryDown()
+        answer = ProviderResult.Miss
+        assertTrue(asked(1))
+        assertTrue(asked(1))
+        // Its answer started the count over.
+        answer = ProviderResult.Unavailable(ProviderFailureCategory.SERVER, "HTTP 503")
+        assertTrue(asked(1))
+        assertEquals(false, asked(59))
+        assertTrue(asked(2))
+    }
+
+    @Test
+    fun `with no source answering it is the network, and nothing rests`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val down = ProviderResult.Unavailable(ProviderFailureCategory.NETWORK, "no route")
+        val source = source(provider("one", 10, calls, down), provider("two", 20, calls, down))
+        repeat(2) { source.resolveLyrics(request) }
+        assertEquals(listOf("one", "one", "two", "two"), calls.sorted())
+    }
+
+    @Test
+    fun `asking for a source that is down leaves one that limits its callers alone`() {
+        val now = Instant.parse("2026-12-28T09:00:00Z")
+        val tracker = ProviderCooldownTracker()
+        tracker.record("limited", now.plusSeconds(60))
+        // This one was down before it asked to be left alone for an hour.
+        tracker.down("both", now)
+        tracker.record("both", now.plusSeconds(3_600))
+        tracker.down("down", now)
+        tracker.retryDown()
+        assertEquals(setOf("limited", "both"), tracker.activeDeadlines(now).keys)
+    }
+
+    @Test
+    fun `a source that is down rests from when it failed, not from when the song was asked for`() = runBlocking {
+        val now = Instant.parse("2026-12-28T09:00:00Z")
+        val tracker = ProviderCooldownTracker()
+        val slow = object : RemoteLyricsProvider {
+            override val descriptor = descriptor("slow", 10)
+            override suspend fun fetch(request: LyricsLookupRequest): ProviderResult {
+                delay(200)
+                return ProviderResult.Unavailable(ProviderFailureCategory.TIMEOUT, "timed out")
+            }
+        }
+        RemoteLyricsSource(setOf(slow, provider("other", 20, result = ProviderResult.Miss)), tracker).resolveLyrics(request, now = now)
+        assertTrue(tracker.retryAt("slow", now)!! >= now.plusMillis(60_150))
     }
 
     @Test

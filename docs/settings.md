@@ -26,6 +26,12 @@ The settings screen lives in `ui/settings/`; its controls in `ui/components/Sett
 4. **Search matches rows by their label and description automatically.** When shortening an existing description, retain its old text in `searchDescription` so old searches still find the row. Anything else (a card, a note) needs wrapping in `Searchable(...)`, or search won't find it. A page's first rows go without a section title, because the page header already names them. Later groups on the same page go in `SettingsSection("Title")`.
 5. **Keep the placeholder honest.** If a page gains or loses several rows, update its row count in `PageSkeleton`. If the first page's summary for that group should mention the new setting, update it too.
 6. **Don't repeat what the lyrics screen already has.** For example, romanize is a button there.
+7. **Check what a reset does to it.** "Reset all settings" (Advanced → Backup) puts back whatever `SettingsBackup.RESET` lists: whole stores, except the keys named there. A setting in a listed store is reset without doing anything. Something a person made or gave rather than set (a key, a font, an added source, a choice for one song, consent) belongs among the exceptions. The row asks for a second tap.
+
+## Song changes and scrolling
+
+- **Smooth Scrolling** (`ui.smoothScrolling`, on by default; the watch has its own, `smooth_scrolling`): the view moves on a critically damped spring that keeps its speed from line to line. Off, the phone glides on the older curve and the watch cuts to the line. It gives way to reduced motion and to animations set to None.
+- **Playing On** (`ui.showPlayingOn`, on by default, on Now Playing): the line under the artists with the device the music plays on. It shows only when there is a device to name, never "this phone". A tap opens the system's output picker.
 
 ## Romanization & Translation
 
@@ -39,4 +45,6 @@ Settings backups include the `ui`, `lyrics_sources`, `translation` and `song_lan
 
 ## Watch
 
-Settings → Device → Watch (`WatchPage.kt`) opens on a status card instead of a row, wrapped in `Searchable` with the words people look for. It draws `WearBridge.state`; its wording is in `WatchStatusText.kt`, plain Kotlin with tests, and the row on Device and the debug info take theirs from there too. A new state needs a `WatchStatus`, its words there, and its colour and action in the card. On or off and Romanize live in the `wear_bridge` store, which stays on the device and out of settings backups, as does the last watch seen.
+Settings → Watch (`WatchPage.kt`) opens on a status card instead of a row until a watch is connected (from then on the preview below says so), wrapped in `Searchable` with the words people look for. It draws `WearBridge.state`; its wording is in `WatchStatusText.kt`, plain Kotlin with tests, and the row on the first page and the debug info take theirs from there too. A new state needs a `WatchStatus`, its words, what it offers (`WatchStatusText.actions`, the first one being what gets the watch further) and, if it's a step in setting the watch up, its `WatchStep` there, and its colour in the card. On or off lives in the `wear_bridge` store, which stays on the device and out of settings backups, as does the last watch seen.
+
+Under it (`WatchLookRows.kt`) is a preview of the watch's screen and the watch's own settings, as the watch last told them. Rows here have a label and no description: the preview shows what they do. A setting both apps share is a `LookSetting` in `:wearproto` (`WatchLook.kt`), whose key is the watch's own preference key: add it to `LookSettings.all`, use it for the property in the watch's `WearSettings` (`by look(...)`), and give it a row here. Choices are kept with their times in the `wear_look` store, on the device. If one of the phone's own settings should suggest a value for the watch, read it in `PhoneLookDefaults` and add its key to `KEYS`, so a change to it is sent.

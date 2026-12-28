@@ -56,7 +56,7 @@ Then play a song in your music app and switch back. You can replay these screens
 
 ### Why notification access
 
-Android only shares what's playing in other apps (their "media session") with apps that have notification access. Spicy Lyrics Mobile uses the access for that and nothing else: it reads the song's title, artist, album, cover and position, and uses the session's play, pause, skip and seek controls. It doesn't read the text of your other notifications. You can turn the access off any time in Android's settings. The app then asks for it again when you open it.
+Android only shares what's playing in other apps (their "media session") with apps that have notification access. Spicy Lyrics Mobile uses the access for that and nothing else: it reads the song's title, artist, album, cover and position, and uses the session's play, pause, skip and seek controls. When the music plays somewhere else, on a laptop or a speaker, it also reads that device's name from the player's own media notification, to show it under the artist. It doesn't read any other notification. You can turn the access off any time in Android's settings. The app then asks for it again when you open it.
 
 ### If the switch is greyed out ("Restricted setting")
 

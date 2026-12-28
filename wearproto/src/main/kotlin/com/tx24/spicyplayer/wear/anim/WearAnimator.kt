@@ -2,7 +2,9 @@ package com.tx24.spicyplayer.wear.anim
 
 import com.tx24.spicyplayer.lyrics.spicy.animation.BloomMotion
 import com.tx24.spicyplayer.lyrics.spicy.animation.BezierEase
+import com.tx24.spicyplayer.lyrics.spicy.animation.DotWave
 import com.tx24.spicyplayer.lyrics.spicy.animation.Ease
+import com.tx24.spicyplayer.lyrics.spicy.animation.SpringMotion
 
 import kotlin.math.abs
 import kotlin.math.exp
@@ -12,7 +14,10 @@ import kotlin.math.roundToLong
 /** Where a word, a dot or a whole line is in its own singing. */
 enum class ElementState { NotSung, Active, Sung }
 
-/** How much of the motion the watch draws: all of it, all but the halos, or none. */
+/**
+ * How much of the motion the watch draws: all of it, all but the halos, or none. With none, words
+ * still fill and lines still fade, since switching them on and off flickers; nothing moves or grows.
+ */
 enum class Motion { Full, Lite, None }
 
 /** Which of the phone's renderers the watch follows. */
@@ -56,17 +61,27 @@ class AnimLine(
     val dots: List<AnimSpan> = emptyList(),
     /** Timed only as a whole line, so it fills top to bottom instead of word by word. */
     val lineTimed: Boolean = false,
-    /** Where each word sits, for Bloom. Empty when the line has no measured words. */
-    val geometry: List<AnimWordGeometry> = emptyList(),
+    geometry: List<AnimWordGeometry> = emptyList(),
     /** Background vocals are quieter than the line they sit under. */
     val background: Boolean = false,
     /** Per word: true when it is glued to the word before (a syllable of the same word). */
     val attached: List<Boolean> = emptyList(),
     /** Per word: its text, to tell hyphens, slashes and unspaced scripts that start a new word. */
     val text: List<String> = emptyList(),
+    /** Measures the geometry the first time the line is animated, for a song whose far lines may never be. */
+    measureGeometry: () -> List<AnimWordGeometry> = { geometry },
 ) {
+    /** Where each word sits, for Bloom. Empty when the line has no measured words. */
+    val geometry: List<AnimWordGeometry> by lazy(measureGeometry)
+
     /** Bloom's fixed working of the line, built the first time it's animated. */
     internal val bloomPlan by lazy { BloomPlan(this) }
+
+    /** The words as Spring sweeps them: each done by the time a later one starts. */
+    internal val sweeps: List<AnimSpan> by lazy {
+        val ends = SpringMotion.sweepEnds(LongArray(words.size) { words[it].startMs }, LongArray(words.size) { words[it].endMs })
+        words.mapIndexed { i, word -> AnimSpan(word.startMs, ends[i]) }
+    }
 }
 
 /** One word's pose for a frame. */
@@ -83,7 +98,11 @@ class WordPose(
      * and glow. Empty for a word drawn whole.
      */
     val letters: List<LetterPose> = emptyList(),
-)
+) {
+    /** At its place and full size with no halo, so it can be drawn along with the rest of its line. */
+    val still: Boolean
+        get() = letters.isEmpty() && abs(scale - 1f) < 0.004f && abs(lift) < 0.003f && glow < 0.02f
+}
 
 /** One letter of a held word: fill, swell, sideways push (em) and glow. */
 class LetterPose(
@@ -169,69 +188,12 @@ class WearAnimator {
         } else {
             positionMs
         }
-        if (motion == Motion.None) return nonePoses(lines, position, out)
         val dt = deltaSeconds.coerceIn(0f, MAX_STEP_S)
         return if (style == AnimStyle.Bloom) {
             bloomPoses(lines, position, motion, textPx, fadePrevious, out)
         } else {
             springPoses(lines, position, dt, motion, out)
         }
-    }
-
-    /**
-     * No motion at all: every element sits at its state's own pose, with nothing eased, lifted
-     * or glowing. Words and whole lines simply light as their time comes.
-     */
-    private fun nonePoses(
-        lines: List<AnimLine>,
-        positionMs: Long,
-        out: MutableList<LinePose>?,
-    ): List<LinePose> {
-        val poses = out ?: ArrayList(lines.size)
-        poses.clear()
-        // Like Bloom's, only the rows near the song get real poses; the rest share one.
-        val focusRow = focusRowOf(lines, positionMs)
-        val far = farPose(-50f)
-        for (line in lines) {
-            if (focusRow != null && abs(line.row - focusRow) > ANIMATED_ROWS) {
-                poses += far
-                continue
-            }
-            val state = stateAt(positionMs, line.startMs, line.endMs)
-            val active = state == ElementState.Active
-            val rest = if (line.background) REST_BACKGROUND else REST_OPACITY
-            val words = if (line.words.isEmpty()) NO_WORDS else line.words.map { span ->
-                WordPose(
-                    fill = if (positionMs >= span.startMs) 100f else -50f,
-                    scale = 1f,
-                    lift = 0f,
-                    glow = 0f,
-                )
-            }
-            val dots = if (line.dots.isEmpty()) NO_DOTS else line.dots.map { span ->
-                DotPose(
-                    scale = 1f,
-                    lift = 0f,
-                    lit = if (positionMs >= span.endMs) 1f else if (positionMs >= span.startMs) 0.7f else 0.35f,
-                    glow = 0f,
-                )
-            }
-            poses += LinePose(
-                state = state,
-                opacity = if (line.dots.isNotEmpty()) (if (active) 1f else 0f) else if (active) 1f else rest,
-                scale = if (line.dots.isNotEmpty()) (if (active) 1f else 0f) else 1f,
-                blur = 0f,
-                fill = when {
-                    line.lineTimed && state == ElementState.Active -> -50f + 150f * progressAt(positionMs, line.startMs, line.endMs)
-                    state == ElementState.Sung -> 100f
-                    else -> -50f
-                },
-                glow = 0f,
-                words = words,
-                dots = dots,
-            )
-        }
-        return poses
     }
 
     // ── Bloom ──────────────────────────────────────────────────────────────────────────
@@ -301,16 +263,16 @@ class WearAnimator {
                 }
             }
             val scale = if (line.dots.isNotEmpty()) {
-                if (positionMs < line.startMs) 0f else bloomDotGroup(positionMs, line).scale
+                if (positionMs < line.startMs) 0f else if (motion == Motion.None) 1f else bloomDotGroup(positionMs, line).scale
             } else {
-                bloomLineScale(positionMs, line, state)
+                if (motion == Motion.None) 1f else bloomLineScale(positionMs, line, state)
             }
             var fill = -50f
             var glow = 0f
             var words: List<WordPose> = NO_WORDS
             var dots: List<DotPose> = NO_DOTS
             when {
-                line.dots.isNotEmpty() -> dots = bloomDots(line, positionMs)
+                line.dots.isNotEmpty() -> dots = bloomDots(line, positionMs, glows = motion != Motion.None)
                 line.lineTimed -> {
                     // Bloom lights a line-synced line whole while it's sung (there are no words
                     // to wipe by) and gives it no whole-line glow, as the phone's Bloom does.
@@ -435,7 +397,7 @@ class WearAnimator {
         return BloomMotion.dotGroup((positionMs - line.startMs).toDouble(), duration, closeMs = 0)
     }
 
-    private fun bloomDots(line: AnimLine, positionMs: Long): List<DotPose> {
+    private fun bloomDots(line: AnimLine, positionMs: Long, glows: Boolean): List<DotPose> {
         val duration = (line.endMs - line.startMs).coerceAtLeast(1L)
         val elapsed = (positionMs - line.startMs).toDouble()
         val count = line.dots.size
@@ -444,7 +406,8 @@ class WearAnimator {
         val group = BloomMotion.dotGroup(elapsed, duration, closeMs = 0)
         return line.dots.mapIndexed { index, _ ->
             val lit = BloomMotion.dotOpacity(elapsed, duration, index, count, closeMs = 0) * group.opacity
-            DotPose(scale = 1f, lift = 0f, lit = lit, glow = lit * 0.4f)
+            val wave = if (glows) DotWave.at(elapsed, index) else 0f
+            DotPose(scale = 1f + DotWave.GROW * wave, lift = 0f, lit = lit, glow = if (glows) lit * (0.4f + 0.6f * wave) else 0f)
         }
     }
 
@@ -496,8 +459,8 @@ class WearAnimator {
                 state = state,
                 opacity = opacityAt(index, line, state, dt),
                 scale = when {
-                    line.dots.isNotEmpty() -> dotsScale(index, line, active, positionMs, dt)
-                    line.lineTimed -> lineScale(index, active, dt)
+                    line.dots.isNotEmpty() -> if (motion == Motion.None) 1f else dotsScale(index, line, active, positionMs, dt)
+                    line.lineTimed && motion != Motion.None -> lineScale(index, active, dt)
                     else -> 1f
                 },
                 blur = if (active || motion != Motion.Full || activeRow < 0) 0f
@@ -568,7 +531,7 @@ class WearAnimator {
         if (line.words.isEmpty()) return NO_WORDS
         if (motion == Motion.None) {
             // No motion at all: each word simply lights as its own time comes.
-            return line.words.map { span ->
+            return line.sweeps.map { span ->
                 WordPose(UNSUNG_FILL + FILL_RANGE * progressAt(positionMs, span.startMs, span.endMs), 1f, 0f, 0f)
             }
         }
@@ -576,7 +539,7 @@ class WearAnimator {
             ElementState.Active -> {
                 settledPoses.remove(index)
                 restPoses.remove(index)
-                line.words.mapIndexed { word, span -> liveWord(index, word, span, positionMs, dt) }
+                line.sweeps.mapIndexed { word, span -> liveWord(index, word, span, positionMs, dt) }
             }
             ElementState.Sung -> {
                 restPoses.remove(index)
@@ -657,7 +620,14 @@ class WearAnimator {
                 springs.lift.setGoal(DOT_LIFT_SPLINE.at(at))
                 springs.lit.setGoal(DOT_LIT_SPLINE.at(at))
                 springs.glow.setGoal(DOT_GLOW_SPLINE.at(at))
-                DotPose(springs.scale.step(dt), springs.lift.step(dt), springs.lit.step(dt), springs.glow.step(dt))
+                val wave = DotWave.at((positionMs - line.startMs).toDouble(), dot)
+                val lit = springs.lit.step(dt)
+                DotPose(
+                    scale = springs.scale.step(dt) * (1f + DotWave.GROW * wave),
+                    lift = springs.lift.step(dt),
+                    lit = lit,
+                    glow = (springs.glow.step(dt) * (0.4f + 0.6f * wave)).coerceIn(0f, 1f),
+                )
             }
         }
     }
@@ -725,12 +695,12 @@ private class Tween(initial: Float) {
 private val NO_WORDS: List<WordPose> = emptyList()
 private val NO_DOTS: List<DotPose> = emptyList()
 
-/** A word at rest: a shade smaller than full size, and a hair low, as it waits to be sung. */
-private val RESTING_WORD = WordPose(-20f, 0.95f, 0.01f, 0f)
+/** A word at rest: where and how big the line's own text is, so a line starts without a jump. */
+private val RESTING_WORD = WordPose(-20f, SpringMotion.REST_SCALE, 0f, 0f)
 
-private const val SCALE_REST = 0.95f
+private const val SCALE_REST = SpringMotion.REST_SCALE
 private const val SCALE_SUNG = 1f
-private const val LIFT_REST = 0.01f
+private const val LIFT_REST = 0f
 private const val LIFT_SUNG = 0f
 private const val UNSUNG_FILL = -20f
 private const val SUNG_FILL = 100f
@@ -740,8 +710,8 @@ internal const val REST_OPACITY = 0.34f
 internal const val REST_BACKGROUND = 0.24f
 
 /** A word swells to this and settles back to full size; it rises a sixtieth of its size and back. */
-private val SCALE_SPLINE = Spline(0f to 0.95f, 0.7f to 1.0505f, 1f to 1f)
-private val LIFT_SPLINE = Spline(0f to 0.01f, 0.9f to -1f / 60f, 1f to 0f)
+private val SCALE_SPLINE = Spline(0f to SCALE_REST, SpringMotion.PEAK_AT to SpringMotion.PEAK_SCALE, 1f to 1f)
+private val LIFT_SPLINE = Spline(0f to LIFT_REST, 0.7f to -1f / 40f, 1f to 0f)
 private val GLOW_SPLINE = Spline(0f to 0f, 0.15f to 1f, 0.6f to 1f, 1f to 0f)
 private val DOT_SCALE_SPLINE = Spline(0f to 0.75f, 0.7f to 1.05f, 1f to 1f)
 private val DOT_LIFT_SPLINE = Spline(0f to 0f, 0.9f to -0.12f, 1f to 0f)
@@ -749,13 +719,14 @@ private val DOT_LIT_SPLINE = Spline(0f to 0.35f, 0.6f to 1f, 1f to 1f)
 private val DOT_GLOW_SPLINE = Spline(0f to 0f, 0.6f to 1f, 1f to 1f)
 private val LINE_GLOW_SPLINE = Spline(0f to 0f, 0.5f to 1f, 1f to 0f)
 
-// Spring tuning, in hertz and as a share of critical damping.
-private const val SCALE_FREQUENCY = 0.88f
-private const val SCALE_DAMPING = 0.64f
-private const val LIFT_FREQUENCY = 1.45f
-private const val LIFT_DAMPING = 0.4f
-private const val GLOW_FREQUENCY = 1.18f
-private const val GLOW_DAMPING = 0.56f
+// Spring tuning, in hertz and as a share of critical damping. Quick and near critically damped, so
+// a word's swell belongs to that word: slower and looser, it was still swinging three words on.
+private const val SCALE_FREQUENCY = 1.9f
+private const val SCALE_DAMPING = 0.85f
+private const val LIFT_FREQUENCY = 1.9f
+private const val LIFT_DAMPING = 0.8f
+private const val GLOW_FREQUENCY = 1.7f
+private const val GLOW_DAMPING = 0.85f
 private const val DOT_SCALE_FREQUENCY = 0.7f
 private const val DOT_SCALE_DAMPING = 0.6f
 private const val DOT_LIFT_FREQUENCY = 1.25f

@@ -21,18 +21,22 @@ class WatchDataService : WearableListenerService() {
         // Only a new song or new lyrics change what these show. A clock update every few seconds
         // used to rebuild both, which is a lot of work for a line that hasn't changed.
         var shownChanged = false
+        var clockChanged = false
         for (event in events) {
             if (event.type != DataEvent.TYPE_CHANGED) continue
             val path = event.dataItem.uri.path ?: continue
             val payload = DataMapItem.fromDataItem(event.dataItem).dataMap.getByteArray(WearPaths.KEY_PAYLOAD) ?: continue
             when (path) {
+                WearPaths.SETTINGS -> repository.takeLook(payload)
                 // The phone sends the same song again on every hello: only a new one is redrawn.
                 WearPaths.TRACK, WearPaths.LYRICS -> if (repository.cacheIfNew(path, payload)) shownChanged = true
                 WearPaths.CLOCK -> if (WearCodec.decodeClock(payload)?.supersedes(repository.cachedClock()) == true) {
                     repository.cache(WearPaths.CLOCK, payload)
+                    clockChanged = true
                 }
             }
         }
+        if (shownChanged || clockChanged) repository.cachedTrack()?.let { OngoingSong.refresh(this, it, repository.cachedClock()) }
         if (shownChanged && repository.cachedTrack() != null) {
             LyricsTileService.requestRefresh(this)
             NowPlayingComplicationService.requestRefresh(this)

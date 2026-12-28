@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.tx24.spicyplayer.wear.BuildConfig
 import com.tx24.spicyplayer.wear.anim.FrameStats
 import com.tx24.spicyplayer.wear.proto.WearProtocol
+import com.tx24.spicyplayer.wear.settings.WearSettings
 import java.util.concurrent.ConcurrentHashMap
 
 /** What the watch knows about its own running, for Settings, the frame probe and bug reports. */
@@ -17,10 +18,13 @@ internal object Diagnostics {
     /** The size of each payload last received from the phone, by path, in bytes. */
     val payloadBytes = ConcurrentHashMap<String, Int>()
 
+    /** How long the last song's words took to measure, and how many rows it has. */
+    @Volatile var measured = "none yet"
+
     fun quality(): String = if (qualityLevel == 0) "Full" else "Reduced, level $qualityLevel"
 
     /** The state in full as plain text, without names or IDs. */
-    fun report(repository: WatchRepository): String {
+    fun report(repository: WatchRepository, settings: WearSettings): String {
         val state = repository.state.value
         val sync = repository.sync
         val now = SystemClock.elapsedRealtime()
@@ -33,6 +37,12 @@ internal object Diagnostics {
             appendLine("Clock: " + (if (sync.measured) "measured, ${sync.bestRttMs} ms round trip" else "wall clock") +
                 repository.clockAgeMs(now)?.let { ", last ${it / 1_000} s ago" }.orEmpty())
             appendLine("Payloads: " + payloadBytes.entries.sortedBy { it.key }.joinToString { "${it.key} ${it.value} B" }.ifEmpty { "none yet" })
+            appendLine("Look: " + when {
+                !settings.phoneHasLook -> "none from the phone"
+                !settings.sync.follows -> "not following the phone"
+                else -> "from the phone, ${settings.sync.own.size} changed here" + if (settings.phoneFont.isNotEmpty()) ", with its font" else ""
+            })
+            appendLine("Measured: $measured")
             appendLine("Frames: ${frames.summary()}")
             append("Quality: ${quality()}, background $backdropFps fps")
         }

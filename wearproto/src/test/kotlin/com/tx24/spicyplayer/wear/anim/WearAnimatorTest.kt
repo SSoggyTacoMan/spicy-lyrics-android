@@ -100,6 +100,22 @@ class WearAnimatorTest {
         assertTrue("the dots have gone", after.opacity < 0.05f)
     }
 
+    @Test fun `with motion turned off a break's dots light and fade without growing`() {
+        val rows = listOf(break_(0, 10_000, 11_000))
+        for (style in AnimStyle.entries) {
+            val animator = WearAnimator()
+            var seen = 0
+            for (at in 9_800L..11_600L step 16L) {
+                val pose = animator.step(rows, at, 0.016f, Motion.None, style)[0]
+                if (pose.opacity <= 0.05f) continue
+                seen++
+                assertEquals("$style at $at", 1f, pose.scale, 0f)
+                pose.dots.forEach { assertEquals("$style at $at", 0f, it.glow, 0f) }
+            }
+            assertTrue("$style shows its dots", seen > 20)
+        }
+    }
+
     @Test fun `going back over a sung line starts it over`() {
         val rows = listOf(line(0, 10_000, 12_000, word(10_000, 12_000)))
         val animator = WearAnimator()
@@ -108,27 +124,63 @@ class WearAnimatorTest {
 
         val back = animator.playFor(rows, 1_000, 1)[0].words[0]
         assertEquals(-20f, back.fill, 0.001f)
-        assertEquals(0.95f, back.scale, 0.01f)
+        assertEquals(1f, back.scale, 0.01f)
     }
 
-    @Test fun `with motion turned off, a word lights in place`() {
+    @Test fun `words that run on under the next still fill one at a time`() {
+        val rows = listOf(line(0, 0, 3_000, word(0, 3_000), word(1_000, 3_000), word(2_000, 3_000)))
+        for (motion in listOf(Motion.Full, Motion.None)) {
+            val animator = WearAnimator()
+            for (at in 0L..3_000L step 16L) {
+                val filling = animator.step(rows, at, 0.016f, motion)[0].words.count { it.fill > -20f && it.fill < 100f }
+                assertTrue("$motion at $at: $filling words filling", filling <= 1)
+            }
+        }
+    }
+
+    @Test fun `a word's swell is over by the time the line has moved on`() {
+        val rows = listOf(line(0, 0, 1_200, *Array(4) { word(it * 300L, it * 300L + 300L) }))
+        val animator = WearAnimator()
+        for (at in 0L..1_900L step 16L) {
+            val poses = animator.step(rows, at, 0.016f, Motion.Full)[0].words
+            assertTrue("at $at", poses.count { it.scale > 1.015f } <= 2)
+        }
+        assertTrue(animator.step(rows, 1_900, 0.016f, Motion.Full)[0].words.all { it.still })
+    }
+
+    @Test fun `with motion turned off, a word fills in place`() {
         val rows = listOf(line(0, 0, 2_000, word(0, 1_000)), line(1, 5_000, 6_000, word(5_000, 5_500)))
         val animator = WearAnimator()
         val before = animator.playFor(rows, 500, 4, Motion.None)[0].words[0]
         assertEquals(1f, before.scale, 0f)
         assertEquals(0f, before.lift, 0f)
         assertEquals(0f, before.glow, 0f)
-        // No sweep: the word is lit whole the moment its time comes, not part-way through.
-        assertEquals(100f, before.fill, 0f)
+        // Half sung, half filled: lit whole at once, every word would flash.
+        assertEquals(40f, before.fill, 5f)
         // A word still to come stays dark.
-        assertEquals(-50f, animator.playFor(rows, 500, 4, Motion.None)[1].words[0].fill, 0f)
-        // A line does not fade or grow either: full while sung, at rest the rest of the time.
-        assertEquals(1f, animator.playFor(rows, 500, 4, Motion.None)[0].opacity, 0f)
+        assertTrue(animator.playFor(rows, 500, 4, Motion.None)[1].words[0].fill <= -20f)
+        assertEquals(1f, animator.playFor(rows, 500, 60, Motion.None)[0].opacity, 0.01f)
         assertEquals(1f, animator.playFor(rows, 500, 4, Motion.None)[0].scale, 0f)
-        val later = animator.playFor(rows, 3_000, 4, Motion.None)[0]
+        val later = animator.playFor(rows, 3_000, 60, Motion.None)[0]
         assertEquals(ElementState.Sung, later.state)
-        assertTrue("opacity ${later.opacity}", later.opacity < 0.5f)
+        assertTrue("opacity ${later.opacity}", later.opacity < 0.6f)
         assertEquals(1f, later.scale, 0f)
+    }
+
+    @Test fun `with motion turned off nothing switches in a frame`() {
+        val rows = listOf(line(0, 0, 2_000, word(0, 1_000), word(1_000, 2_000)), line(1, 2_000, 4_000, word(2_000, 4_000)))
+        for (style in AnimStyle.entries) {
+            val animator = WearAnimator()
+            var last: List<LinePose>? = null
+            for (at in 0L..5_000L step 16L) {
+                val poses = animator.step(rows, at, 0.016f, Motion.None, style).toList()
+                last?.forEachIndexed { i, before ->
+                    assertTrue("$style line $i at $at", kotlin.math.abs(poses[i].opacity - before.opacity) < 0.15f)
+                    before.words.forEachIndexed { w, word -> assertTrue("$style word $w at $at", kotlin.math.abs(poses[i].words[w].fill - word.fill) < 15f) }
+                }
+                last = poses
+            }
+        }
     }
 
     @Test fun `the pose list is reused when one is given`() {

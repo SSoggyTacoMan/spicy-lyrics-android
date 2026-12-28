@@ -41,6 +41,15 @@ class SettingsBackupStore(private val context: Context) {
         }
     }
 
+    /** Puts every setting back to how it came, but for what [SettingsBackup.RESET] and [kept] leave alone. */
+    fun reset() {
+        for ((name, stays) in SettingsBackup.RESET) {
+            val prefs = prefs(name)
+            val kept = kept(name) + stays
+            prefs.edit().apply { prefs.all.keys.filter { it !in kept }.forEach(::remove) }.commit()
+        }
+    }
+
     /**
      * The type [store] reads each key as: the settings' own for `ui`, a fixed one for the stores
      * that hold one kind of value, else whatever this install already has saved there.

@@ -48,29 +48,36 @@ class RippleScrollTest {
         assertTrue("mid=$mid", mid > RippleScroll.MIN_MS && mid < RippleScroll.MAX_MS)
     }
 
-    @Test fun `spring glides the whole column at once, longer the further it goes`() {
+    @Test fun `spring glides the whole column at once and never overshoots`() {
         val ripple = RippleScroll()
         ripple.jump(0f)
-        // 144 px of a 56 px line's lyrics: 12 frames of 60, 200 ms.
-        ripple.glide(0f, 144f, targetRow = 1, nowMs = 0, scale = 1f)
+        ripple.glide(0f, 144f, targetRow = 1, nowMs = 0)
         assertEquals(ripple.offset(1, 100), ripple.offset(6, 100), 0.01f)
-        // Front-loaded: most of the way by half time.
-        assertTrue("${ripple.offset(1, 100)}", ripple.offset(1, 100) > 0.75f * 144f)
-        assertFalse(ripple.settled(150))
-        assertTrue(ripple.settled(200))
-        assertEquals(144f, ripple.offset(3, 200), 0.01f)
+        var last = 0f
+        for (at in 0L..1_200L step 16L) {
+            val value = ripple.offset(1, at)
+            assertTrue("at $at: $value", value >= last && value <= 144f)
+            last = value
+        }
+        assertTrue("most of the way by 400 ms: ${ripple.offset(1, 400)}", ripple.offset(1, 400) > 0.8f * 144f)
+        assertTrue(ripple.settled(RippleScroll.GLIDE_MS.toLong()))
+        // What is left when it counts as settled is under a pixel, so the end isn't a step.
+        assertTrue(144f - ripple.offset(1, RippleScroll.GLIDE_MS.toLong() - 1) < 0.5f)
     }
 
-    @Test fun `spring's glide is measured in the lyrics' own size and capped at a second and a half`() {
-        val half = RippleScroll().apply { jump(0f); glide(0f, 72f, 1, 0, scale = 0.5f) }
-        assertTrue(!half.settled(199) && half.settled(200))
-        val far = RippleScroll().apply { jump(0f); glide(0f, 100_000f, 1, 0, scale = 1f) }
-        assertTrue(!far.settled(1_499) && far.settled(1_500))
+    @Test fun `a new line keeps the speed the column had`() {
+        val ripple = RippleScroll()
+        ripple.jump(0f)
+        ripple.glide(0f, 100f, targetRow = 1, nowMs = 0)
+        val before = ripple.offset(1, 200) - ripple.offset(1, 190)
+        ripple.glide(ripple.offset(1, 200), 200f, targetRow = 2, nowMs = 200)
+        val after = ripple.offset(2, 210) - ripple.offset(2, 200)
+        assertTrue("before=$before after=$after", after >= before * 0.95f)
     }
 
     @Test fun `a ripple after a glide ripples again`() {
         val ripple = RippleScroll()
-        ripple.glide(0f, 100f, 1, 0, 1f)
+        ripple.glide(0f, 100f, 1, 0)
         ripple.start(100f, 200f, targetRow = 2, nowMs = 2_000, durationMs = 500f)
         assertTrue(ripple.offset(2, 2_100) > ripple.offset(5, 2_100))
     }

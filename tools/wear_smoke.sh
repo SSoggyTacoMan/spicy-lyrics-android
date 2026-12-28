@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Opens the debug watch app's demo on a booted Wear OS emulator or watch and fails if any screen
-# crashes it: the lyrics, the transport, the settings and the untimed page. Sends no input.
+# crashes it: the lyrics, the transport, the settings and the untimed page, or if a song leaves no
+# now-playing chip for the watch face. Sends no input.
 #
 #   tools/wear_smoke.sh <adb-serial> <wear-debug.apk> [out-dir]
 #
@@ -56,6 +57,25 @@ show() {
 }
 
 show lyrics com.tx24.spicyplayer.wear.DEMO
+# With a song on the screen, the watch face must have the chip that leads back to the lyrics.
+posted="$(retry "${A[@]}" shell dumpsys notification)"
+if [[ $posted != *"NotificationRecord("*"pkg=$PKG "* ]]; then
+  echo "ongoing: the watch app posted no now-playing chip" >&2
+  exit 1
+fi
+echo "ongoing: ok"
+show loading com.tx24.spicyplayer.wear.DEMO --es status loading
+show failed com.tx24.spicyplayer.wear.DEMO --es status failed
 show transport com.tx24.spicyplayer.wear.DEMO --es open transport
+show player com.tx24.spicyplayer.wear.DEMO --es open player
+show seek com.tx24.spicyplayer.wear.DEMO --es open seek
+show cover com.tx24.spicyplayer.wear.DEMO --es open cover
+show browse com.tx24.spicyplayer.wear.DEMO --es open browse
+show search com.tx24.spicyplayer.wear.DEMO --es open search
+show queue com.tx24.spicyplayer.wear.DEMO --es open queue
+show device com.tx24.spicyplayer.wear.DEMO --es open device
+show delay com.tx24.spicyplayer.wear.DEMO --es open delay
 show settings com.tx24.spicyplayer.wear.DEMO --es open settings
+show settings-text com.tx24.spicyplayer.wear.DEMO --es open settings/Text
+show settings-controls com.tx24.spicyplayer.wear.DEMO --es open settings/Controls
 show untimed com.tx24.spicyplayer.wear.DEMO_STATIC

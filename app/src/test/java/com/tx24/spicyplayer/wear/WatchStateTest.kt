@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.wear
 
+import com.tx24.spicyplayer.wear.proto.WearCommand
 import com.tx24.spicyplayer.wear.proto.WearProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +79,22 @@ class WatchStateTest {
     }
 
     @Test
+    fun `a closed app with the song on the watch face keeps it current, for a while`() {
+        val closed = state(hello(galaxy)).reduce(WatchEvent.Bye(galaxy.id, keepUntilMs = 100_000L))
+        assertFalse(closed.watchOpen)
+        assertTrue(closed.songWanted)
+        assertTrue(closed.queueNodes.isEmpty())
+        assertEquals(100_000L, closed.nextExpiryAtMs)
+        assertTrue(closed.reduce(WatchEvent.Expire(99_999L)).songWanted)
+        assertFalse(closed.reduce(WatchEvent.Expire(100_000L)).songWanted)
+        // Opened again it's just open, and a plain goodbye ends it.
+        val again = closed.reduce(hello(galaxy))
+        assertTrue(again.kept.isEmpty())
+        assertFalse(again.reduce(WatchEvent.Bye(galaxy.id)).songWanted)
+        assertFalse(closed.reduce(WatchEvent.Enabled(false)).songWanted)
+    }
+
+    @Test
     fun `switched off, nothing is open however often the watch asks`() {
         val off = state(found(listOf(galaxy), listOf(galaxy)), hello(galaxy), WatchEvent.Enabled(false))
         assertEquals(WatchStatus.Disabled, off.status)
@@ -112,6 +129,14 @@ class WatchStateTest {
     }
 
     @Test
+    fun `sending again clears a failed send, and only that`() {
+        val failed = state(hello(galaxy), WatchEvent.Failed(WatchError.SEND))
+        assertEquals(WatchStatus.Connected, failed.reduce(WatchEvent.Resending).status)
+        assertEquals(WatchStatus.Error, failed.reduce(WatchEvent.Resending).reduce(WatchEvent.Failed(WatchError.SEND)).status)
+        assertEquals(WatchError.QUERY, state(WatchEvent.Failed(WatchError.QUERY), WatchEvent.Resending).error)
+    }
+
+    @Test
     fun `a failed query is an error only when nothing else is known`() {
         assertEquals(WatchStatus.Error, state(WatchEvent.Checking, WatchEvent.Failed(WatchError.QUERY)).status)
         assertEquals(WatchStatus.Error, state(WatchEvent.Failed(WatchError.NO_DATA_LAYER)).status)
@@ -130,6 +155,19 @@ class WatchStateTest {
         assertFalse(state(hello(galaxy)).protocolDiffers)
         assertTrue(state(hello(galaxy, version = 0)).protocolDiffers)
         assertTrue(state(hello(galaxy, version = WearProtocol.VERSION + 1)).protocolDiffers)
+    }
+
+    @Test
+    fun `each open watch is sent what its own version reads`() {
+        val wants = WatchEvent.Hello(galaxy.id, WearProtocol.EXTRAS, 0L, 5_000L, WearCommand.WANTS_ENERGY)
+        val both = state(wants, hello(pixel, version = WearProtocol.EXTRAS - 1))
+        assertEquals(setOf(galaxy.id), both.extrasNodes)
+        assertTrue(both.wantsEnergy)
+        val left = both.reduce(WatchEvent.Bye(galaxy.id))
+        assertTrue(left.extrasNodes.isEmpty())
+        assertFalse(left.wantsEnergy)
+        assertTrue(both.reduce(WatchEvent.Expire(WearProtocol.OPEN_FOR_MS)).hellos.isEmpty())
+        assertTrue(both.reduce(WatchEvent.Enabled(false)).extrasNodes.isEmpty())
     }
 
     @Test

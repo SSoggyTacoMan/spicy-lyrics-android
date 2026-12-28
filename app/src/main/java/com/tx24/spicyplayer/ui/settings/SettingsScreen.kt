@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.ui.settings
 
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.rounded.History
 import com.tx24.spicyplayer.update.ChangelogState
@@ -162,6 +163,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import com.tx24.spicyplayer.wear.WearBridge
 
 /** A page of settings; one with a [parent] opens from a group card on that page instead of the first page. */
 internal enum class SettingsPage(
@@ -181,7 +183,7 @@ internal enum class SettingsPage(
     Sources("Sources"),
     Device("Device"),
     FloatingLyrics("Floating lyrics", parent = Device),
-    Watch("Watch", parent = Device),
+    Watch("Watch"),
     Advanced("Advanced"),
     /** Opened from the About card. */
     Changelog("Changelog", searchable = false),
@@ -559,7 +561,7 @@ private fun PageContent(
         SettingsPage.Sources -> SourcesContent(state, viewModel)
         SettingsPage.Device -> DeviceContent(settings)
         SettingsPage.FloatingLyrics -> FloatingLyricsContent(settings)
-        SettingsPage.Watch -> WatchContent()
+        SettingsPage.Watch -> WatchContent(state)
         SettingsPage.Advanced -> AdvancedContent(state, viewModel, updater, settings)
         SettingsPage.Changelog -> ChangelogContent(updater)
     }
@@ -652,7 +654,7 @@ private fun PageSkeleton(page: SettingsPage) {
         SettingsPage.FloatingLyrics -> SettingsSkeleton(rows = 8)
         SettingsPage.Watch -> {
             SettingsSkeleton(rows = 1, cards = true)
-            SettingsSkeleton(rows = 3)
+            SettingsSkeleton(rows = 9)
         }
         SettingsPage.Advanced -> SettingsSkeleton(rows = 10)
         SettingsPage.Changelog -> SettingsSkeleton(rows = 6, cards = true)
@@ -773,6 +775,11 @@ private fun HomeGroups(state: PlayerUiState, settings: AppSettings, updater: Upd
                 "haptics to the music".takeIf { settings.musicHaptics },
             ).joinToString(),
         ) { onOpen(SettingsPage.Device) }
+        GroupDivider()
+        val watch by WearBridge.state.collectAsState()
+        // Which watches there are isn't told, only asked.
+        LaunchedEffect(Unit) { WearBridge.refresh() }
+        GroupRow(Icons.Rounded.Watch, SettingsPage.Watch.title, WatchStatusText.summary(watch)) { onOpen(SettingsPage.Watch) }
         GroupDivider()
         GroupRow(Icons.Rounded.Tune, SettingsPage.Advanced.title, "Updates, cache and diagnostics") { onOpen(SettingsPage.Advanced) }
     }

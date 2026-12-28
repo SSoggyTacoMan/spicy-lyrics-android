@@ -59,8 +59,14 @@ object BackgroundMotionTuning {
     const val MAX_FRAME_STEP = 0.1f
 }
 
+/** How loud a song is along its length, 0 (its own quietest) to 1 (its loudest). */
+fun interface SongEnergy {
+    /** The energy at [t] seconds, unsmoothed; 0 outside the known span. */
+    fun energyAt(t: Float): Float
+}
+
 /** One track's analysis, flattened into arrays for per-frame lookups. */
-class TrackMotion(analysis: AudioAnalysis) {
+class TrackMotion(analysis: AudioAnalysis) : SongEnergy {
     /** Segment loudness envelope: three points per segment (start, peak, end). */
     private val envTime: DoubleArray
     private val envLoudness: FloatArray
@@ -103,8 +109,7 @@ class TrackMotion(analysis: AudioAnalysis) {
         loudDb = mid + half
     }
 
-    /** Energy 0..1 at [t] seconds, unsmoothed; 0 outside the analysed span. */
-    fun energyAt(t: Float): Float {
+    override fun energyAt(t: Float): Float {
         val db = (if (envTime.isNotEmpty()) envelopeAt(t.toDouble()) else sectionLoudnessAt(t.toDouble())) ?: return 0f
         return ((db - quietDb) / (loudDb - quietDb)).coerceIn(0f, 1f)
     }
@@ -188,7 +193,7 @@ class MotionClock {
     }
 
     /** Advances by [dtSeconds] at playback position [positionSeconds]; [track] is null with no analysis. */
-    fun step(dtSeconds: Float, positionSeconds: Float, playing: Boolean, track: TrackMotion?) {
+    fun step(dtSeconds: Float, positionSeconds: Float, playing: Boolean, track: SongEnergy?) {
         val t = BackgroundMotionTuning
         val dt = dtSeconds.coerceIn(0f, t.MAX_FRAME_STEP)
         play += ((if (playing) 1f else 0f) - play) * ease(dt, t.PLAY_EASE)
@@ -214,7 +219,7 @@ class MotionClock {
 /** What the background needs each frame to run the music-driven clock. */
 class MotionSource(
     /** The playing song's model, or null with no analysis for it. */
-    val track: () -> TrackMotion?,
+    val track: () -> SongEnergy?,
     /** The playback position in seconds. */
     val positionSeconds: () -> Float,
 )

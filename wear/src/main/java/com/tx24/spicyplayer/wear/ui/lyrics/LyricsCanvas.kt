@@ -6,6 +6,8 @@ import com.tx24.spicyplayer.wear.anim.WordPose
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.focusable
+import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,9 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp as lerpFloat
@@ -49,6 +51,7 @@ import com.tx24.spicyplayer.wear.anim.Motion
 import com.tx24.spicyplayer.wear.anim.QualityGovernor
 import com.tx24.spicyplayer.wear.anim.RippleScroll
 import com.tx24.spicyplayer.wear.proto.WearTimeline
+import com.tx24.spicyplayer.wear.settings.LookMetrics
 import com.tx24.spicyplayer.wear.settings.Alignment
 import com.tx24.spicyplayer.wear.settings.EffectLevel
 import com.tx24.spicyplayer.wear.settings.LineSpacing
@@ -80,18 +83,11 @@ import kotlin.math.abs
 internal fun LyricsCanvas(
     layout: LyricsLayout,
     timeline: WearTimeline,
-    fontSize: TextUnit,
     accent: Color,
     effectLevel: EffectLevel,
     motionStyle: MotionStyle,
     alignment: Alignment,
-    lineSpacing: LineSpacing,
-    lineWidth: LineWidth,
     linesShown: LinesShown,
-    interludeDots: Boolean,
-    romanization: RomanizationMode,
-    translation: TranslationMode,
-    backgroundVocals: Boolean,
     glow: Boolean,
     distanceBlur: Boolean,
     fadePrevious: Boolean,
@@ -106,6 +102,8 @@ internal fun LyricsCanvas(
     onLongPress: () -> Unit,
     /** False when another page has the crown (the song page turns it into phone volume). */
     rotaryActive: () -> Boolean = { true },
+    /** How far the song strips along the top and the foot are up, 0..1 each. */
+    strips: () -> Pair<Float, Float> = { 0f to 0f },
     modifier: Modifier = Modifier,
 ) {
     val metrics = LocalWatchMetrics.current
@@ -125,9 +123,6 @@ internal fun LyricsCanvas(
     val textWidth = with(density) { layout.columnPx.toFloat() }
     val haptic = LocalHapticFeedback.current
 
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-
     // Redraws whenever the frame ticks; the poses are read in the draw block, not composed.
     val version = remember { derivedStateOf { frame.posesVersion } }
 
@@ -138,7 +133,6 @@ internal fun LyricsCanvas(
     var flash by remember { mutableStateOf(-1 to 0L) }
     Canvas(
         modifier = modifier
-            .focusRequester(focus)
             .onSizeChanged {
                 frame.viewport = it.height.toFloat()
             }
@@ -152,6 +146,9 @@ internal fun LyricsCanvas(
                 }
                 true
             }
+            // The crown's turns go to whoever has the focus: this, whenever its page is up.
+            .requestFocusOnHierarchyActive()
+            .focusable()
             .pointerInput(layout) {
                 // Vertical only: a sideways swipe belongs to the pager, which is how the song page
                 // is reached. A drag here would otherwise swallow it.
@@ -204,8 +201,6 @@ internal fun LyricsCanvas(
             style = style,
             tint = tint,
             beside = linesShown.beside,
-            safeTop = with(density) { metrics.safeTopDp.dp.toPx() },
-            fadePx = with(density) { metrics.edgeFadeDp.dp.toPx() },
             distanceBlur = distanceBlur && frame.level < QualityGovernor.MAX_LEVEL,
             fadePrevious = fadePrevious,
             // The duet partner's line leans away from the other voice, as the phone's duet
@@ -214,13 +209,29 @@ internal fun LyricsCanvas(
                 Alignment.End -> -textWidth * DUET_INSET
                 else -> textWidth * DUET_INSET
             },
-            browsing = frame.browsing,
             metrics = metrics,
             flashRow = flash.first,
             flash = 1f - ((frame.nowMs - flash.second) / FLASH_MS.toFloat()).coerceIn(0f, 1f),
         )
+        // The words melt away under the clock and into the rim, row by row of pixels, so a tall
+        // line scrolling out never runs into the time. Needs its own layer (see WearApp).
+        drawRect(RIM_FADE, blendMode = BlendMode.DstIn)
+        val (top, foot) = strips()
+        if (top > 0f || foot > 0f) drawRect(stripFade(top, foot), blendMode = BlendMode.DstIn)
     }
 }
+
+/** What's left of the words with a strip up along the top or the foot: none behind it, all of them past it. */
+private fun stripFade(top: Float, foot: Float) = Brush.verticalGradient(
+    STRIP_EDGE to Color.Black.copy(alpha = 1f - top),
+    STRIP_CLEAR to Color.Black,
+    1f - STRIP_CLEAR to Color.Black,
+    1f - STRIP_EDGE to Color.Black.copy(alpha = 1f - foot),
+)
+
+/** Just past a strip's inner edge, and where the words are whole again, as shares of the screen's height. */
+private const val STRIP_EDGE = 0.225f
+private const val STRIP_CLEAR = 0.285f
 
 /** How long a tapped line stays lit, and the plate's room around it. */
 private const val FLASH_MS = 450L
@@ -244,64 +255,67 @@ private fun DrawScope.drawRows(
     tint: Color,
     /** How many lines either side of the song are drawn with it. */
     beside: Int,
-    safeTop: Float,
-    fadePx: Float,
     distanceBlur: Boolean,
     fadePrevious: Boolean,
     /** How far the duet partner's line leans to one side, signed for the alignment. */
     duetInset: Float,
-    /** The lyrics are being scrolled by hand, so the song's row may not be the one on screen. */
-    browsing: Boolean,
     metrics: WatchMetrics,
     flashRow: Int,
     /** 1 just after a tap, fading to 0. */
     flash: Float,
 ) {
-    // Where every row lands on the screen, and which one the eye is on. The song's own row wins
-    // over the nearest pixel, so a long instrumental doesn't drift to a neighbour.
-    var focusRow = -1
-    val activeIndex = poses.indexOfFirst { it.state == ElementState.Active }
-    if (!browsing && activeIndex >= 0) focusRow = layout.animRows.getOrNull(activeIndex)?.row ?: -1
+    if (layout.rows.isEmpty()) return
+    // Where every row lands on the screen; each has its own offset while the column ripples into place.
     for (row in layout.rows) {
-        // Each row has its own offset while the column ripples into place.
         centres[row.index] = focusY - scroll.offset(row.index, nowMs) + layout.tops[row.index] +
             (row.heightPx - row.gapPx) / 2f
     }
-    if (browsing || focusRow !in layout.rows.indices) {
-        var nearest = Float.MAX_VALUE
-        for (row in layout.rows) {
-            val distance = abs(centres[row.index] - focusY)
-            if (distance < nearest) {
-                nearest = distance
-                focusRow = row.index
-            }
+    fun eyeOf(index: Int) = centres[index] + layout.rows[index].eyePx
+    // Which row the eye is on, with how far it is into the next: 3.5 is halfway from row 3 to 4.
+    val under = layout.rows.indices.firstOrNull { eyeOf(it) > focusY } ?: layout.rows.size
+    val focusAt = when (under) {
+        0 -> 0f
+        layout.rows.size -> layout.rows.lastIndex.toFloat()
+        else -> {
+            val above = eyeOf(under - 1)
+            under - 1 + (focusY - above) / (eyeOf(under) - above).coerceAtLeast(1f)
         }
     }
-    if (focusRow !in layout.rows.indices) return
     val radius = size.minDimension / 2f
-    // How far apart rows sit, for the continuous grow/fade: the focus row's own pitch.
-    val focusEntry = layout.rows.getOrNull(focusRow)
-    val pitch = maxOf((focusEntry?.heightPx ?: 60f), 24f)
+    // How many breaks stand between the song and the row being drawn. Dots are no words to read, so
+    // a line past them comes in as if they weren't there, and the screen says the song goes on. One
+    // that's over counts the same way, so the line before it doesn't leave a hole.
+    var breaks = 0f
+    var behind = layout.rows.sumOf { if (it is LyricsLayout.Break) (focusAt - it.index).coerceIn(0f, 1f).toDouble() else 0.0 }.toFloat()
     for (row in layout.rows) {
-        if (abs(row.index - focusRow) > beside) continue
+        // Everything about a line beside the song follows how many rows away the eye is, as a
+        // fraction, so it grows, brightens, comes in and goes out with the scroll, never in a frame.
+        val away = abs(row.index - focusAt)
+        val shown = (beside + 1 - away + breaks + behind).coerceIn(0f, 1f)
+        if (row is LyricsLayout.Break) {
+            breaks += (row.index - focusAt + 1f).coerceIn(0f, 1f)
+            behind -= (focusAt - row.index).coerceIn(0f, 1f)
+        }
+        if (shown <= 0.02f) continue
         val centre = centres[row.index]
         val half = (row.heightPx - row.gapPx) / 2f
-        if (centre + half < safeTop - OVERDRAW || centre - half > size.height + OVERDRAW) continue
-        // A neighbour reaching under the clock fades there rather than disappearing: a line
-        // that vanishes as it scrolls is half of a rough change.
-        val edgeFade = fadeAt(centre, half, safeTop, size.height, fadePx)
-        if (edgeFade <= 0.02f) continue
-        // Continuous, driven by the scroll's own position: a line approaching the eye grows,
-        // brightens and widens gradually, and shrinks back on the way out, never snapping.
-        val t = (abs(centre - focusY) / pitch).coerceIn(0f, 1f)
+        if (centre + half < 0f || centre - half > size.height) continue
+        val t = away.coerceAtMost(1f)
         val ease = t * t * (3f - 2f * t)
-        val grow = lerpFloat(1f, BESIDE_SCALE, ease)
         val besideFade = lerpFloat(1f, BESIDE_FADE, ease)
-        val fade = edgeFade * besideFade
-        if (fade <= 0.02f) continue
-        // On a round screen the chord narrows away from the middle.
-        val chord = metrics.chord(abs(centre - size.height / 2f) / radius.coerceAtLeast(1f))
-        val blur = if (distanceBlur) (BLUR_STEP * abs(row.index - focusRow)).coerceAtMost(MAX_BLUR) else 0f
+        val fade = shown * besideFade
+        // On a round screen the chord narrows away from the middle: a line too wide for it there
+        // is drawn smaller as a whole, keeping its shape.
+        var fit = lerpFloat(1f, BESIDE_SCALE, ease)
+        if (row is LyricsLayout.Vocal) {
+            for (extent in row.extents) {
+                val y = abs(centre + extent.fromMiddle * fit - size.height / 2f) / radius.coerceAtLeast(1f)
+                val room = metrics.chord(y) * size.minDimension * CHORD_SHARE
+                if (extent.widthPx * fit > room) fit = room / extent.widthPx
+            }
+            fit = fit.coerceAtLeast(MIN_FIT)
+        }
+        val blur = if (distanceBlur) (BLUR_STEP * away).coerceAtMost(MAX_BLUR) else 0f
         if (row.index == flashRow && flash > 0f) {
             drawRoundRect(
                 color = Color.White.copy(alpha = 0.16f * flash * fade),
@@ -310,7 +324,7 @@ private fun DrawScope.drawRows(
                 cornerRadius = CornerRadius(FLASH_PAD),
             )
         }
-        scale(scaleX = grow * (0.55f + 0.45f * chord), scaleY = grow, pivot = Offset(size.width / 2f, centre)) rowLayer@{
+        scale(scaleX = fit, scaleY = fit, pivot = Offset(size.width / 2f, centre)) rowLayer@{
             when (row) {
                 is LyricsLayout.Break -> {
                     val pose = poses.getOrNull(row.stateIndex) ?: return@rowLayer
@@ -323,7 +337,7 @@ private fun DrawScope.drawRows(
                     val leadPose = poses.getOrNull(row.lead.stateIndex) ?: return@rowLayer
                     translate(top = centre - half) {
                         drawLyricLine(
-                            row.lead, leadPose, left, textWidth, effects, tint, fade, edgeFade,
+                            row.lead, leadPose, left, textWidth, effects, tint, fade, shown,
                             style = style,
                             blur = blur * (row.lead.fontSizePx / REFERENCE_TEXT_PX),
                             fadePrevious = fadePrevious,
@@ -334,7 +348,7 @@ private fun DrawScope.drawRows(
                             translate(top = under) {
                                 drawLyricLine(
                                     background, poses.getOrNull(background.stateIndex), left, textWidth,
-                                    effects, tint, fade, edgeFade, style = style, blur = 0f,
+                                    effects, tint, fade, shown, style = style, blur = 0f,
                                     fadePrevious = fadePrevious,
                                     duetInset = duetInset,
                                 )
@@ -349,13 +363,6 @@ private fun DrawScope.drawRows(
     }
 }
 
-/** How much of a row is on the screen's lit part: its middle is whole, its edges fade into the rim. */
-private fun fadeAt(centre: Float, half: Float, top: Float, bottom: Float, fade: Float): Float {
-    val above = ((centre + half - top) / fade).coerceIn(0f, 1f)
-    val below = ((bottom - (centre - half)) / fade).coerceIn(0f, 1f)
-    return above * below
-}
-
 /**
  * One line: the words that are sung at the line's bright tone, the ones still to come at its dim
  * one, and the word the soft edge is crossing fading between them.
@@ -368,7 +375,7 @@ private fun DrawScope.drawLyricLine(
     effects: Boolean,
     tint: Color,
     fade: Float,
-    /** The part of [fade] that is the screen's rim, without the lines beside the song sitting back. */
+    /** The part of [fade] that brings a line in and out, without the lines beside the song sitting back. */
     edge: Float,
     style: AnimStyle,
     blur: Float,
@@ -383,24 +390,31 @@ private fun DrawScope.drawLyricLine(
     val x = if (line.opposite) {
         (centred + duetInset).coerceIn(left, left + textWidth - layout.size.width)
     } else centred
-    val top = line.fontSizePx * TOP_GAP
+    val top = line.fontSizePx * LyricsLayout.TOP_GAP
     val active = pose.state == ElementState.Active
     val colour = if (line.opposite) tint else Color.White
     // Effect sizes follow the text's own size, as they do on the phone, not the screen's density.
     val css = line.fontSizePx / REFERENCE_TEXT_PX
     val opacity = (pose.opacity * fade).coerceIn(0f, 1f)
+    // The tones a line has while it's sung meet the ones it rests at, so starting or ending
+    // changes nothing in a frame. Where it is on the screen doesn't dim it: it's the line to read.
     val tones = LineTone.tones(style, line.background)
-    val bright = tones.first * opacity
-    val dim = tones.second * opacity
+    val lineOpacity = edge * if (style == AnimStyle.Bloom) 1f else pose.opacity
+    val bright = tones.first * lineOpacity
+    val dim = tones.second * lineOpacity
 
+    // Sung lines and lines still to come are their own tone. The tone already sits them back, so
+    // only coming in and going out fades them further; a sung line kept lit ("fade sung lines"
+    // off) still sits back like any line beside the song.
+    val keptLit = !fadePrevious && pose.state == ElementState.Sung
+    val alpha = LineTone.resting(style, line.background, pose.state, pose.opacity, fadePrevious) *
+        (if (keptLit) fade else edge)
     when {
+        // Its last word is still settling: word by word until it has.
+        !active && !line.lineTimed && pose.words.any { !it.still } ->
+            drawWords(line, pose, x, top, alpha, alpha, colour, css, effects, style)
+        // At rest, one plain draw.
         !active -> {
-            // Sung lines and lines still to come are their own tone: one plain draw each. The
-            // tone already sits them back, so only the rim fades them further; a sung line kept
-            // lit ("fade sung lines" off) still sits back like any line beside the song.
-            val keptLit = !fadePrevious && pose.state == ElementState.Sung
-            val alpha = LineTone.resting(style, line.background, pose.state, pose.opacity, fadePrevious) *
-                (if (keptLit) fade else edge)
             if (blur > 0.01f) {
                 drawText(
                     textLayoutResult = layout,
@@ -420,11 +434,11 @@ private fun DrawScope.drawLyricLine(
         line.lineTimed -> {
             val fadePx = if (style == AnimStyle.Bloom) BloomMotion.FADE_EM * line.fontSizePx else 0f
             if (effects && pose.glow > 0.02f) {
-                val alpha = (pose.glow * 0.5f * opacity).coerceIn(0f, 1f)
+                val halo = (pose.glow * 0.5f * opacity).coerceIn(0f, 1f)
                 drawText(
                     textLayoutResult = layout,
                     color = Color.Transparent,
-                    shadow = Shadow(colour.copy(alpha = alpha), blurRadius = (4f + 8f * pose.glow) * css),
+                    shadow = Shadow(colour.copy(alpha = halo), blurRadius = (4f + 8f * pose.glow) * css),
                     topLeft = Offset(x, top),
                 )
             }
@@ -441,9 +455,25 @@ private fun DrawScope.drawLyricLine(
     // What hangs under the line: its romanization, then a translation, quiet under the words.
     var y = top + layout.size.height
     for (under in line.under) {
-        drawText(textLayoutResult = under, alpha = opacity, shadow = Shadow.None, topLeft = Offset(x, y))
+        val underX = underLeft(x, layout.size.width, under.size.width, layout.layoutInput.style.textAlign, left, textWidth)
+        drawText(textLayoutResult = under, alpha = opacity, shadow = Shadow.None, topLeft = Offset(underX, y))
         y += under.size.height
     }
+}
+
+/**
+ * Where text [underWidth] wide hangs under a line that starts at [x] and is [lineWidth] wide, inside
+ * a column from [left]. Each box is only as wide as its text, so sharing the line's left edge would
+ * put it off to the side of a centred line.
+ */
+internal fun underLeft(x: Float, lineWidth: Int, underWidth: Int, align: TextAlign, left: Float, columnWidth: Float): Float {
+    val spare = (lineWidth - underWidth).toFloat()
+    val at = when (align) {
+        TextAlign.Center -> x + spare / 2f
+        TextAlign.End, TextAlign.Right -> x + spare
+        else -> x
+    }
+    return at.coerceIn(left, (left + columnWidth - underWidth).coerceAtLeast(left))
 }
 
 /**
@@ -471,8 +501,9 @@ private fun DrawScope.drawWords(
     // Whole lines at one tone are one draw rather than one per word: the neighbours spend most
     // of their life that way, and a watch's frame has little to spare.
     val low = if (style == AnimStyle.Bloom) -49.9f else -19.9f
-    val untouched = pose.words.all { it.fill <= low }
-    val finished = pose.words.all { it.fill >= 99.9f }
+    val still = pose.words.all { it.still }
+    val untouched = still && pose.words.all { it.fill <= low }
+    val finished = still && pose.words.all { it.fill >= 99.9f }
     if (untouched || finished) {
         drawText(
             textLayoutResult = line.lit,
@@ -635,8 +666,8 @@ private fun DrawScope.drawRtlWord(
 private fun DrawScope.drawDots(row: LyricsLayout.Break, pose: LinePose, centre: Float, effects: Boolean, fade: Float) {
     val opacity = pose.opacity * fade
     if (opacity <= 0.01f) return
-    val dot = row.heightPx / 2.2f
-    val gap = dot * 1.2f
+    val dot = row.dotPx
+    val gap = dot * 0.9f
     val total = dot * 3 + gap * 2
     val first = (size.width - total) / 2f + dot / 2f
     translate(top = centre) {
@@ -653,11 +684,11 @@ private fun DrawScope.drawDot(dot: DotPose, centre: Offset, diameter: Float, opa
     if (effects && dot.glow > 0.02f) {
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = 0.3f * dot.glow * alpha), Color.Transparent),
+                colors = listOf(Color.White.copy(alpha = 0.38f * dot.glow * alpha), Color.Transparent),
                 center = centre,
-                radius = diameter * 1.6f,
+                radius = diameter * DOT_HALO,
             ),
-            radius = diameter * 1.6f,
+            radius = diameter * DOT_HALO,
             center = centre,
         )
     }
@@ -715,11 +746,17 @@ private fun bandBrush(
 /** The line being sung sits here, as a fraction of the screen's height. */
 private const val FOCUS_Y = 0.47f
 /** The lines beside the song sit back from it, so the eye has one place to be. */
-private const val BESIDE_SCALE = 0.88f
-private const val BESIDE_FADE = 0.55f
-private const val OVERDRAW = 120f
-/** A hair of room above a line's text, so its accents aren't clipped. */
-private const val TOP_GAP = 0.10f
+private const val BESIDE_SCALE = LookMetrics.NEIGHBOUR_SCALE
+private const val BESIDE_FADE = LookMetrics.NEIGHBOUR_FADE
+/** How much of the screen's chord a row of text may fill, and the least a line is drawn at to fit it. */
+private const val CHORD_SHARE = 0.95f
+private const val MIN_FIT = 0.68f
+/** A dot's halo across, against the dot. */
+private const val DOT_HALO = 2.1f
+/** Where the words fade out: under the clock, and into the bottom rim. */
+private val RIM_FADE = Brush.verticalGradient(
+    0f to Color.Transparent, 0.12f to Color.Transparent, 0.25f to Color.Black, 0.86f to Color.Black, 0.98f to Color.Transparent,
+)
 /** The text size the fills and halos are measured against, as on the phone's desktop layout. */
 private const val REFERENCE_TEXT_PX = 56f
 /** The fill's soft edge, in percent of the word or line it crosses, under Spring. */

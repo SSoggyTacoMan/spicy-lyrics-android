@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.lyrics.spicy.canvas
 
 import com.tx24.spicyplayer.lyrics.spicy.animation.LyricsAnimator
+import com.tx24.spicyplayer.lyrics.spicy.animation.SpringMotion
 import com.tx24.spicyplayer.lyrics.spicy.models.Line
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import kotlin.math.abs
@@ -25,16 +26,22 @@ internal class ScrollPolicyController {
     /**
      * @param leadMs Early Scroll: the line is picked as if the song were this far ahead, so the
      * view starts moving before the line lights up. Seeks are still judged on the real time.
+     * @param settle the view stays on a line until its last word has finished and settled, even if
+     * that's a moment into the next one ([SpringMotion.leaveAt]).
      */
-    fun decide(lines: List<Line>, timeMs: Long, explicitSeek: Boolean = false, leadMs: Long = 0L): ScrollDecision {
+    fun decide(lines: List<Line>, timeMs: Long, explicitSeek: Boolean = false, leadMs: Long = 0L, settle: Boolean = false): ScrollDecision {
         val replayToZero = initialized && timeMs <= 100L && lastTimeMs > 1_000L
         val largeSeek = initialized && abs(timeMs - lastTimeMs) > 1_000L
         val jumped = !initialized || explicitSeek || replayToZero || largeSeek
         val scrollTimeMs = timeMs + leadMs.coerceAtLeast(0L)
         // Between lines the view stays on the last target; only a jump into
         // a gap needs somewhere to land.
-        val target = selectTargetIndex(lines, scrollTimeMs)
+        val picked = selectTargetIndex(lines, scrollTimeMs)
             ?: if (jumped) lastStartedIndex(lines, scrollTimeMs) else lastTargetIndex
+        val held = lastTargetIndex?.takeIf {
+            settle && !jumped && picked != null && picked > it && timeMs < leaveAt(lines, it, picked, leadMs)
+        }
+        val target = held ?: picked
         val motion = when {
             target == null -> ScrollMotion.NONE
             jumped -> ScrollMotion.SNAP
@@ -107,6 +114,18 @@ internal class ScrollPolicyController {
             val adjacent = (first + 1 until last).none { !isBg(it) }
             return if (adjacent) first else last
         }
+
+        /** When the view moves on from line [from] to line [to]: at once from or to a break's dots. */
+        private fun leaveAt(lines: List<Line>, from: Int, to: Int, leadMs: Long): Long {
+            if (from !in lines.indices || lines[from].role != LineRole.LEAD || lines[to].role != LineRole.LEAD) return Long.MIN_VALUE
+            var sungEnd = sungUntil(lines[from])
+            var k = from + 1
+            while (k < lines.size && lines[k].role == LineRole.BACKGROUND) sungEnd = maxOf(sungEnd, sungUntil(lines[k++]))
+            return SpringMotion.leaveAt(sungEnd, sungFrom(lines[to]), lines[to].endMs, leadMs)
+        }
+
+        /** When [line]'s own words end: its time may run on to the next line's. */
+        private fun sungUntil(line: Line): Long = line.words.maxOfOrNull { it.endMs } ?: line.endMs
 
         /** When [line]'s own words start: its group may start earlier, with a background vocal. */
         private fun sungFrom(line: Line): Long =

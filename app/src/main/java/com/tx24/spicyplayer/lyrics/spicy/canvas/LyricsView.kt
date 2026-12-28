@@ -229,7 +229,6 @@ fun LyricsView(
         }
         val footerSlot = footerMetrics.contentSlot(false, false, false)
         val lineGapUpdated by rememberUpdatedState(footerMetrics.lineGapPx(config.isBloom))
-        val rowHeightUpdated by rememberUpdatedState(footerMetrics.lineHeightPx(footerMetrics.baseFontSizeSp))
         // Credits are sized from the synced lyric size whatever the lyrics type, so static lyrics
         // (drawn smaller) get the same credits.
         val creditBaseSp = remember(canvasWidth, density.density, fontSizeScale) {
@@ -397,7 +396,7 @@ fun LyricsView(
                         val bloomScroll = if (timedScrollUpdated) BloomMotion.scroll(currentLines, currentTime.toDouble()) else null
                         val bloomEarly = bloomScroll != null && scrollConfigUpdated.bloomEarly
                         val leadMs = if (bloomEarly) bloomScroll!!.leadMs else scrollConfigUpdated.leadMs
-                        val decision = scrollPolicy.decide(currentLines, currentTime, leadMs = leadMs)
+                        val decision = scrollPolicy.decide(currentLines, currentTime, leadMs = leadMs, settle = !bloomUpdated && lyricsType == LyricsType.Syllable)
                         (decision.targetIndex ?: -1).let { if (spokenLine != it) spokenLine = it }
                         animStates = animator.animate(currentLines, currentTime, deltaTime, scrollManager.hideLineBlur, lyricsType, romanizationLinesUpdated,
                             scrollTarget = decision.targetIndex,
@@ -439,13 +438,11 @@ fun LyricsView(
                         // which interludes are open at that time, or the target moves again when
                         // the dots really open or close.
                         val scrollTime = currentTime + leadMs
-                        // An open interlude under Bloom is its row of dots with a line gap on each side, as
-                        // between any two lines: the room it takes after the gap before it, and where its dots
-                        // sit below its start. Spring's is one lyric row, its dots halfway between the lines.
-                        val bloomGaps = bloomUpdated
-                        fun interludeRoom(layout: LineLayout) = if (bloomGaps) layout.height + lineGapUpdated else rowHeightUpdated
-                        fun interludeCentreOf(layout: LineLayout) =
-                            if (bloomGaps) layout.height / 2f else (rowHeightUpdated - lineGapUpdated) / 2f
+                        // An open interlude is its row of dots with a line gap on each side, as between
+                        // any two lines: the room it takes after the gap before it, and where its dots
+                        // sit below its start. No more than that, or the lines after it look a song away.
+                        fun interludeRoom(layout: LineLayout) = layout.height + lineGapUpdated
+                        fun interludeCentreOf(layout: LineLayout) = layout.height / 2f
                         // The room a folded background line gives back: from the bottom of the row
                         // above it to the top of the next, less the usual gap when the next is a
                         // line of its own (background lines sit tight under their lead and under
@@ -477,9 +474,8 @@ fun LyricsView(
                             }
 
                             if (layout.isInterlude) {
-                                // An open interlude is one lyric row; the gap before it is already
-                                // there, so it adds none after. The dots sit centred between the two
-                                // lines, as far from each as two lines are from each other.
+                                // The gap before it is already there. The dots sit centred between the
+                                // two lines, as far from each as two lines are from each other.
                                 val scale = state?.scale?.coerceIn(0f, 1f) ?: 0f
                                 newDynamicYOffsets[i] = layout.yOffset + accumulatedY + interludeCentreOf(layout) * scale
                                 accumulatedY += interludeRoom(layout) * scale

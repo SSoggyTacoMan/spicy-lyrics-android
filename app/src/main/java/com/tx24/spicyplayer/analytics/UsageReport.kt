@@ -106,6 +106,7 @@ fun configSnapshot(settings: AppSettings): Map<String, Any> = with(settings) {
         "beat_reactive_background" to beatReactiveBackground,
         "static_background" to staticBackground,
         "release_year" to releaseYearPosition.name,
+        "show_playing_on" to showPlayingOn,
         "animated_cover" to animatedCover,
         "cover_stage" to stageArt.isNotEmpty(),
         "stage_art" to StageArt.store(stageArt),

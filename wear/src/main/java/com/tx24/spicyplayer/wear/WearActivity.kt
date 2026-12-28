@@ -1,7 +1,10 @@
 package com.tx24.spicyplayer.wear
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,14 +16,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.ambient.AmbientLifecycleObserver.AmbientLifecycleCallback
 import com.tx24.spicyplayer.wear.anim.AmbientShift
+import com.tx24.spicyplayer.wear.data.ButtonPresses
 import com.tx24.spicyplayer.wear.data.OngoingSong
 import com.tx24.spicyplayer.wear.data.WatchRepository
+import com.tx24.spicyplayer.wear.proto.WatchSource
+import com.tx24.spicyplayer.wear.proto.WearCommand
+import com.tx24.spicyplayer.wear.proto.WearStatus
+import com.tx24.spicyplayer.wear.settings.BackgroundStyle
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.LocalAmbientShift
 import com.tx24.spicyplayer.wear.ui.WearApp
 import com.tx24.spicyplayer.wear.ui.theme.SpicyWearTheme
 import com.tx24.spicyplayer.wear.ui.theme.appAccent
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,16 +56,30 @@ const val TILE_TOGGLE_ALIAS = "com.tx24.spicyplayer.wear.TileToggle"
  * Debug/profile builds only: the demo intent can set the settings a measurement needs and open a
  * screen, so a watch can be measured and captured over adb without a hand on it.
  * Extras: `motion` (boolean), `background` (a [com.tx24.spicyplayer.wear.settings.BackgroundStyle]
- * name), `open` (`transport` or `settings`), `probe` (boolean: the frame probe over the lyrics,
- * also logged under SpicyWear every ten seconds).
+ * name), `open` (`transport`, `player`, `seek`, `cover`, `browse`, `search`, `queue`, `recent`, `device`, `delay`,
+ * `settings` or one of its pages, `settings/Text`), `probe` (boolean: the frame probe over the lyrics,
+ * also logged under SpicyWear every ten seconds), `status` (`loading` or `failed`: the demo song without its lyrics).
  */
 internal object DemoHooks {
     const val EXTRA_MOTION = "motion"
     const val EXTRA_BACKGROUND = "background"
     const val EXTRA_OPEN = "open"
     const val OPEN_TRANSPORT = "transport"
+    const val OPEN_PLAYER = "player"
+    const val OPEN_COVER = "cover"
+    const val OPEN_BROWSE = "browse"
+    /** The player with play held, on its seek dial. */
+    const val OPEN_SEEK = "seek"
     const val OPEN_SETTINGS = "settings"
     const val EXTRA_PROBE = "probe"
+    const val EXTRA_STATUS = "status"
+
+    /** The demo without its lyrics, still loading or failed; with them for anything else. */
+    fun status(intent: Intent?): WearStatus = when (intent?.getStringExtra(EXTRA_STATUS)) {
+        "loading" -> WearStatus.LOOKING
+        "failed" -> WearStatus.FAILED
+        else -> WearStatus.READY
+    }
 
     /** The frame probe is up. */
     val probe = MutableStateFlow(false)
@@ -86,6 +109,7 @@ class WearActivity : ComponentActivity() {
     private val lessMotion = LessMotion(this) { WearSettings.of(this).reducedMotion = it }
     private var ambientObserver: AmbientLifecycleObserver? = null
     private var repository: WatchRepository? = null
+    private var flagsChanged = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,9 +118,10 @@ class WearActivity : ComponentActivity() {
         repository = repo
         val settings = WearSettings.of(this)
         repo.romanizationWanted = settings.romanizationMode != com.tx24.spicyplayer.wear.settings.RomanizationMode.Off
+        repo.helloFlags = { helloFlags(settings) }
         // The demo before start(): start() skips the cached song while the demo runs, so the cache
         // (read asynchronously) can't land on top of the made-up one.
-        if (intent?.action == ACTION_DEMO) repo.startDemo()
+        if (intent?.action == ACTION_DEMO) repo.startDemo(status = DemoHooks.status(intent))
         if (intent?.action == ACTION_DEMO_STATIC) repo.startDemo(static = true)
         if (intent?.action == ACTION_DEMO || intent?.action == ACTION_DEMO_STATIC) DemoHooks.apply(intent, settings)
         repo.start()
@@ -162,6 +187,20 @@ class WearActivity : ComponentActivity() {
                 repo.romanizationWanted = settings.romanizationMode != com.tx24.spicyplayer.wear.settings.RomanizationMode.Off
                 if (settings.romanizationMode != initialRomanization) repo.askForState()
             }
+            // The phone's Watch page shows the watch's settings as they are.
+            val look = settings.look()
+            LaunchedEffect(look) { repo.tellLook(look) }
+            // The phone hears of what it should send.
+            val flags = helloFlags(settings)
+            val initialFlags = remember(settings) { flags }
+            LaunchedEffect(flags) {
+                if (flags == initialFlags && !flagsChanged) return@LaunchedEffect
+                flagsChanged = true
+                // A run of changes (a reset, the phone's look coming in) is told once.
+                delay(HELLO_SETTLE_MS)
+                // Closed meanwhile, a hello would have the phone take it for open again; opening it says hello anyway.
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) repo.askForState()
+            }
             val isAmbient by ambient.collectAsStateWithLifecycle()
             val accent = appAccent(accentColors, settings.accent)
             val shift by ambientShift.collectAsStateWithLifecycle()
@@ -191,6 +230,20 @@ class WearActivity : ComponentActivity() {
         repository?.askForState()
     }
 
+    private val buttonPresses = ButtonPresses()
+    private val pressesOver = Runnable { buttonPresses.settled()?.let { repository?.command(it) } }
+
+    /** A spare side button, where the watch has one the system doesn't keep ([ButtonPresses]). */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode !in KeyEvent.KEYCODE_STEM_1..KeyEvent.KEYCODE_STEM_3) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            buttonPresses.press(event.eventTime)
+            window.decorView.removeCallbacks(pressesOver)
+            window.decorView.postDelayed(pressesOver, ButtonPresses.WAIT_MS)
+        }
+        return true
+    }
+
     /** The demo song can be asked for again while the screen is already up (debug builds only). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -205,9 +258,25 @@ class WearActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        val shown = repository?.state?.value
+        val track = shown?.track
+        val clock = shown?.clock?.let { it.copy(positionMs = repository?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: it.positionMs) }
+        val stays = WearSettings.of(this).onWatchFace && OngoingSong.allowed(this) && track != null && clock?.playing == true && repository?.demo == false
         repository?.stop()
-        repository?.command(com.tx24.spicyplayer.wear.proto.WearCommandType.BYE)
-        OngoingSong.hide(this)
+        repository?.sayBye(keepsSong = stays && shown?.source == WatchSource.PHONE)
+        if (stays) OngoingSong.leave(this, track!!, clock!!)
+        else OngoingSong.hide(this)
         lessMotion.stop()
     }
+
+    private companion object {
+        const val HELLO_SETTLE_MS = 600L
+    }
+}
+
+/** What a hello says of this watch. Outside the activity: the repository keeps it, and would keep the activity with it. */
+private fun helloFlags(settings: WearSettings): Int {
+    val moving = settings.shownMotion && settings.background != BackgroundStyle.Black
+    return (if (moving) WearCommand.WANTS_ENERGY else 0) or
+        (if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) WearCommand.NO_SHADER else 0)
 }

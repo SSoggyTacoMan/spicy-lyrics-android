@@ -1,5 +1,7 @@
 package com.tx24.spicyplayer.wear.ui.lyrics
 
+import androidx.compose.foundation.focusable
+import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -12,8 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
@@ -27,6 +27,7 @@ import androidx.wear.compose.material3.Text
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.displayText
 import com.tx24.spicyplayer.wear.proto.WearTimeline
+import com.tx24.spicyplayer.wear.settings.LookMetrics
 import com.tx24.spicyplayer.wear.settings.LineSpacing
 import com.tx24.spicyplayer.wear.settings.RomanizationMode
 import com.tx24.spicyplayer.wear.settings.TranslationMode
@@ -53,8 +54,6 @@ internal fun StaticLyrics(
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     // The duet partner's line: the song's colour, softened, as on the synced screen.
     val tint = remember(accent) { lerp(Color.White, accent, 0.5f) }
     val horizontal = when (alignment) {
@@ -82,7 +81,8 @@ internal fun StaticLyrics(
                 scroll.dispatchRawDelta(event.verticalScrollPixels)
                 true
             }
-            .focusRequester(focus)
+            .requestFocusOnHierarchyActive()
+            .focusable()
             .padding(horizontal = diameterDp.dp * 0.115f),
         horizontalAlignment = horizontal,
     ) {
@@ -159,6 +159,6 @@ private fun romanizedLine(line: WearLine): String? {
 }
 
 private const val BACKGROUND_SCALE = 0.74f
-private const val UNDER_SCALE = 0.58f
+private const val UNDER_SCALE = LookMetrics.UNDER_SCALE
 private const val LINE_HEIGHT = 1.24f
 private const val GAP_EM = 0.8f

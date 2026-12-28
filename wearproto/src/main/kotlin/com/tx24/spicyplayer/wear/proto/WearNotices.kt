@@ -2,8 +2,8 @@ package com.tx24.spicyplayer.wear.proto
 
 import com.tx24.spicyplayer.lyrics.NoticeKind
 
-/** A headline and a line under it, short enough for a watch. */
-data class WearNotice(val title: String, val body: String)
+/** A headline and a line under it, short enough for a watch. [retry]: trying again could help, so there's a button for it. */
+data class WearNotice(val title: String, val body: String, val retry: Boolean = false)
 
 /**
  * What the watch says when there are no lyrics. The headlines are the phone's own
@@ -15,20 +15,21 @@ object WearNotices {
         failure.reason.notice.title,
         when (failure.reason) {
             WearFailureReason.NO_SOURCES -> "Turn one on in Settings → Sources on your phone."
-            WearFailureReason.OFFLINE -> "Your phone needs the internet for this song. Reconnect it, then tap Ask again."
-            WearFailureReason.RATE_LIMITED -> "Wait a few seconds, then tap Ask again."
-            WearFailureReason.SERVER_ERROR -> "Tap Ask again in a moment."
-            WearFailureReason.UNAVAILABLE -> "The sources aren't responding. Tap Ask again in a minute."
+            WearFailureReason.OFFLINE -> "Your phone needs the internet for this song."
+            WearFailureReason.RATE_LIMITED -> "Give it a few seconds."
+            WearFailureReason.SERVER_ERROR -> "It should be back in a moment."
+            WearFailureReason.UNAVAILABLE -> "No lyrics source is answering right now."
             WearFailureReason.UNKNOWN_TRACK -> "Skip to the next song and back."
-            WearFailureReason.RENDER_FAILED -> "Tap Ask again, or pick another source on your phone."
-            WearFailureReason.UNKNOWN -> "Tap Ask again."
+            WearFailureReason.RENDER_FAILED -> "You can pick another source on your phone."
+            WearFailureReason.UNKNOWN -> "Something went wrong."
         },
+        failure.retryable,
     )
 
-    fun noLyrics(title: String, artist: String) = WearNotice(NoticeKind.NoLyrics.title, "$title · $artist")
+    fun noLyrics(title: String, artist: String) = WearNotice(NoticeKind.NoLyrics.title, "$title · $artist", retry = true)
 
     /** The watch is switched off in the phone's settings. */
-    val switchedOff = WearNotice("Turned off on your phone", "Turn on Settings → Device → Watch there.")
+    val switchedOff = WearNotice("Turned off on your phone", "Turn on Settings → Watch there.")
 
     /** Why a tap on the transport did nothing. */
     fun of(refusal: WearRefusal): String = when (refusal) {
@@ -36,6 +37,10 @@ object WearNotices {
         WearRefusal.NO_ACCESS -> "Your phone needs notification access"
         WearRefusal.NO_PLAYER -> "Nothing is playing on your phone"
         WearRefusal.CANT_SEEK -> "This player doesn't allow seeking"
+        WearRefusal.FIXED_VOLUME -> "This player sets its own volume"
+        WearRefusal.CANT_JUMP -> "This player doesn't skip to a song"
+        WearRefusal.CANT_SEARCH -> "This player can't be searched"
+        WearRefusal.CANT_CHOOSE_DEVICE -> "Pick a device on your phone"
         WearRefusal.UNKNOWN -> "Your phone couldn't do that"
     }
 
@@ -46,6 +51,13 @@ object WearNotices {
         else -> WearNotice("Update this watch app", "The phone app is newer, so some of it won't work.")
     }
 
+    /** The level after a turn of the crown, or which way it went for a phone that doesn't say. */
+    fun volume(player: WearPlayer?, up: Boolean): String {
+        if (player == null) return if (up) "Volume up" else "Volume down"
+        val share = player.volumeShare ?: return of(WearRefusal.FIXED_VOLUME)
+        return if (share <= 0f) "Muted" else "Volume ${Math.round(share * 100)}%"
+    }
+
     /** How long ago the phone was last heard, in words. */
     fun ago(ageMs: Long): String = when {
         ageMs < 60_000L -> "just now"
@@ -53,6 +65,10 @@ object WearNotices {
         ageMs < 86_400_000L -> "${ageMs / 3_600_000L} h ago"
         else -> "over a day ago"
     }
+
+    /** Under lyrics kept from a phone that's gone, last heard [ageMs] ago: how old they are only once that says something. */
+    fun away(ageMs: Long?): String =
+        "Phone not connected" + if (ageMs != null && ageMs >= 60_000L) " \u00b7 synced ${ago(ageMs)}" else ""
 
     const val OUT_OF_REACH = "Your phone is out of reach"
     const val NO_ANSWER = "Your phone didn't answer"

@@ -8,11 +8,15 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 
+import com.tx24.spicyplayer.playback.PlayingOn
 import com.tx24.spicyplayer.wear.proto.WearClock
 import com.tx24.spicyplayer.wear.proto.WearCredit
 import com.tx24.spicyplayer.wear.proto.WearLine
 import com.tx24.spicyplayer.wear.proto.WearLetter
 import com.tx24.spicyplayer.wear.proto.WearLyrics
+import com.tx24.spicyplayer.wear.proto.WearPlayer
+import com.tx24.spicyplayer.wear.proto.WearQueue
+import com.tx24.spicyplayer.wear.proto.WearQueueItem
 import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.proto.WearSyncType
 import com.tx24.spicyplayer.wear.proto.WearTrack
@@ -32,11 +36,11 @@ internal object Demo {
         Spec(6_200, "The night city grows, look and see her eyes, they glow"),
         Spec(10_600, "Waiting in a car, waiting for a ride in the dark"),
         Spec(15_400, "Drinking in the lights, the shadows start to bite"),
-        Spec(19_200, "Midnight city", background = "(the city, the city)", opposite = true),
-        Spec(24_000, "Where the streets all seem to glow", translation = "Où les rues semblent briller"),
-        Spec(29_500, "I've been waiting", background = "(ooh, ooh)"),
-        Spec(36_000, "for the night to take me home"),
-        Spec(42_500, "Midnight city, don't you let me go"),
+        Spec(25_600, "Midnight city", background = "(the city, the city)", opposite = true, translation = "La ville de minuit"),
+        Spec(29_200, "Where the streets all seem to glow", translation = "Où les rues semblent briller"),
+        Spec(33_600, "I've been waiting", background = "(ooh, ooh)"),
+        Spec(38_200, "for the night to take me home"),
+        Spec(42_500, "Midnight city, don't you let me go", translation = "Ville de minuit, ne me laisse pas partir"),
         Spec(48_000, "Every light a promise, every promise", background = "(hold on)"),
         Spec(54_000, "keeps me walking on"),
         Spec(61_000, "Midni-i-i-ight", opposite = false, translation = "Mi-nui-i-i-t"),
@@ -102,7 +106,7 @@ internal object Demo {
                 },
                 background = false,
                 opposite = spec.opposite,
-                translation = spec.translation ?: if (spec.text.startsWith("Midnight city")) "La ville de minuit" else null,
+                translation = spec.translation,
             )
         },
         credit = WearCredit(provider = "Spicy Lyrics", source = "Spicy Lyrics", maker = "demo", uploader = "demo"),
@@ -119,6 +123,21 @@ internal object Demo {
         colors = listOf(0xFF2FB5A8.toInt(), 0xFF3B2A6B.toInt(), 0xFF120A1F.toInt()),
     )
 
+    /** A player on a laptop, halfway up its volume. */
+    fun player(track: WearTrack) = WearPlayer(
+        key = track.key, volume = 9, volumeMax = 16, nextTitle = "Reunion", nextArtist = "M83",
+        device = PlayingOn("MacBook Air", remote = true), canSearch = true,
+    )
+
+    fun queue(track: WearTrack) = WearQueue(
+        track.key,
+        listOf(
+            WearQueueItem(1L, track.title, track.artist), WearQueueItem(2L, "Reunion", "M83"), WearQueueItem(3L, "Wait", "M83"),
+            WearQueueItem(4L, "A Rather Long Title for a Song on a Watch", "Someone Else"), WearQueueItem(5L, "Outro", "M83"),
+        ),
+        playing = true,
+    )
+
     fun lyrics(track: WearTrack): WearLyrics = WearLyrics(
         key = track.key,
         status = WearStatus.READY,
@@ -126,6 +145,7 @@ internal object Demo {
         lines = specs.flatMapIndexed { index, spec ->
             val background = spec.background
             val lead = line(index, spec.startMs, spec.text, background = false, opposite = spec.opposite)
+                .copy(translation = spec.translation)
             if (background == null) listOf(lead)
             else listOf(lead, line(index, spec.startMs + 300, background, background = true, opposite = spec.opposite))
         },

@@ -19,9 +19,13 @@ import com.tx24.spicyplayer.R
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Size
+import com.tx24.spicyplayer.playback.CoverRetry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -54,10 +58,16 @@ class SessionArtwork private constructor(val bitmap: Bitmap, private val signatu
 private const val SAME_COVER_MAX_MEAN_DIFF = 8
 
 /**
- * Loads the session's cover: its bitmap when it sent one, else its artwork URI through Coil.
+ * Loads the session's cover: its bitmap when it sent one, else its artwork URI through Coil, asked
+ * again for a while when it fails ([CoverRetry]). The cover shown stays until the next is in.
+ *
  * When there is none, the app logo stands in, but only after [FALLBACK_GRACE_MS]: players often
  * publish a new song's metadata a moment before its cover, and the logo flashing up in between
- * would be noise. Without a session ([hasSession] false) no cover is coming, so it shows at once.
+ * would be noise. Without a session ([hasSession] false) no cover is coming, so it shows at once,
+ * or, when a song was up, after [GONE_GRACE_MS]: players also drop their session and open a new one.
+ *
+ * [backdrop]: it's only colour behind the page, so a cover that can't be had leaves the last one up
+ * rather than the logo.
  */
 @Composable
 fun rememberSessionArtwork(
@@ -65,24 +75,42 @@ fun rememberSessionArtwork(
     artworkUri: String?,
     maxDimension: Int,
     hasSession: Boolean = true,
+    backdrop: Boolean = false,
 ): SessionArtwork? {
     val context = LocalContext.current
     val icon = LocalAppIcon.current
-    var loaded by remember { mutableStateOf<SessionArtwork?>(null) }
+    // A screen opened again starts on the cover it had, not on nothing while it's read once more.
+    var loaded by remember { mutableStateOf(lastCovers[maxDimension]?.takeIf { hasSession && it.isOf(artwork, artworkUri) }?.cover) }
     LaunchedEffect(artwork, artworkUri, maxDimension, hasSession, icon) {
-        val cover = loadSessionArtwork(context, artwork, artworkUri, maxDimension)
-        if (cover != null) {
+        val promised = artwork != null || artworkUri != null
+        coroutineScope {
+            val fallback = launch {
+                if (hasSession) delay(FALLBACK_GRACE_MS) else if (loaded != null) delay(GONE_GRACE_MS)
+                if (!backdrop || !promised || loaded == null) loaded = fallbackArtwork(context, icon)
+            }
+            if (!promised) return@coroutineScope
+            val cover = CoverRetry.load { loadSessionArtwork(context, artwork, artworkUri, maxDimension) } ?: return@coroutineScope
+            fallback.cancelAndJoin()
+            lastCovers[maxDimension] = LastCover(artwork, artworkUri, cover)
             // Keep the one shown when this is the same cover again, or the header slides it in twice.
             if (loaded?.sameCover(cover) != true) loaded = cover
-            return@LaunchedEffect
         }
-        if (hasSession) delay(FALLBACK_GRACE_MS)
-        loaded = fallbackArtwork(context, icon)
     }
     return loaded
 }
 
+/** The last cover shown at each size, and what it was read from. */
+private val lastCovers = java.util.concurrent.ConcurrentHashMap<Int, LastCover>()
+
+private class LastCover(artwork: Bitmap?, private val uri: String?, val cover: SessionArtwork) {
+    private val artwork = java.lang.ref.WeakReference(artwork)
+
+    fun isOf(artwork: Bitmap?, uri: String?): Boolean =
+        if (artwork != null) this.artwork.get() === artwork else uri != null && uri == this.uri
+}
+
 private const val FALLBACK_GRACE_MS = 3_000L
+private const val GONE_GRACE_MS = 1_500L
 
 private val fallbacks = java.util.concurrent.ConcurrentHashMap<AppIcon, SessionArtwork>()
 
@@ -99,8 +127,22 @@ suspend fun loadSessionArtwork(
     artwork: Bitmap?,
     artworkUri: String?,
     maxDimension: Int,
+): SessionArtwork? = try {
+    readSessionArtwork(context, artwork, artworkUri, maxDimension)
+} catch (error: CancellationException) {
+    throw error
+} catch (_: Exception) {
+    // A bitmap the player has let go of since, or one too big to copy.
+    null
+}
+
+private suspend fun readSessionArtwork(
+    context: Context,
+    artwork: Bitmap?,
+    artworkUri: String?,
+    maxDimension: Int,
 ): SessionArtwork? {
-    val source = artwork ?: artworkUri?.let { uri ->
+    val source = artwork?.takeUnless { it.isRecycled } ?: artworkUri?.let { uri ->
         try {
             val request = ImageRequest.Builder(context)
                 .data(uri)

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
@@ -282,7 +283,7 @@ fun KawarpBackground(
     }
 
     // processNewImage(): blur off the UI thread, swap FBOs, start the transition. The first
-    // cover shows at once; a blur change re-blurs in place (reblurCurrentImage()). While video
+    // cover shows at once, roughly blurred; a blur change re-blurs in place (reblurCurrentImage()). While video
     // frames come in they own the page, and the cover waits until they stop.
     var lastCover by remember { mutableStateOf<Bitmap?>(null) }
     var lastPasses by remember { mutableIntStateOf(0) }
@@ -292,6 +293,14 @@ fun KawarpBackground(
         val stillWanted = src != null && !(videoShown && videoFrames != null) &&
             (videoShown || src !== lastCover || blurPasses != lastPasses)
         if (stillWanted && src != null) {
+            // Right after a cold start the blur can take seconds (it runs before it's compiled), so
+            // the first cover shows roughly blurred at once and the real blur fades in over it.
+            if (nextAlbum === blackAlbum) {
+                val (pixels, rough) = withContext(Dispatchers.Default) { roughBlur(src).let { it to albumBitmap(it) } }
+                currentAlbum = rough; nextAlbum = rough
+                albumPixels.current = pixels; albumPixels.next = pixels
+                stillChanges++
+            }
             val (pixels, blurred) = withContext(Dispatchers.Default) {
                 val (floats, w, h) = bitmapToFloats(src)
                 val out = KawarpBlurCore.process(
@@ -308,7 +317,7 @@ fun KawarpBackground(
                     val shown = shownBlend(System.currentTimeMillis())
                     val (from, fromAlbum) = withContext(Dispatchers.Default) {
                         val mixed = albumPixels.shown(shown)
-                        mixed to floatsToF16Bitmap(mixed, KawarpBlurCore.BLUR_SIZE)
+                        mixed to albumBitmap(mixed)
                     }
                     currentAlbum = fromAlbum
                     albumPixels.current = from
@@ -316,10 +325,6 @@ fun KawarpBackground(
                     albumPixels.next = pixels
                     videoSince = 0L
                     engine.startTransition(System.currentTimeMillis())
-                }
-                nextAlbum === blackAlbum -> {
-                    currentAlbum = blurred; nextAlbum = blurred
-                    albumPixels.current = pixels; albumPixels.next = pixels
                 }
                 src === lastCover -> { nextAlbum = blurred; albumPixels.next = pixels }
                 else -> {
@@ -339,7 +344,7 @@ fun KawarpBackground(
         frames.collect { frame ->
             val blurStart = System.nanoTime()
             val pixels = withContext(Dispatchers.Default) {
-                KawarpBlurCore.processFast(argbToFloatsUpsideDown(frame.pixels, frame.width, frame.height), frame.width, frame.height, blurPasses)
+                KawarpBlurCore.processVideo(argbToFloatsUpsideDown(frame.pixels, frame.width, frame.height), frame.width, frame.height, blurPasses)
             }
             val blurNanos = System.nanoTime() - blurStart
             // What's on screen now becomes the picture the new frame eases in from.
@@ -349,8 +354,8 @@ fun KawarpBackground(
                 val mixed = albumPixels.shown(shown)
                 Triple(
                     mixed,
-                    floatsToF16Bitmap(mixed, KawarpBlurCore.BLUR_SIZE),
-                    floatsToF16Bitmap(pixels, KawarpBlurCore.BLUR_SIZE),
+                    albumBitmap(mixed),
+                    albumBitmap(pixels),
                 )
             }
             val mainStart = System.nanoTime()
@@ -393,14 +398,8 @@ fun KawarpBackground(
 
     // The album BitmapShaders and the ShaderBrush wrap objects that only change on a cover swap;
     // recreating them every frame (as the draw block used to) was pure per-frame allocation.
-    val texCur = remember(currentAlbum) {
-        BitmapShader(currentAlbum, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            .apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
-    }
-    val texNext = remember(nextAlbum) {
-        BitmapShader(nextAlbum, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            .apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
-    }
+    val texCur = remember(currentAlbum) { albumShader(currentAlbum) }
+    val texNext = remember(nextAlbum) { albumShader(nextAlbum) }
     val shaderBrush = remember(shader) { ShaderBrush(shader) }
 
     // Drawn into a 300x150 layer that is then stretched over the page, rather
@@ -448,17 +447,46 @@ class KawarpVideoFrame(val pixels: IntArray, val width: Int, val height: Int, va
  */
 private const val VIDEO_SMOOTHING_MS = 150f
 
+/** [pixels], a square of either of [KawarpBlurCore]'s sizes, as a texture. */
+@RequiresApi(Build.VERSION_CODES.O)
+private fun albumBitmap(pixels: FloatArray): Bitmap =
+    floatsToF16Bitmap(pixels, if (pixels.size == KawarpBlurCore.VIDEO_SIZE * KawarpBlurCore.VIDEO_SIZE * 4) KawarpBlurCore.VIDEO_SIZE else KawarpBlurCore.BLUR_SIZE)
+
+/**
+ * A stand-in for the cover's blur, at [KawarpBlurCore.VIDEO_SIZE]: shrunk to a few pixels, in steps
+ * so that every pixel counts, and stretched back. The platform does the scaling in native code, so
+ * it's quick even before the app's own code is compiled.
+ */
+private fun roughBlur(cover: Bitmap): FloatArray {
+    var small = cover
+    for (size in ROUGH_STEPS) small = Bitmap.createScaledBitmap(small, size, size, true)
+    val size = KawarpBlurCore.VIDEO_SIZE
+    return bitmapToFloats(Bitmap.createScaledBitmap(small, size, size, true)).first
+}
+
+private val ROUGH_STEPS = intArrayOf(128, 64, 32, 16, 8, 5)
+
+/** The shader samples a [KawarpBlurCore.BLUR_SIZE] square: a video frame's smaller one is stretched to it. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun albumShader(album: Bitmap) = BitmapShader(album, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+    filterMode = BitmapShader.FILTER_MODE_LINEAR
+    if (album.width != KawarpBlurCore.BLUR_SIZE) {
+        val stretch = KawarpBlurCore.BLUR_SIZE.toFloat() / album.width
+        setLocalMatrix(Matrix().apply { setScale(stretch, stretch) })
+    }
+}
+
 /** The blurred pixels (straight RGBA floats) behind the two album textures. */
 private class AlbumPixels {
     @Volatile var current = opaqueBlack()
     @Volatile var next = current
 
-    /** What the shader shows at [blend] between them. */
+    /** What the shader shows at [blend] between them, at the smaller of their sizes. */
     fun shown(blend: Float): FloatArray {
-        val a = current
-        val b = next
-        if (blend >= 1f) return b
-        if (blend <= 0f) return a
+        if (blend >= 1f) return next
+        if (blend <= 0f) return current
+        val a = if (current.size > next.size) KawarpBlurCore.halved(current) else current
+        val b = if (next.size > current.size) KawarpBlurCore.halved(next) else next
         return FloatArray(a.size) { a[it] + (b[it] - a[it]) * blend }
     }
 

@@ -36,6 +36,17 @@ class WearTimelineTest {
         assertEquals(-1, timeline.activeIndex(1_000))
     }
 
+    @Test fun `a line-synced song's lines are timed as a whole, a word-synced song's only where they say so`() {
+        fun timedAsAWhole(type: WearSyncType) = WearTimeline(
+            WearLyrics(
+                "k", WearStatus.READY, type,
+                listOf(line(0, 1_000, group = 1), line(200, 900, background = true, group = 1), line(1_000, 2_000).copy(lineTimed = true)),
+            ),
+        ).rows.filterIsInstance<WearTimeline.Vocal>().flatMap { listOf(it.lead) + it.background }.map { it.lineTimed }
+        assertEquals(listOf(true, true, true), timedAsAWhole(WearSyncType.LINE))
+        assertEquals(listOf(false, false, true), timedAsAWhole(WearSyncType.SYLLABLE))
+    }
+
     @Test fun `background before the first line joins it, an unmatched group joins the last`() {
         val timeline = WearTimeline(
             WearLyrics(

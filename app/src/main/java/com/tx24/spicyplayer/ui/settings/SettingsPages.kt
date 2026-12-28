@@ -28,7 +28,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.runtime.key
@@ -101,6 +100,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.HideImage
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.FormatAlignRight
@@ -144,6 +144,7 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.CallMerge
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -163,7 +164,6 @@ import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -216,7 +216,6 @@ import com.tx24.spicyplayer.ui.theme.SpicyColors
 import com.tx24.spicyplayer.ui.theme.SpicySpacing
 import com.tx24.spicyplayer.ui.theme.SpicyType
 import com.tx24.spicyplayer.update.UpdateViewModel
-import com.tx24.spicyplayer.wear.WearBridge
 import com.tx24.spicyplayer.analytics.UsageCounter
 import com.tx24.spicyplayer.network.data.SpicyLyricsKey
 import com.tx24.spicyplayer.analytics.UsageStats
@@ -573,7 +572,7 @@ internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlayback
             label = "Smooth Scrolling",
             checked = settings.smoothScrolling,
             onCheckedChange = { settings.smoothScrolling = it },
-            description = "Makes the lyrics scroll smoothly.",
+            description = "Glide from line to line in one soft move. Off, the lyrics follow with a quicker, lighter step.",
             icon = Icons.Rounded.Waves,
         )
     }
@@ -828,6 +827,13 @@ internal fun NowPlayingContent(settings: AppSettings, viewModel: ExternalPlaybac
             onChange = { settings.releaseYearPosition = ReleaseYearPosition.valueOf(it) },
         )
     }
+    ToggleRow(
+        label = "Playing On",
+        checked = settings.showPlayingOn,
+        onCheckedChange = { settings.showPlayingOn = it },
+        description = "Under the artists, name the headphones, speaker or other device the music plays on. Tap it to pick another.",
+        icon = Icons.Rounded.Devices,
+    )
     ToggleRow(
         label = "Up Next",
         checked = settings.nextUpCard,
@@ -1185,15 +1191,7 @@ internal fun DeviceContent(settings: AppSettings) {
             onChange = { settings.ambientDelay = AmbientDelay.valueOf(it) },
         )
     }
-    val watch by WearBridge.state.collectAsState()
-    // Which watches there are isn't told, only asked.
-    LaunchedEffect(Unit) { WearBridge.refresh() }
     SubPageCard {
-        SubPageRow(
-            SettingsPage.Watch,
-            Icons.Rounded.DevicesOther,
-            WatchStatusText.summary(watch),
-        )
         val supported = PictureInPicture.supported(LocalContext.current)
         SubPageRow(
             SettingsPage.FloatingLyrics,
@@ -1960,7 +1958,7 @@ internal fun lyricsSummary(lyrics: LyricsState): String = when (lyrics) {
         LyricsType.Line -> "line synced"
         LyricsType.Static -> "unsynced"
     }
-    LyricsState.Loading -> "Looking for lyrics…"
+    LyricsState.Loading -> "Loading lyrics…"
     is LyricsState.Error -> lyrics.message
     LyricsState.Idle -> "No lyrics yet"
 }
@@ -2101,6 +2099,21 @@ private fun SettingsBackupRows(viewModel: ExternalPlaybackViewModel, settings: A
     ) {
         // Some file managers label .json as plain text or as nothing in particular.
         ConfirmButton("Restore", onConfirm = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
+    }
+    SettingRow(
+        label = "Reset all settings",
+        description = "Put every setting back to how it came. Your font, keys, added sources and what you set for single songs stay.",
+        searchDescription = "Defaults, factory reset, start over.",
+        icon = Icons.Rounded.RestartAlt,
+    ) {
+        ConfirmButton("Reset", onConfirm = {
+            scope.launch {
+                withContext(Dispatchers.IO) { store.reset() }
+                settings.reload()
+                viewModel.reloadSavedSettings()
+                viewModel.showMessage("Settings reset.")
+            }
+        })
     }
 }
 

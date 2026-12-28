@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,18 +56,18 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -137,11 +138,10 @@ internal val LocalInk = staticCompositionLocalOf { Ink.Neutral }
 internal val SpicyInk: Ink
     @Composable @ReadOnlyComposable get() = LocalInk.current
 
-/** The themed plate: a deep purple ramp with the logo's mark cropped big in a corner. */
+/** The themed plate: a deep purple ramp under lavender ink. */
 internal object Brand {
     val FIELD = Color(0xFF342057)
     val FIELD_DEEP = Color(0xFF23133E)
-    val MARK = Color(0xFF584383)
     val INK = Color(0xFFD9CAFF)
     val INK_MUTED = Color(0xFFB9AFD7)
     val CTA = Color(0xFFF1EDFE)
@@ -162,17 +162,6 @@ internal fun DrawScope.drawBrandRamp(degrees: Float = 165f) {
             end = Offset(c.x + dx * half, c.y + dy * half),
         ),
     )
-}
-
-/** The mark: [glyph] [width] across, its top-right corner at [right] and [top] from this one's, turned [degrees]. */
-internal fun DrawScope.drawBrandMark(glyph: VectorPainter, width: Float, right: Float, top: Float, degrees: Float) {
-    val intrinsic = glyph.intrinsicSize
-    val height = width * intrinsic.height / intrinsic.width
-    translate(size.width - right - width, top) {
-        rotate(degrees, Offset(width / 2f, height / 2f)) {
-            with(glyph) { draw(Size(width, height), 1f, ColorFilter.tint(Brand.MARK)) }
-        }
-    }
 }
 
 /**
@@ -273,6 +262,9 @@ private val PressBounce = keyframes {
 
 private const val DISABLED_ALPHA = 0.35f
 
+/** What holding a [TransportButton] does: [start] says whether it took, [move] follows the finger from the button's middle. */
+internal class ButtonHold(val label: String, val start: () -> Boolean, val move: (Offset) -> Unit, val end: () -> Unit)
+
 /**
  * A bare white transport glyph, [width] across at [aspect], in a touch area of [touch]: no
  * circle behind it, as on the phone. [rotate] turns it round, for the previous button.
@@ -288,11 +280,16 @@ internal fun TransportButton(
     haptics: Boolean = true,
     /** False greys the glyph: there is nothing to control. A tap on it then does nothing. */
     enabled: Boolean = true,
+    /** On a white disc the size of the button, the glyph cut dark: the main control. */
+    filled: Boolean = false,
+    /** What holding the button does, where it does something. */
+    hold: ButtonHold? = null,
     onClick: () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentHold by rememberUpdatedState(hold)
     val currentEnabled by rememberUpdatedState(enabled)
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val currentHaptics by rememberUpdatedState(haptics)
@@ -303,18 +300,45 @@ internal fun TransportButton(
                 contentDescription = description
                 if (!enabled) disabled()
                 onClick { if (currentEnabled) currentOnClick(); true }
+                // A screen reader's long click has no finger to lift: the dial opens with it already up.
+                if (hold != null && enabled) onLongClick(hold.label) {
+                    val now = currentHold
+                    (now?.start?.invoke() == true).also { if (it) now?.end?.invoke() }
+                }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     // Claimed even when there's nothing to do, so it doesn't close the transport.
-                    awaitFirstDown().consume()
+                    val down = awaitFirstDown()
+                    down.consume()
                     if (!currentEnabled) {
                         waitForUpOrCancellation()?.consume()
                         return@awaitEachGesture
                     }
                     scope.launch { scale.animateTo(SHRINK, tween(175, easing = SpicyEase.Press)) }
-                    val up = waitForUpOrCancellation()
+                    var held = false
+                    val up = if (currentHold == null) waitForUpOrCancellation() else try {
+                        withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                    } catch (_: PointerEventTimeoutCancellationException) {
+                        held = currentHold?.start?.invoke() == true
+                        if (held) null else waitForUpOrCancellation()
+                    }
                     scope.launch { scale.animateTo(1f, PressBounce) }
+                    if (held) {
+                        // The finger may go anywhere on the screen now: it keeps talking to this button.
+                        val middle = Offset(size.width / 2f, size.height / 2f)
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                if (!change.pressed) break
+                                currentHold?.move?.invoke(change.position - middle)
+                            }
+                        } finally {
+                            currentHold?.end?.invoke()
+                        }
+                        return@awaitEachGesture
+                    }
                     if (up != null) {
                         up.consume()
                         if (currentHaptics) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -324,10 +348,13 @@ internal fun TransportButton(
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (filled) Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Color.White.copy(alpha = if (enabled) 0.95f else 0.3f), radius = size.minDimension / 2f * scale.value)
+        }
         Image(
             painter = painter,
             contentDescription = null,
-            colorFilter = ColorFilter.tint(Ink.Neutral.primary),
+            colorFilter = ColorFilter.tint(if (filled) Color.Black else Ink.Neutral.primary),
             modifier = Modifier
                 .width(width)
                 .aspectRatio(aspect)
@@ -348,12 +375,16 @@ internal fun GlassButton(
     contentDescription: String,
     size: Dp,
     modifier: Modifier = Modifier,
+    /** The area that takes the touch, round the glass. */
+    touch: Dp = size,
+    haptics: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentHaptics by rememberUpdatedState(haptics)
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val fill by animateColorAsState(
         if (pressed) Glass.FillPressed else Glass.Fill,
@@ -362,9 +393,7 @@ internal fun GlassButton(
     )
     Box(
         modifier
-            .size(size)
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .glassCircle { fill }
+            .size(touch)
             .semantics {
                 role = Role.Button
                 this.contentDescription = contentDescription
@@ -380,13 +409,18 @@ internal fun GlassButton(
                     scope.launch { scale.animateTo(1f, tween(280, easing = SpicyEase.Overshoot)) }
                     if (up != null) {
                         up.consume()
-                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                        if (currentHaptics) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                         currentOnClick()
                     }
                 }
             },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(
+            Modifier.size(size).graphicsLayer { scaleX = scale.value; scaleY = scale.value }.glassCircle { fill },
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
 }
 
 /**
@@ -498,7 +532,7 @@ private val ToggleTrackOn = Color.White.copy(alpha = 0.42f)
 private val ToggleKnobOff = Color(245, 245, 245).copy(alpha = 0.78f)
 
 /** The rounded corner the settings rows and plates share. */
-internal val RowShape = RoundedCornerShape(18.dp)
+internal val RowShape = RoundedCornerShape(26.dp)
 
 /** Provides [ink] to [content]. */
 @Composable

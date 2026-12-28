@@ -2,8 +2,12 @@ package com.tx24.spicyplayer.wear
 
 import android.graphics.Bitmap
 import com.tx24.spicyplayer.lyrics.LyricsState
-import com.tx24.spicyplayer.wear.proto.WearCommandType
+import com.tx24.spicyplayer.wear.proto.WearCommand
+import com.tx24.spicyplayer.wear.proto.WearEnergy
 import com.tx24.spicyplayer.wear.proto.WearFailure
+import com.tx24.spicyplayer.wear.proto.WearPlayer
+import com.tx24.spicyplayer.wear.proto.WearProgress
+import com.tx24.spicyplayer.wear.proto.WearQueue
 import com.tx24.spicyplayer.wear.proto.WearRefusal
 import com.tx24.spicyplayer.wear.proto.WearStatus
 
@@ -25,8 +29,20 @@ internal interface WatchFeed {
     /** Where [key] is in lyric time at [atPhoneMs] on the phone's clock. */
     fun onClock(key: String?, positionMs: Long, atPhoneMs: Long, speed: Float, playing: Boolean, canSeek: Boolean)
 
-    /** The transport ([arg]: a SEEK's target in ms of lyric time); why it wasn't carried out, or null. */
-    fun onCommand(type: WearCommandType, arg: Long): WearRefusal?
+    /** What the player is up to besides its clock, whenever it may have changed. */
+    fun onPlayer(player: WearPlayer) = Unit
+
+    /** A lookup got on a step. */
+    fun onProgress(progress: WearProgress) = Unit
+
+    /** How loud the song is along its length, once that's known. */
+    fun onEnergy(energy: WearEnergy) = Unit
+
+    /** What the player has in its queue from here on. */
+    fun onQueue(queue: WearQueue) = Unit
+
+    /** The transport ([WearCommand.arg]: a SEEK's target in ms of lyric time); why it wasn't carried out, or null. */
+    fun onCommand(command: WearCommand): WearRefusal?
 }
 
 internal data class WatchTrack(

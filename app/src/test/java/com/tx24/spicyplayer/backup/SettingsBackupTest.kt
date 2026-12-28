@@ -23,6 +23,15 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `a reset leaves what belongs to songs and what was added by hand`() {
+        assertTrue(SettingsBackup.STORES.containsAll(SettingsBackup.RESET.keys))
+        val whole = SettingsBackup.STORES - SettingsBackup.RESET.keys
+        assertEquals(listOf("lyric_output_delays", "song_delays", "player_delays", "spotify_id_overrides", "song_languages"), whole)
+        assertTrue("custom" in SettingsBackup.RESET.getValue("lyrics_sources"))
+        assertTrue(SettingsBackup.RESET.values.none { "disclosed" !in it && it.isNotEmpty() })
+    }
+
+    @Test
     fun `stores outside the list are left out both ways`() {
         val encoded = SettingsBackup.encode(stores + ("spicy_lyrics_key" to mapOf("key" to "sl_pk_x")), "0.5.1")
         assertFalse("sl_pk_x" in encoded)

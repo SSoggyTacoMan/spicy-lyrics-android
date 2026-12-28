@@ -187,7 +187,7 @@ internal object LyricsLayoutCalculator {
     private const val NOTES_TO_NEXT_GAP = 0.18f
     private const val NOTES_TO_BACKGROUND_GAP = 0f
 
-    private val bundledFontFamily = FontFamily(
+    internal val bundledFontFamily = FontFamily(
         Font(R.font.lyrics_regular, FontWeight.Normal),
         Font(R.font.lyrics_medium, FontWeight.Medium),
         Font(R.font.lyrics_semibold, FontWeight.SemiBold),

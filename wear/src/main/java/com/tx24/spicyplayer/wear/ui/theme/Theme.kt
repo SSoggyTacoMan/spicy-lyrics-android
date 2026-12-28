@@ -13,7 +13,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Typography
+import androidx.compose.ui.platform.LocalContext
 import com.tx24.spicyplayer.wear.R
+import com.tx24.spicyplayer.wear.settings.FontChoice
+import com.tx24.spicyplayer.wear.settings.PhoneFont
+import com.tx24.spicyplayer.wear.settings.WearSettings
 
 /**
  * The app's look: black, since a watch is mostly black anyway (OLED), with the song's own colour
@@ -40,6 +44,14 @@ internal val LyricsFont = FontFamily(
     Font(R.font.lyrics_semibold, FontWeight.SemiBold),
     Font(R.font.lyrics_bold, FontWeight.Bold),
 )
+
+/** The typeface the lyrics are set in: the phone's own once it has come, else the bundled one. */
+@Composable
+internal fun lyricsFontFamily(settings: WearSettings): FontFamily = when (settings.font) {
+    FontChoice.Bundled -> LyricsFont
+    FontChoice.System -> FontFamily.Default
+    FontChoice.Phone -> PhoneFont.family(LocalContext.current, settings.phoneFont) ?: LyricsFont
+}
 
 private val SpicyTypography = Typography(
     displayMedium = TextStyle(fontFamily = LyricsFont, fontWeight = FontWeight.Bold, fontSize = 34.sp),
