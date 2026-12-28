@@ -96,7 +96,7 @@ class AppSettings(private val prefs: SharedPreferences) {
 
     var scrollLeadEnabled by boolean("scrollLeadEnabled", false)
     var scrollLeadMs by int("scrollLeadMs", 250, 0..800)
-    var smoothScrolling by boolean("smoothScrolling", false)
+    var smoothScrolling by boolean("smoothScrolling", true)
     /**
      * Unsynced lyrics scroll through with the song, top to bottom. It was an on/off switch
      * (`staticAutoScroll`): until the choice is saved, on reads as [StaticAutoScroll.Basic].
@@ -147,6 +147,8 @@ class AppSettings(private val prefs: SharedPreferences) {
     var beatReactiveBackground by boolean("beatReactiveBackground", true)
     /** Holds the moving backgrounds (Default, Legacy) still. */
     var staticBackground by boolean("staticBackground", false)
+    /** Names the device the music plays on under the artists, when that isn't this phone's speaker. */
+    var showPlayingOn by boolean("showPlayingOn", true)
     var releaseYearPosition by enum("releaseYearPosition", ReleaseYearPosition.Off)
     var expandWithoutLyrics by boolean("expandWithoutLyrics", false)
     /** Landscape: the timeline sits under the cover, above the song, rather than with the controls on it. */

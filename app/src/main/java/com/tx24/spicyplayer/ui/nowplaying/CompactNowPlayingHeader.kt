@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -227,6 +230,7 @@ fun CompactNowPlayingHeader(
                     .graphicsLayer { alpha = compactTextAlpha() }
                     .height(metrics.barHeightPx.toDp()),
                 active = { visible() && compactTextAlpha() > 0f },
+                deviceFits = deviceLineFits(metrics.barHeightPx.toSp().value, metrics.titleLineHeightSp + metrics.artistsLineHeightSp, metrics.artistsSizeSp),
             )
             if (below != null) {
                 Box(
@@ -264,7 +268,7 @@ fun CompactNowPlayingHeader(
                         }
                         .graphicsLayer { alpha = expandedTextAlpha() }
                         .width(expanded.artSizePx.toDp())
-                        .height(expanded.textHeightPx.toDp()),
+                        .heightIn(min = expanded.textHeightPx.toDp()),
                     active = { visible() && boxAlpha() > 0f && expandedTextAlpha() > 0f },
                 )
             }
@@ -421,6 +425,8 @@ internal fun HeaderMetadata(
     alignment: Alignment.Horizontal? = null,
     /** False while they can't be seen: long lines stop scrolling ([MarqueeLine]). */
     active: () -> Boolean = { true },
+    /** Whether there's room for the device under the artists ([LocalShownDevice]). */
+    deviceFits: Boolean = true,
 ) {
     var shown by remember { mutableStateOf(ShownMetadata(title, artists, year)) }
     val alpha = remember { Animatable(1f) }
@@ -456,6 +462,19 @@ internal fun HeaderMetadata(
     ) {
         MarqueeLine(shown.title, titleStyle, Color.White.copy(alpha = 0.95f), titleWidthPx, active = active)
         ArtistsRow(shown.artists, shown.year, artistsStyle, Color.White.copy(alpha = 0.7f), artistsWidthPx, active)
+        // Lined up with the names, which keep a little room at their own ends.
+        val density = LocalDensity.current
+        PlayingOnLine(
+            LocalShownDevice.current.takeIf { deviceFits },
+            artistsStyle,
+            with(density) {
+                Modifier.widthIn(max = artistsWidthPx.toDp()).padding(
+                    start = HeaderMarquee.spanStartPaddingPx(artistsWidthPx).toDp(),
+                    end = HeaderMarquee.spanEndPaddingPx(artistsWidthPx).toDp(),
+                )
+            },
+            active = onScreen,
+        )
     }
 }
 

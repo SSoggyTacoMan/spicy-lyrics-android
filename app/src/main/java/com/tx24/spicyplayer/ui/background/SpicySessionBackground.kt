@@ -147,7 +147,7 @@ private fun BackgroundOfType(
 ) {
     when (type) {
         BackgroundType.Default, BackgroundType.Legacy -> {
-            val softwareArtwork = rememberSessionArtwork(artwork, artworkUri, maxDimension = 256, hasSession = hasSession)?.bitmap
+            val softwareArtwork = rememberSessionArtwork(artwork, artworkUri, maxDimension = 256, hasSession = hasSession, backdrop = true)?.bitmap
             if (type == BackgroundType.Legacy) {
                 LegacyBackground(coverArtBitmap = softwareArtwork, modifier = modifier, animate = animate, blurDp = blurDp)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -172,7 +172,7 @@ private fun BackgroundOfType(
         }
         BackgroundType.Color -> {
             ColorBackground(
-                rememberSessionArtwork(artwork, artworkUri, maxDimension = 256, hasSession = hasSession),
+                rememberSessionArtwork(artwork, artworkUri, maxDimension = 256, hasSession = hasSession, backdrop = true),
                 modifier,
                 refined = refined,
                 retired = retired,
@@ -181,7 +181,7 @@ private fun BackgroundOfType(
         BackgroundType.CoverArt -> {
             Box(modifier) {
                 StillImageBackground(
-                    rememberSessionArtwork(artwork, artworkUri, maxDimension = STILL_COVER_PX, hasSession = hasSession),
+                    rememberSessionArtwork(artwork, artworkUri, maxDimension = STILL_COVER_PX, hasSession = hasSession, backdrop = true),
                     blurDp,
                     refined = refined,
                     retired = retired,
@@ -194,7 +194,7 @@ private fun BackgroundOfType(
             Box(modifier.background(shown))
         }
         BackgroundType.Auto, BackgroundType.ArtistHeader -> {
-            val cover = rememberSessionArtwork(artwork, artworkUri, maxDimension = STILL_COVER_PX, hasSession = hasSession)
+            val cover = rememberSessionArtwork(artwork, artworkUri, maxDimension = STILL_COVER_PX, hasSession = hasSession, backdrop = true)
             val context = LocalContext.current
             // Which header URL has loaded, and what it gave (null: it failed, so the cover shows).
             // A change of type, or the background retiring, drops a load under way.
@@ -204,15 +204,22 @@ private fun BackgroundOfType(
                 value = url to loadSessionArtwork(context, null, url, STILL_HEADER_PX)
             }
             val loaded = header?.takeIf { it.first == artistHeaderUrl }
-            val image = when {
-                artistHeaderPending -> null
-                artistHeaderUrl != null && loaded == null -> null
-                else -> loaded?.second ?: cover
+            val waiting = artistHeaderPending || (artistHeaderUrl != null && loaded == null)
+            // A header that takes long doesn't leave the page black: the cover shows until it's in.
+            var overdue by remember { mutableStateOf(false) }
+            LaunchedEffect(waiting) {
+                overdue = false
+                if (waiting) {
+                    delay(HEADER_WAIT_MS)
+                    overdue = true
+                }
             }
+            val image = if (waiting) cover.takeIf { overdue } else loaded?.second ?: cover
             StillImageBackground(image, blurDp, modifier, refined = refined, retired = retired)
         }
     }
 }
 
 private const val STILL_COVER_PX = 1024
+private const val HEADER_WAIT_MS = 2_500L
 private const val STILL_HEADER_PX = 1600

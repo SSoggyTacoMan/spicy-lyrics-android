@@ -44,7 +44,11 @@ import com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp.TrackMotion
 import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.spotify.LocalTrackMetadata
 import com.tx24.spicyplayer.network.data.spotify.SharedSpotify
+import android.net.Uri
 import com.tx24.spicyplayer.playback.AudioOutputProfiles
+import com.tx24.spicyplayer.playback.CoverRetry
+import com.tx24.spicyplayer.playback.coverBitmap
+import com.tx24.spicyplayer.playback.coverUri
 import com.tx24.spicyplayer.playback.LyricClock
 import com.tx24.spicyplayer.playback.MediaNotificationDevices
 import com.tx24.spicyplayer.playback.OutputPicker
@@ -80,6 +84,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -108,6 +113,12 @@ internal object NowPlayingHolder {
     private const val PROGRESS_STEP_MS = 3_000L
     private const val SAMPLE_PX = 8
     private const val COVER_PX = 96
+    /** A cover loaded from its address: sharp enough for the watch's full-screen picture. */
+    private const val COVER_LOAD_PX = 640
+    /** How long the watch waits for a new song's cover before it's told the song without. */
+    private const val COVER_WAIT_MS = 1_200L
+    /** How long the last song's cover stays when the player sends a song without one. */
+    private const val COVER_GRACE_MS = 3_000L
     private const val COVER_RADIUS_PX = 14f
     /** How long the followed session may stay stopped before another playing one takes over, as on the lyrics screen. */
     private const val SESSION_SWITCH_GRACE_MS = 2_000L
@@ -151,6 +162,12 @@ internal object NowPlayingHolder {
     /** Why the lookup behind [notice] failed, for the watch to say. */
     private var failure: WearFailure? = null
     private var art: Bitmap? = null
+    /** Where [art] came from, or is being loaded from, when the player gave an address and no picture. */
+    private var artUri: String? = null
+    /** The song [art] is of: until its own cover is in, a new song has the last one's here. */
+    private var artSong: String? = null
+    /** The song the player gave no cover for, once that's known. */
+    private var coverlessSong: String? = null
     private var backdrop: Bitmap? = null
     private var watchBackdrop: Bitmap? = null
     private var cover: Bitmap? = null
@@ -184,6 +201,7 @@ internal object NowPlayingHolder {
     /** The song and length the watch was last handed, and its cover. */
     private var watchTrackKey: Pair<String, Long>? = null
     private var watchArt: Bitmap? = null
+    private var watchBehind: Bitmap? = null
     /** What the player's queue has next (title and artist), and the queue item it was read for. */
     private var next: Pair<String, String>? = null
     private var nextAfter: Long? = null
@@ -301,6 +319,11 @@ internal object NowPlayingHolder {
 
     /** Seen again: reads the player afresh (with the screen back on, the cover too) and sends what was missed in full. */
     private fun catchUp() {
+        // A cover that couldn't be had is asked for again.
+        if (art == null) {
+            artUri = null
+            coverlessSong = null
+        }
         refreshSessions()
         if (visibility.missed) show(full = true)
     }
@@ -411,9 +434,13 @@ internal object NowPlayingHolder {
         // The cover's pictures are made again on the next start (the job went with the scope),
         // and the watch, whose bridge forgot the song, is told it anew.
         art = null
+        artUri = null
+        artSong = null
+        coverlessSong = null
         takeCover(null)
         coverPending = false
         watchArt = null
+        watchBehind = null
         watchTrackKey = null
     }
 
@@ -476,6 +503,7 @@ internal object NowPlayingHolder {
         // What it was last handed is forgotten with the bridge's copy.
         watchTrackKey = null
         watchArt = null
+        watchBehind = null
         energyFor = null
         nextAfter = null
         context?.takeIf { !hearingVolume }?.let { app ->
@@ -784,10 +812,10 @@ internal object NowPlayingHolder {
         // A manual Spotify ID holds while the song's length agrees, so the length coming late can bring or drop one.
         if (durationChanged && !newSong) recheckSpotifyId(metadata)
         // With the screen off the cover waits: it's read again once the screen is on ([catchUp]).
-        val coverChanged = (visibility.screenOn || WearBridge.wanted) && refreshCover(metadata)
+        if (visibility.screenOn || WearBridge.wanted) refreshCover(metadata)
         val wasPlaying = clock.isPlaying
         report(session, newSong)
-        show(full = newSong || coverChanged || durationChanged || wasPlaying != clock.isPlaying)
+        show(full = newSong || durationChanged || wasPlaying != clock.isPlaying)
     }
 
     private fun startSong(key: String, metadata: MediaMetadata) {
@@ -941,33 +969,59 @@ internal object NowPlayingHolder {
     }
 
     /**
-     * Takes up the player's cover when it changes, and makes its pictures and colours off the
-     * main thread (they're drawn and blurred); the last song's stay until they're ready. True when
-     * the cover is gone and there's nothing to wait for.
+     * Takes up the player's cover when it changes, from its picture or the address it gives
+     * instead, and makes its pictures and colours off the main thread (they're drawn and blurred).
+     * The last song's stay until they're ready, and for [COVER_GRACE_MS] when the player gives
+     * none: it often sends the song a moment before its cover.
      */
-    private fun refreshCover(metadata: MediaMetadata): Boolean {
-        val picture = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    private fun refreshCover(metadata: MediaMetadata) {
+        val key = songKey
+        val picture = metadata.coverBitmap()
+        val uri = if (picture == null) metadata.coverUri() else null
         // Each read of the metadata brings the cover as a new bitmap, so it's compared by its pixels:
         // redoing the pictures each time would redraw the whole widget on every wake.
-        if (picture === art || (picture != null && art?.let { runCatching { picture.sameAs(it) }.getOrDefault(false) } == true)) return false
-        art = picture
+        val same = when {
+            picture != null -> picture === art || art?.let { runCatching { picture.sameAs(it) }.getOrDefault(false) } == true
+            uri != null -> uri == artUri
+            else -> coverlessSong == key
+        }
+        if (same && picture == null) {
+            // Loaded for the song before, off the same album. Still loading, it's this one's when it's in.
+            if (coverJob?.isActive != true) artSong = key
+            return
+        }
         coverJob?.cancel()
-        coverPending = false
-        if (picture == null) {
-            takeCover(null)
-            return true
+        artUri = uri
+        coverlessSong = key.takeIf { picture == null && uri == null }
+        if (same) {
+            artSong = key
+            coverPending = false
+            return
         }
         coverPending = true
         coverJob = scope?.launch {
-            val pictures = withContext(Dispatchers.Default) { runCatching { coverPictures(picture) }.getOrNull() }
-            if (art !== picture) return@launch
+            // The watch isn't kept from the song for a cover that takes its time.
+            launch {
+                delay(COVER_WAIT_MS)
+                if (coverPending) {
+                    coverPending = false
+                    show(full = true)
+                }
+            }
+            val app = context
+            val player = controller?.packageName.orEmpty()
+            val found = picture
+                ?: uri?.takeIf { app != null }?.let { CoverRetry.load { QueueCovers.picture(app!!, player, Uri.parse(it), COVER_LOAD_PX) } }
+            if (found == null && uri == null) delay(COVER_GRACE_MS)
+            val pictures = found?.let { withContext(Dispatchers.Default) { runCatching { coverPictures(it) }.getOrNull() } }
+            // Pictures that couldn't be made are tried again with the player's next report.
+            art = found.takeIf { pictures != null }
+            artSong = songKey
             takeCover(pictures)
             coverPending = false
             show(full = true)
+            coroutineContext.cancelChildren()
         }
-        return false
     }
 
     private class CoverPictures(val colors: CoverColors, val backdrop: Bitmap?, val watchBackdrop: Bitmap?, val thumb: Bitmap)
@@ -1010,9 +1064,13 @@ internal object NowPlayingHolder {
         if (!WearBridge.wanted) return
         val key = songKey
         // The length counts too: players may publish it after the title.
-        if (key != null && !coverPending && (key to durationMs != watchTrackKey || !sameArt(art))) {
+        // The last song's cover isn't this one's, but its background stays until this one's is in.
+        val ownArt = art.takeIf { artSong == key }
+        val behind = watchBackdrop ?: backdrop ?: cover
+        if (key != null && !coverPending && (key to durationMs != watchTrackKey || !sameArt(ownArt) || behind !== watchBehind)) {
             watchTrackKey = key to durationMs
-            watchArt = art
+            watchArt = ownArt
+            watchBehind = behind
             val session = controller
             val label = session?.packageName?.let { pkg ->
                 runCatching {
@@ -1029,7 +1087,7 @@ internal object NowPlayingHolder {
                     durationMs = durationMs,
                     playerPackage = session?.packageName.orEmpty(),
                     playerName = label.ifEmpty { session?.packageName.orEmpty() },
-                    cover = art,
+                    cover = ownArt,
                     backdrop = backdrop ?: cover,
                     watchBackdrop = watchBackdrop,
                     colors = colors?.let { listOf(it.minContrast, it.highContrast, it.higherContrast) }.orEmpty(),

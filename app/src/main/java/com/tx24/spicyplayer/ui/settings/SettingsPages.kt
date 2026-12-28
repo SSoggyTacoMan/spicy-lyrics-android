@@ -100,6 +100,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.HideImage
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.FormatAlignRight
@@ -570,7 +571,7 @@ internal fun ScrollSyncContent(state: PlayerUiState, viewModel: ExternalPlayback
             label = "Smooth Scrolling",
             checked = settings.smoothScrolling,
             onCheckedChange = { settings.smoothScrolling = it },
-            description = "Makes the lyrics scroll smoothly.",
+            description = "Glide from line to line in one soft move. Off, the lyrics follow with a quicker, lighter step.",
             icon = Icons.Rounded.Waves,
         )
     }
@@ -825,6 +826,13 @@ internal fun NowPlayingContent(settings: AppSettings, viewModel: ExternalPlaybac
             onChange = { settings.releaseYearPosition = ReleaseYearPosition.valueOf(it) },
         )
     }
+    ToggleRow(
+        label = "Playing On",
+        checked = settings.showPlayingOn,
+        onCheckedChange = { settings.showPlayingOn = it },
+        description = "Under the artists, name the headphones, speaker or other device the music plays on. Tap it to pick another.",
+        icon = Icons.Rounded.Devices,
+    )
     ToggleRow(
         label = "Up Next",
         checked = settings.nextUpCard,

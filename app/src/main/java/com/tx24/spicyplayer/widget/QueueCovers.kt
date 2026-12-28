@@ -75,9 +75,7 @@ internal object QueueCovers {
         try {
             val uri = song.iconUri?.takeIf { allowed(context, it, playerPackage) }
             if (song.iconBitmap == null && uri == null) return@withContext null
-            val picture = song.iconBitmap ?: (loader(context).execute(
-                ImageRequest.Builder(context).data(uri).size(PX).allowHardware(false).build(),
-            ).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
+            val picture = song.iconBitmap ?: fetch(context, uri!!, PX) ?: return@withContext null
             val side = minOf(picture.width, picture.height)
             val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
             val square = Bitmap.createBitmap(readable, (readable.width - side) / 2, (readable.height - side) / 2, side, side)
@@ -90,6 +88,21 @@ internal object QueueCovers {
             null
         }
     }
+
+    /** The picture at [uri], which [playerPackage] gave as its song's cover, no larger than asked for; null when it can't be had. */
+    suspend fun picture(context: Context, playerPackage: String, uri: Uri, px: Int): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            if (allowed(context, uri, playerPackage)) withTimeoutOrNull(TIMEOUT_MS) { fetch(context, uri, px) } else null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetch(context: Context, uri: Uri, px: Int): Bitmap? = (loader(context).execute(
+        ImageRequest.Builder(context).data(uri).size(px).allowHardware(false).build(),
+    ).drawable as? BitmapDrawable)?.bitmap
 
     private val NONE = ByteArray(0)
 }
