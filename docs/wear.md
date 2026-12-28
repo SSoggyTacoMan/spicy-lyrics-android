@@ -232,9 +232,8 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
   laid out on the circle: every part has its own place, measured from the centre as a share of the screen,
   so a long name moves nothing. A white progress ring runs along the rim. Inside it: the song's name (one
   line, rolling only when it's too long) and artist; play on a white disc dead centre, turning into pause,
-  with the phone's skip glyphs either side; the elapsed and total time (a tap swaps the length for what's
-  left); the device the music plays on, or the next song where the phone doesn't know the device; and
-  two buttons at the foot, the device and the queue (the settings over the lyrics, and with an older phone).
+  with the phone's skip glyphs either side; one line under it, the device the music plays on when that isn't
+  the phone, else the elapsed and total time (a tap swaps the length for what's left); and two buttons at the foot, the device and the queue (the settings over the lyrics, and with an older phone).
   The glass is smaller than the area that takes the touch, which is never under 48 dp. The glyphs and
   glass are copies of the phone's (`ui/theme/Glyphs.kt` and `ui/theme/SpicyChrome.kt` in `:wear`); keep
   them in step with `ui/controls/TransportGlyphs.kt` and `ui/theme/SpicyTokens.kt` in `:app`. Over the

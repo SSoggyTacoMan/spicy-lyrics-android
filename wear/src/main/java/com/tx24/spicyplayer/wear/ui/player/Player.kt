@@ -80,7 +80,6 @@ import com.tx24.spicyplayer.wear.anim.RingScrub
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.proto.WatchSource
 import com.tx24.spicyplayer.wear.proto.WearCommandType
-import com.tx24.spicyplayer.wear.proto.WearNotices
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.BufferingArc
 import com.tx24.spicyplayer.wear.ui.glyph
@@ -422,7 +421,10 @@ private fun BoxScope.Transport(
     }
 }
 
-/** Under the transport: the time, where the music plays (or what's next), and two buttons. */
+/**
+ * Under the transport: one line, and two buttons. The line is where the music plays when that isn't
+ * the phone, else the time: a watch has room to read one of them, and the seek dial tells the time too.
+ */
 @Composable
 private fun BoxScope.Below(
     state: WatchRepository.State,
@@ -439,7 +441,11 @@ private fun BoxScope.Below(
     val d = metrics.diameterDp.dp
     val ink = Ink.Neutral
     var showRemaining by remember { mutableStateOf(false) }
-    if (duration > 0L) {
+    val device = state.player?.device
+    val line = Modifier.align(Alignment.Center).offset(y = d * LINE_Y)
+    if (device != null) {
+        DeviceLine(device, SpicyText.Footnote.copy(color = ink.secondary, fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center), line)
+    } else if (duration > 0L) {
         // Read once a second ([secVersion] changes), so the text doesn't rebuild per frame.
         val currentMs = remember(secVersion, duration) { repository.clock.positionAt(SystemClock.elapsedRealtime()).coerceIn(0L, duration) }
         Text(
@@ -452,7 +458,7 @@ private fun BoxScope.Below(
             },
             style = SpicyText.Time.copy(fontSize = (12f * metrics.scale).sp, textAlign = TextAlign.Center),
             maxLines = 1,
-            modifier = Modifier.align(Alignment.Center).offset(y = d * 0.165f)
+            modifier = line
                 .clip(CircleShape)
                 .clickable(enabled = !seek.active, onClickLabel = "Show time left or song length", role = Role.Button) {
                     showRemaining = !showRemaining
@@ -462,13 +468,6 @@ private fun BoxScope.Below(
         )
     }
     val phonePlayer = state.phonePlayer(repository)
-    val device = state.player?.device
-    val lineStyle = SpicyText.Footnote.copy(color = ink.secondary, fontSize = (11.5f * metrics.scale).sp, textAlign = TextAlign.Center)
-    val line = Modifier.align(Alignment.Center).offset(y = d * 0.229f)
-    if (device != null) DeviceLine(device, lineStyle, line)
-    else WearNotices.next(state.player)?.let {
-        Text(it, style = lineStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = line.width(d * 0.58f))
-    }
     val button = d * 0.15f
     @Composable
     fun FootButton(glyph: ImageVector, description: String, page: PlayerPage) =
@@ -556,6 +555,8 @@ private fun SeekFace(seek: SeekMode, target: Long?, line: String?, duration: Lon
     }
 }
 
+/** The one line under play, as far below the middle as the artist is above it. */
+private const val LINE_Y = 0.205f
 /** How far from the ring a touch still counts as grabbing it. */
 private val RING_GRAB = 20.dp
 /** How far a finger has to travel on the ring before it's a scrub rather than a tap. */

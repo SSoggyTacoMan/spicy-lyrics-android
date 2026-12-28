@@ -83,7 +83,7 @@ internal fun SongStrip(state: WatchRepository.State, shown: Boolean, onOpen: () 
 
 /** The next song, along the bottom: named with the song that's on, and again as it ends. */
 @Composable
-internal fun NextStrip(state: WatchRepository.State, clock: LyricsClock, enabled: Boolean, introducing: Boolean, position: () -> Long, onOpen: () -> Unit, modifier: Modifier) {
+internal fun NextStrip(state: WatchRepository.State, clock: LyricsClock, enabled: Boolean, introducing: Boolean, position: () -> Long, onShown: (Boolean) -> Unit, onOpen: () -> Unit, modifier: Modifier) {
     val d = LocalWatchMetrics.current.diameterDp.dp
     val next = nextSong(state)
     val duration = state.track?.durationMs ?: 0L
@@ -99,6 +99,7 @@ internal fun NextStrip(state: WatchRepository.State, clock: LyricsClock, enabled
     var named by remember { mutableStateOf<WearQueueItem?>(null) }
     val shown = enabled && next != null && due
     if (shown) named = next
+    LaunchedEffect(shown) { onShown(shown) }
     Strip(shown, fromTop = false, modifier.padding(bottom = d * 0.062f)) {
         named?.let { StripPlate("Up next", listOf(it.title, it.artist).filter(String::isNotBlank).joinToString(" \u00b7 "), rememberThumb(it.thumb), "Queue", onOpen, quietTitle = true) }
     }

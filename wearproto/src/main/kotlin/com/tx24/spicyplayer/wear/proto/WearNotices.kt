@@ -51,10 +51,6 @@ object WearNotices {
         else -> WearNotice("Update this watch app", "The phone app is newer, so some of it won't work.")
     }
 
-    /** What the player has next; null where it doesn't say. */
-    fun next(player: WearPlayer?): String? = player?.nextTitle?.takeIf { it.isNotBlank() }
-        ?.let { title -> "Next: $title" + player.nextArtist?.takeIf { it.isNotBlank() }?.let { " \u00b7 $it" }.orEmpty() }
-
     /** The level after a turn of the crown, or which way it went for a phone that doesn't say. */
     fun volume(player: WearPlayer?, up: Boolean): String {
         if (player == null) return if (up) "Volume up" else "Volume down"

@@ -522,6 +522,10 @@ internal class WatchRepository private constructor(private val context: Context)
             return
         }
         ask(WearCommand(type, arg))
+        // The phone starts its last player for this, which may be gone or take its time.
+        if (type == WearCommandType.PLAY_PAUSE && phone.lyrics?.status == WearStatus.WAITING) {
+            expect("Start a song on your phone") { phone.clock?.playing == true || phone.lyrics?.status != WearStatus.WAITING }
+        }
     }
 
     /** A command for the phone, and what's said when it doesn't come back. */
@@ -562,14 +566,17 @@ internal class WatchRepository private constructor(private val context: Context)
 
     /** Players may take a command and do nothing with it: [otherwise] is said when the song is still the same in a while. */
     private fun expectSong(otherwise: String) {
-        expected?.let(main::removeCallbacks)
         val before = phone.track?.key
         val startedAt = phone.clock?.positionMs ?: 0L
+        // The same song from its start is an answer too.
+        expect(otherwise) { phone.track?.key != before || (phone.clock?.positionMs ?: 0L) < startedAt }
+    }
+
+    private fun expect(otherwise: String, came: () -> Boolean) {
+        expected?.let(main::removeCallbacks)
         expected = Runnable {
             expected = null
-            // The same song from its start is an answer too.
-            val restarted = (phone.clock?.positionMs ?: 0L) < startedAt
-            if (listening && phone.track?.key == before && !restarted && phone.commandError == null) phone = phone.copy(commandError = otherwise)
+            if (listening && !came() && phone.commandError == null) phone = phone.copy(commandError = otherwise)
         }.also { main.postDelayed(it, NEW_SONG_WITHIN_MS) }
     }
 

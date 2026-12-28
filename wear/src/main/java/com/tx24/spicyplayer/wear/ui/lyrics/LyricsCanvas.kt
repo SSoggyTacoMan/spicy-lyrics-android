@@ -101,6 +101,8 @@ internal fun LyricsCanvas(
     onLongPress: () -> Unit,
     /** False when another page has the crown (the song page turns it into phone volume). */
     rotaryActive: () -> Boolean = { true },
+    /** How far the song strips along the top and the foot are up, 0..1 each. */
+    strips: () -> Pair<Float, Float> = { 0f to 0f },
     modifier: Modifier = Modifier,
 ) {
     val metrics = LocalWatchMetrics.current
@@ -213,8 +215,22 @@ internal fun LyricsCanvas(
         // The words melt away under the clock and into the rim, row by row of pixels, so a tall
         // line scrolling out never runs into the time. Needs its own layer (see WearApp).
         drawRect(RIM_FADE, blendMode = BlendMode.DstIn)
+        val (top, foot) = strips()
+        if (top > 0f || foot > 0f) drawRect(stripFade(top, foot), blendMode = BlendMode.DstIn)
     }
 }
+
+/** What's left of the words with a strip up along the top or the foot: none behind it, all of them past it. */
+private fun stripFade(top: Float, foot: Float) = Brush.verticalGradient(
+    STRIP_EDGE to Color.Black.copy(alpha = 1f - top),
+    STRIP_CLEAR to Color.Black,
+    1f - STRIP_CLEAR to Color.Black,
+    1f - STRIP_EDGE to Color.Black.copy(alpha = 1f - foot),
+)
+
+/** Just past a strip's inner edge, and where the words are whole again, as shares of the screen's height. */
+private const val STRIP_EDGE = 0.255f
+private const val STRIP_CLEAR = 0.345f
 
 /** How long a tapped line stays lit, and the plate's room around it. */
 private const val FLASH_MS = 450L

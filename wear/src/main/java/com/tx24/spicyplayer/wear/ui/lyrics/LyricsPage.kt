@@ -150,6 +150,12 @@ internal fun LyricsPage(
     }
     val uncovered by animateFloatAsState(if (controls) 0f else 1f, tween(180), label = "lyrics")
     val introducing = rememberIntroducing(stage, track?.key) && settings.songStrip
+    // The song's name stands in the clock's place while it's up: a moment, or until its lyrics are here.
+    val named = message == null && (introducing || loading && track != null && settings.songStrip)
+    var nextNamed by remember { mutableStateOf(false) }
+    // The lines behind a strip give way to it, rather than show in slices round it.
+    val underTop = animateFloatAsState(if (named) 1f else 0f, tween(320), label = "underTop")
+    val underFoot = animateFloatAsState(if (nextNamed) 1f else 0f, tween(320), label = "underFoot")
     Box(
         Modifier
             .fillMaxSize()
@@ -213,6 +219,7 @@ internal fun LyricsPage(
             onTap = onControls,
             onLongPress = onOpenSettings,
             rotaryActive = rotaryActive,
+            strips = { underTop.value to underFoot.value },
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 // The canvas fades its own edges, which needs a layer of its own.
                 compositingStrategy = CompositingStrategy.Offscreen
@@ -245,12 +252,10 @@ internal fun LyricsPage(
             }
         }
         if (controls) return@Box
-        // The song's name stands in the clock's place while it's up: a moment, or until its lyrics are here.
-        val named = message == null && (introducing || loading && track != null && settings.songStrip)
         val time by animateFloatAsState(if (named) 0f else 1f, tween(260), label = "time")
         TimeText(modifier = Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = time })
         SongStrip(state, named, onPlayer, Modifier.align(Alignment.TopCenter))
-        if (track != null && state.clock?.playing == false) Icon(
+        if (message == null && track != null && state.clock?.playing == false) Icon(
             TransportIcons.Pause,
             contentDescription = "Paused",
             tint = Ink.Neutral.tertiary,
@@ -269,7 +274,7 @@ internal fun LyricsPage(
         val bottom = Modifier.align(Alignment.BottomCenter)
         NextStrip(
             state, stage.clock, settings.nextStrip && kind != LyricsKind.NOTICE && note == null && state.commandError == null,
-            introducing, position, onQueue, bottom,
+            introducing, position, onShown = { nextNamed = it }, onOpen = onQueue, modifier = bottom,
         )
         if (note != null && state.commandError == null) Pill(note, bottom)
         CommandNote(state, repository, settings.haptics, bottom)

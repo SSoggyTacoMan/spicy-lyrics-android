@@ -45,6 +45,7 @@ import com.tx24.spicyplayer.network.data.LyricsLookupRequest
 import com.tx24.spicyplayer.network.data.spotify.LocalTrackMetadata
 import com.tx24.spicyplayer.network.data.spotify.SharedSpotify
 import android.net.Uri
+import android.view.KeyEvent
 import com.tx24.spicyplayer.playback.AudioOutputProfiles
 import com.tx24.spicyplayer.playback.CoverRetry
 import com.tx24.spicyplayer.playback.coverBitmap
@@ -235,7 +236,8 @@ internal object NowPlayingHolder {
                 }
                 else -> {
                     if (sessionManager == null) return WearRefusal.NO_ACCESS
-                    val session = controller ?: return WearRefusal.NO_PLAYER
+                    val session = controller
+                        ?: return if (type == WearCommandType.PLAY_PAUSE && wakePlayer()) null else WearRefusal.NO_PLAYER
                     when (type) {
                         WearCommandType.PLAY_PAUSE -> playPause()
                         WearCommandType.NEXT -> skipNext()
@@ -264,6 +266,16 @@ internal object NowPlayingHolder {
             }
             return null
         }
+    }
+
+    /** No player is open: the play key goes to the last one that was, which Android starts for it. */
+    private fun wakePlayer(): Boolean {
+        val audio = context?.getSystemService(AudioManager::class.java) ?: return false
+        return runCatching {
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                audio.dispatchMediaKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_MEDIA_PLAY))
+            }
+        }.isSuccess
     }
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { follow(it.orEmpty()) }

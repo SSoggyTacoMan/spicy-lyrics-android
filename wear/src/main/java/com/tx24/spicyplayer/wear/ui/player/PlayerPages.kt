@@ -104,14 +104,14 @@ private fun PageDots(pager: PagerState, modifier: Modifier) {
             awake = false
         }
     }
-    val alpha by animateFloatAsState(if (awake) 1f else 0.45f, tween(400), label = "dots")
-    Canvas(modifier.offset(x = d * 0.452f).size(width = 6.dp, height = 30.dp).graphicsLayer { this.alpha = alpha }) {
+    val alpha by animateFloatAsState(if (awake) 1f else 0.7f, tween(400), label = "dots")
+    Canvas(modifier.offset(x = d * DOTS_X).size(width = 8.dp, height = 32.dp).graphicsLayer { this.alpha = alpha }) {
         val at = pager.currentPage + pager.currentPageOffsetFraction
         repeat(PlayerLayout.PAGES) { i ->
             val near = (1f - abs(i - at)).coerceIn(0f, 1f)
             drawCircle(
                 lerp(Color.White.copy(alpha = 0.35f), Color.White, near),
-                radius = (1.9f + 0.8f * near).dp.toPx(),
+                radius = (2.1f + 0.9f * near).dp.toPx(),
                 center = Offset(size.width / 2f, size.height / 2f + (i - 1) * 9.dp.toPx()),
             )
         }
@@ -119,3 +119,5 @@ private fun PageDots(pager: PagerState, modifier: Modifier) {
 }
 
 private const val DOTS_AWAKE_MS = 1_600L
+/** Halfway between the progress ring and the skip glyph, clear of both, from the middle as a share of the screen. */
+private const val DOTS_X = 0.406f

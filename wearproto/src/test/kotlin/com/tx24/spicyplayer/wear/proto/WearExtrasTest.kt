@@ -126,14 +126,11 @@ class WearExtrasTest {
     }
 
     @Test
-    fun `the volume and the next song read well, with or without a phone that says`() {
+    fun `the volume reads well, with or without a phone that says`() {
         assertEquals("Volume 36%", WearNotices.volume(player, up = true))
         assertEquals("Muted", WearNotices.volume(player.copy(volume = 0), up = false))
         assertEquals("Volume up", WearNotices.volume(null, up = true))
         assertEquals("This player sets its own volume", WearNotices.volume(WearPlayer("song"), up = false))
-        assertEquals("Next: 次の曲 · Artist", WearNotices.next(player))
-        assertEquals("Next: 次の曲", WearNotices.next(player.copy(nextArtist = "")))
-        assertNull(WearNotices.next(player.copy(nextTitle = null)))
     }
 
     private companion object {
