@@ -31,8 +31,9 @@ internal val IN_BETWEEN_STATES = setOf(
 
 /**
  * The session to follow among [sessions]: the one followed now ([currentToken]) while [stickiness]
- * keeps it, else a playing local player over a playing remote mirror, else the one followed now,
- * else a local player, else any. The caller resets [stickiness] when the pick changes.
+ * keeps it, else a playing local player over one that plays elsewhere, and that over a mirror of it
+ * (another remote's copy of the song, with no volume to turn, no queue and no search), else the one
+ * followed now, else a local player, else any. The caller resets [stickiness] when the pick changes.
  */
 internal fun bestSession(
     sessions: List<MediaController>,
@@ -50,6 +51,7 @@ internal fun bestSession(
     val live = sessions.filter { it.isPlayingOrBetween() }
     return kept
         ?: live.firstOrNull { it.isLocal() && it.hasSong() }
+        ?: live.firstOrNull { it.hasSong() && it.hasVolume() }
         ?: live.firstOrNull { it.hasSong() }
         ?: live.firstOrNull { it.isLocal() }
         ?: live.firstOrNull()
@@ -73,6 +75,8 @@ private fun MediaController.isPlayingOrBetween(): Boolean {
     val state = playbackState?.state ?: return false
     return state == PlaybackState.STATE_PLAYING || state in IN_BETWEEN_STATES
 }
+
+private fun MediaController.hasVolume(): Boolean = (playbackInfo?.maxVolume ?: 0) > 0
 
 private fun MediaController.isLocal(): Boolean =
     playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL
