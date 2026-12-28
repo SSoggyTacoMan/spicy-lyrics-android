@@ -120,6 +120,8 @@ internal sealed interface WatchEvent {
     /** Something reached the Data Layer; [song] when it was one. */
     data class Sent(val atWallMs: Long, val song: SentSong? = null) : WatchEvent
     data class Failed(val error: WatchError) : WatchEvent
+    /** What didn't go is being sent again: it's wrong once more only if that fails too. */
+    data object Resending : WatchEvent
     data class Restored(val lastSeen: SeenWatch?) : WatchEvent
 }
 
@@ -166,6 +168,7 @@ internal fun WatchState.reduce(event: WatchEvent): WatchState = when (event) {
         error = error.takeIf { it != WatchError.SEND && it != WatchError.NO_DATA_LAYER },
     )
     is WatchEvent.Failed -> copy(error = event.error, checking = false)
+    WatchEvent.Resending -> copy(error = error.takeIf { it != WatchError.SEND })
     is WatchEvent.Restored -> if (lastSeen != null) this else copy(lastSeen = event.lastSeen)
 }
 

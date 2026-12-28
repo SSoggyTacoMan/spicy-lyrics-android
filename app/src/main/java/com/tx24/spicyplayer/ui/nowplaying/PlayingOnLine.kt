@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -112,7 +113,8 @@ internal fun PlayingOnLine(shown: ShownDevice?, style: TextStyle, modifier: Modi
             Icon(line.device.kind.icon, null, Modifier.size(with(LocalDensity.current) { (size * 1.1f).toDp() }), tint = color)
             Text(
                 line.device.name,
-                Modifier.weight(1f, fill = false),
+                // The row reads it out, with what it is.
+                Modifier.weight(1f, fill = false).clearAndSetSemantics { },
                 style = style.copy(fontSize = size, lineHeight = size * DEVICE_LINE_HEIGHT, color = color),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -1,12 +1,15 @@
 package com.tx24.spicyplayer.wear
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -151,6 +154,28 @@ internal object WearBridge : WatchFeed {
     fun refresh() {
         readAccess()
         if (enabled) findWatches()
+    }
+
+    /** "Send again": the song, its lyrics and the clock once more, after something didn't go. */
+    fun resend() {
+        val app = context ?: return
+        change(WatchEvent.Resending)
+        refresh()
+        if (wanted) republish(app)
+    }
+
+    /** "Open on the watch": starts the watch app from here. [onDone] hears whether the watch took it; main thread. */
+    fun openOnWatch(onDone: (Boolean) -> Unit) {
+        val app = context ?: return onDone(false)
+        val node = state.value.appNodes.firstOrNull()?.id ?: return onDone(false)
+        scope.launch {
+            val started = runCatching {
+                // The watch opens only links from the phone; its app's own scheme is the shared application ID.
+                val link = Intent(Intent.ACTION_VIEW, Uri.parse("${app.packageName}://open")).addCategory(Intent.CATEGORY_BROWSABLE)
+                RemoteActivityHelper(app).startRemoteActivity(link, node).get(CALL_TIMEOUT_S, TimeUnit.SECONDS)
+            }.onFailure { Log.w(TAG, "couldn't open the watch app", it) }.isSuccess
+            main.post { onDone(started) }
+        }
     }
 
     fun setEnabled(value: Boolean) {

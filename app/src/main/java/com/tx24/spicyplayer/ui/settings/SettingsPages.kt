@@ -144,6 +144,7 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.CallMerge
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -2098,6 +2099,21 @@ private fun SettingsBackupRows(viewModel: ExternalPlaybackViewModel, settings: A
     ) {
         // Some file managers label .json as plain text or as nothing in particular.
         ConfirmButton("Restore", onConfirm = { import.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
+    }
+    SettingRow(
+        label = "Reset all settings",
+        description = "Put every setting back to how it came. Your font, keys, added sources and what you set for single songs stay.",
+        searchDescription = "Defaults, factory reset, start over.",
+        icon = Icons.Rounded.RestartAlt,
+    ) {
+        ConfirmButton("Reset", onConfirm = {
+            scope.launch {
+                withContext(Dispatchers.IO) { store.reset() }
+                settings.reload()
+                viewModel.reloadSavedSettings()
+                viewModel.showMessage("Settings reset.")
+            }
+        })
     }
 }
 

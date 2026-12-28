@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -138,9 +140,9 @@ private enum class WatchTab(val label: String, val icon: ImageVector) {
     Controls("Controls", Icons.Rounded.TouchApp),
 }
 
-/** The watch as it looks now, and everything that can be set on it: Settings → Watch. */
+/** The watch as it looks now, and everything that can be set on it: Settings → Watch. [statusShown]: the page already says how the watch is doing. */
 @Composable
-internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled: Boolean) {
+internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled: Boolean, statusShown: Boolean) {
     val looks = WearBridge.looks
     val state by looks.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(WatchTab.Text) }
@@ -150,7 +152,7 @@ internal fun WatchLookSection(player: PlayerUiState, watch: WatchState, enabled:
         return
     }
     WatchPreview(state, player)
-    Row(
+    if (statusShown) Spacer(Modifier.height(SpicySpacing.S3)) else Row(
         Modifier.fillMaxWidth().padding(top = SpicySpacing.S2, bottom = SpicySpacing.S5),
         horizontalArrangement = Arrangement.spacedBy(SpicySpacing.S2, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -514,7 +516,9 @@ private fun PreviewLines(look: WatchLook, lines: List<TimedLine>, font: FontFami
         label = "sung line",
     ) { sung ->
         Column(
-            Modifier.requiredWidth((PREVIEW_DP * minOf(LookMetrics.columnShare(look[LookSettings.linesShown], look[LookSettings.lineWidth]), MAX_COLUMN_SHARE)).dp),
+            Modifier.requiredWidth((PREVIEW_DP * minOf(LookMetrics.columnShare(look[LookSettings.linesShown], look[LookSettings.lineWidth]), MAX_COLUMN_SHARE)).dp)
+                // Taller than the screen, it runs off both ends, as on the watch.
+                .wrapContentHeight(Alignment.CenterVertically, unbounded = true),
             horizontalAlignment = across,
             verticalArrangement = Arrangement.spacedBy((size * gapEm * look[LookSettings.lineSpacing].scale).dp, Alignment.CenterVertically),
         ) {
@@ -531,10 +535,10 @@ private fun PreviewLines(look: WatchLook, lines: List<TimedLine>, font: FontFami
                 // Only a change in how many letters are lit redraws the text.
                 val lit by remember(text, active) { derivedStateOf { if (active && sung == sungLine) (text.length * sweep.value * 1.15f).toInt().coerceAtMost(text.length) else 0 } }
                 Column(horizontalAlignment = across) {
-                    Text(litText(text, lit, active), style = style, maxLines = if (active) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    Text(litText(text, lit, active), style = style, maxLines = if (active) 4 else 2, overflow = TextOverflow.Ellipsis)
                     val under = style.copy(fontSize = style.fontSize * LookMetrics.UNDER_SCALE, lineHeight = style.lineHeight * LookMetrics.UNDER_SCALE, fontWeight = FontWeight.Medium)
                     underLines(line, look).forEach {
-                        Text(it, style = under, color = Color.White.copy(alpha = if (active) 0.8f else UNSUNG * LookMetrics.NEIGHBOUR_FADE), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it, style = under, color = Color.White.copy(alpha = if (active) 0.8f else UNSUNG * LookMetrics.NEIGHBOUR_FADE), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

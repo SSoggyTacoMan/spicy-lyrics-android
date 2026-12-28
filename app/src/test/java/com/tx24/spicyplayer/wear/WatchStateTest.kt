@@ -129,6 +129,14 @@ class WatchStateTest {
     }
 
     @Test
+    fun `sending again clears a failed send, and only that`() {
+        val failed = state(hello(galaxy), WatchEvent.Failed(WatchError.SEND))
+        assertEquals(WatchStatus.Connected, failed.reduce(WatchEvent.Resending).status)
+        assertEquals(WatchStatus.Error, failed.reduce(WatchEvent.Resending).reduce(WatchEvent.Failed(WatchError.SEND)).status)
+        assertEquals(WatchError.QUERY, state(WatchEvent.Failed(WatchError.QUERY), WatchEvent.Resending).error)
+    }
+
+    @Test
     fun `a failed query is an error only when nothing else is known`() {
         assertEquals(WatchStatus.Error, state(WatchEvent.Checking, WatchEvent.Failed(WatchError.QUERY)).status)
         assertEquals(WatchStatus.Error, state(WatchEvent.Failed(WatchError.NO_DATA_LAYER)).status)

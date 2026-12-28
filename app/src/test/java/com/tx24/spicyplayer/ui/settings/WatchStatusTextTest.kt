@@ -105,6 +105,35 @@ class WatchStatusTextTest {
     }
 
     @Test
+    fun `the steps go in order and end once the watch is open`() {
+        assertEquals(WatchStep.Access, WatchStatusText.waitingOn(states.getValue(WatchStatus.NeedsNotificationAccess)))
+        assertEquals(WatchStep.Watch, WatchStatusText.waitingOn(states.getValue(WatchStatus.NoWatchFound)))
+        assertEquals(WatchStep.App, WatchStatusText.waitingOn(states.getValue(WatchStatus.WatchConnectedNoApp)))
+        assertEquals(WatchStep.Open, WatchStatusText.waitingOn(states.getValue(WatchStatus.WatchAppFoundClosed)))
+        listOf(WatchStatus.Connected, WatchStatus.Disabled, WatchStatus.Error).forEach { assertNull(WatchStatusText.waitingOn(states.getValue(it))) }
+    }
+
+    @Test
+    fun `every state has something to do, and the way on comes first`() {
+        states.forEach { (status, state) -> assertTrue("$status", WatchStatusText.actions(state).isNotEmpty()) }
+        assertEquals(WatchAction.TurnOn, WatchStatusText.actions(states.getValue(WatchStatus.Disabled)).first())
+        assertEquals(WatchAction.OpenOnWatch, WatchStatusText.actions(states.getValue(WatchStatus.WatchAppFoundClosed)).first())
+        assertEquals(listOf(WatchAction.SendAgain), WatchStatusText.actions(open.copy(error = WatchError.SEND)))
+        assertEquals(listOf(WatchAction.CheckAgain), WatchStatusText.actions(states.getValue(WatchStatus.Error)))
+    }
+
+    @Test
+    fun `a phone that never had a watch isn't told something broke`() {
+        val never = WatchState(error = WatchError.NO_DATA_LAYER)
+        assertEquals("No watch set up", WatchStatusText.title(never))
+        assertEquals("No watch set up", WatchStatusText.summary(never))
+        assertEquals(WatchStep.Watch, WatchStatusText.waitingOn(never))
+        val had = never.copy(lastSeen = open.lastSeen)
+        assertEquals("Couldn't check for a watch", WatchStatusText.title(had))
+        assertNull(WatchStatusText.waitingOn(had))
+    }
+
+    @Test
     fun `times read as people say them`() {
         assertEquals("just now", WatchStatusText.ago(-5_000L))
         assertEquals("59 s ago", WatchStatusText.ago(59_999L))
