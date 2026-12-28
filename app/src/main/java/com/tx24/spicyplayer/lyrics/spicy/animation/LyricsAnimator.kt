@@ -55,7 +55,7 @@ class LyricsAnimator(
         }
 
     // ── Splines ──────────────────────────────────────────────────────────────────────────
-    private val scaleSpline = spline(0f to 0.95f, 0.7f to 1.04f, 1f to 1f)
+    private val scaleSpline = spline(0f to SpringMotion.REST_SCALE, SpringMotion.PEAK_AT to SpringMotion.PEAK_SCALE, 1f to 1f)
     private val glowSpline = spline(0f to 0f, 0.15f to 1f, 0.6f to 1f, 1f to 0f)
     private val dotScaleSpline = spline(0f to 0.75f, 0.7f to 1.05f, 1f to 1f)
     private val dotYOffsetSpline = spline(0f to 0f, 0.9f to -0.12f, 1f to 0f)
@@ -75,13 +75,15 @@ class LyricsAnimator(
         yOffsetSpline = if (bloom) spline(0f to 0.01f, 1f to -0.033f)
             else spline(0f to 0.01f, 0.9f to -1f / 60f, 1f to 0f)
         letterScaleSpline = if (bloom) spline(0f to 0.95f, 0.7f to 1.07f, 1f to 1f)
-            else spline(0f to 0.95f, 0.7f to 1.175f, 1f to 1f)
+            else spline(0f to SpringMotion.REST_SCALE, 0.7f to 1.12f, 1f to 1f)
         letterYOffsetSpline = if (bloom) spline(0f to 0.01f, 0.9f to -1f / 62f, 1f to 0f)
             else spline(0f to 0.01f, 0.9f to -1f / 56f, 1f to 0f)
         dotOpacitySpline = spline(0f to (if (bloom) 0.27f else 0.35f), 0.6f to 1f, 1f to 1f)
     }
 
     internal companion object {
+        /** How far a dot rises at the top of the wave, in lyric font sizes. */
+        const val DOT_WAVE_RISE = 0.06f
         // Word/letter spring tuning (reference "active" values).
         const val SCALE_FREQUENCY = 0.88f
         const val SCALE_DAMPING = 0.64f
@@ -231,6 +233,8 @@ class LyricsAnimator(
      * only the first letter or two of a held word until the line became active.
      */
     private var cachedFor: List<Line>? = null
+    /** When each word's fill ends under Spring ([SpringMotion.sweepEnds]), per words list drawn as line. */
+    private val sweepEndsCache = mutableMapOf<Int, LongArray>()
     private var cachedRomanizationFor: List<Line>? = null
 
     /** Blur is recomputed only when the active line index changes (reference Blurring_LastLine). */
@@ -250,6 +254,7 @@ class LyricsAnimator(
         rowWordsCache.clear()
         cachedRowStates.clear()
         rowHighlights.clear()
+        sweepEndsCache.clear()
         presenceAnims.clear()
         popFadeAnims.clear()
         popLeads = null
@@ -304,6 +309,7 @@ class LyricsAnimator(
             rowWordsCache.clear()
             cachedRowStates.clear()
             rowHighlights.clear()
+            sweepEndsCache.clear()
             wordSpringsMap.clear()
             letterSpringsMap.clear()
             dotSpringsMap.clear()
@@ -405,8 +411,10 @@ class LyricsAnimator(
                 cachedLineGlow[lineIdx] = lineGlow
                 wordStates = if (isActive && romanization != null) {
                     if (config.isBloom) bloomLine(lineIdx + ROW_KEY, romanization.words, processedPosition, line, null)
-                    else romanization.words.mapIndexed { wordIdx, word ->
-                        animateWord(word, processedPosition, deltaTime, lineIdx, wordIdx)
+                    else sweepEnds(lineIdx, romanization.words).let { ends ->
+                        romanization.words.mapIndexed { wordIdx, word ->
+                            animateWord(word, processedPosition, deltaTime, lineIdx, wordIdx, ends[wordIdx])
+                        }
                     }
                 } else emptyList()
             } else {
@@ -424,8 +432,9 @@ class LyricsAnimator(
                         val states = if (line.isInterlude) {
                             animateInterludeDots(line, processedPosition, deltaTime, lineIdx, finalize = false)
                         } else {
+                            val ends = sweepEnds(lineIdx, line.words)
                             line.words.mapIndexed { wordIdx, word ->
-                                animateWord(word, processedPosition, deltaTime, lineIdx, wordIdx)
+                                animateWord(word, processedPosition, deltaTime, lineIdx, wordIdx, ends[wordIdx])
                             }
                         }
                         cachedWordStates[lineIdx] = states
@@ -488,8 +497,10 @@ class LyricsAnimator(
                         // lifting as it is sung, held ones swelling, all coming back down once the line ends.
                         config.isBloom -> bloomRow(lineIdx, rowWords, processedPosition, line, lineState, rowGeometry,
                             endMs = if (lineIdx < earlySungBefore) minOf(line.endMs, sungEnd(line)) else line.endMs)
-                        lineState == ElementState.Active -> rowWords.mapIndexed { i, word ->
-                            animateWord(word, processedPosition, deltaTime, lineIdx + ROW_KEY, i)
+                        lineState == ElementState.Active -> sweepEnds(lineIdx + ROW_KEY, rowWords).let { ends ->
+                            rowWords.mapIndexed { i, word ->
+                                animateWord(word, processedPosition, deltaTime, lineIdx + ROW_KEY, i, ends[i])
+                            }
                         }.also { cachedRowStates[lineIdx] = it }
                         stillFinalizing -> rowWords.mapIndexed { i, word ->
                             finalizeWord(word, deltaTime, lineIdx + ROW_KEY, i)
@@ -716,10 +727,12 @@ class LyricsAnimator(
         deltaTime: Float,
         lineIndex: Int,
         wordIndex: Int,
+        /** When its fill is done: no later than the next word's start. */
+        endMs: Long,
     ): WordAnimState {
         val springs = wordSprings(lineIndex, wordIndex)
-        val wordState = elementState(processedPosition, word.startMs, word.endMs)
-        val percentage = progress(processedPosition, word.startMs, word.endMs)
+        val wordState = elementState(processedPosition, word.startMs, endMs)
+        val percentage = progress(processedPosition, word.startMs, endMs)
         val gradientBase = -20f
 
         val targetScale: Float
@@ -991,8 +1004,9 @@ class LyricsAnimator(
         val group = BloomMotion.dotGroup(elapsed, line.duration, PRE_HIDDEN_DOT_LINE_MS)
         val state = elementState(t, line.startMs, line.endMs)
         return List(3) { index ->
+            val wave = DotWave.at(elapsed, index)
             WordAnimState(
-                scale = 1f, yOffset = 0f,
+                scale = 1f + DotWave.GROW * wave, yOffset = -DOT_WAVE_RISE * wave,
                 // 'glow' carries a dot's opacity for the interlude draw.
                 glow = BloomMotion.dotOpacity(elapsed, line.duration, index, 3, PRE_HIDDEN_DOT_LINE_MS) * group.opacity,
                 gradientPosition = 0f, state = state,
@@ -1154,9 +1168,11 @@ class LyricsAnimator(
             springs.glow.setGoal(sample(dotGlowSpline))
             springs.opacity.setGoal(sample(dotOpacitySpline))
 
+            // A slow wave runs along them, so a long break reads as waiting, not as the song's end.
+            val wave = if (finalize) 0f else DotWave.at(processedPosition - line.startMs, dotIdx)
             WordAnimState(
-                scale = springs.scale.step(deltaTime),
-                yOffset = springs.yOffset.step(deltaTime),
+                scale = springs.scale.step(deltaTime) * (1f + DotWave.GROW * wave),
+                yOffset = springs.yOffset.step(deltaTime) - DOT_WAVE_RISE * wave,
                 glow = springs.opacity.step(deltaTime),   // 'glow' carries dot opacity for the base draw
                 dotGlow = springs.glow.step(deltaTime),
                 gradientPosition = if (state == ElementState.Sung) 100f else 0f,
@@ -1265,6 +1281,16 @@ class LyricsAnimator(
         ) { LetterSprings() }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────
+
+    /**
+     * When each of [words]' fills ends. A held word lights letter by letter on its letters' own
+     * times, so it keeps its end.
+     */
+    private fun sweepEnds(key: Int, words: List<Word>): LongArray = sweepEndsCache[key]?.takeIf { it.size == words.size }
+        ?: SpringMotion.sweepEnds(LongArray(words.size) { words[it].startMs }, LongArray(words.size) { words[it].endMs }).also { ends ->
+            words.forEachIndexed { i, word -> if (word.isLetterGroup && word.letters.isNotEmpty()) ends[i] = word.endMs }
+            sweepEndsCache[key] = ends
+        }
 
     /** Where a line's own singing ends: its time may run on to the next line. */
     private fun sungEnd(line: Line): Long = line.words.maxOfOrNull { it.endMs } ?: line.endMs

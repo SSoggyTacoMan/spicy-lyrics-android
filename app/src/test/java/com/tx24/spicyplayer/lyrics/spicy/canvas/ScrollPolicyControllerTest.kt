@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.lyrics.spicy.canvas
 
+import com.tx24.spicyplayer.lyrics.spicy.animation.SpringMotion
 import com.tx24.spicyplayer.lyrics.spicy.models.Line
 import com.tx24.spicyplayer.lyrics.spicy.models.LineRole
 import com.tx24.spicyplayer.lyrics.spicy.models.Word
@@ -101,5 +102,42 @@ class ScrollPolicyControllerTest {
         policy.decide(lines, 500)
         // Turning the lead on mid-song moves the scroll time by 800ms, under the 1s seek threshold.
         assertEquals(ScrollMotion.SMOOTH, policy.decide(lines, 516, leadMs = 800).motion)
+    }
+
+    private fun sungLine(start: Long, end: Long, lastWordEnd: Long = end) = Line(listOf(Word("x", start, lastWordEnd)), start, end)
+
+    /** Runs the song frame by frame and says when the view first moved to line [to]. */
+    private fun movedAt(lines: List<Line>, to: Int, settle: Boolean, leadMs: Long = 0L): Long {
+        val policy = ScrollPolicyController()
+        return (0L..10_000L step 10L).first { policy.decide(lines, it, leadMs = leadMs, settle = settle).targetIndex == to }
+    }
+
+    @Test fun theViewWaitsForTheLastWordToSettle() {
+        // The last word runs to the very end of its line, and the next starts at once.
+        val lines = listOf(sungLine(0, 2_000), sungLine(2_000, 4_000))
+        assertEquals(2_010, movedAt(lines, 1, settle = false))
+        assertEquals(2_000 + SpringMotion.SETTLE_MS, movedAt(lines, 1, settle = true))
+        // Early Scroll gives way to the word, too.
+        assertEquals(2_000 + SpringMotion.SETTLE_MS, movedAt(lines, 1, settle = true, leadMs = 500))
+    }
+
+    @Test fun aWordThatRunsFarIntoTheNextLineDoesNotKeepTheView() {
+        val lines = listOf(sungLine(0, 2_000, lastWordEnd = 6_000), sungLine(2_000, 3_000))
+        // Half of the short line after it, at most.
+        assertEquals(2_500, movedAt(lines, 1, settle = true))
+    }
+
+    @Test fun aPauseBetweenLinesLeavesEarlyScrollAlone() {
+        val lines = listOf(sungLine(0, 1_000), sungLine(3_000, 4_000))
+        assertEquals(movedAt(lines, 1, settle = false, leadMs = 400), movedAt(lines, 1, settle = true, leadMs = 400))
+    }
+
+    @Test fun aSeekMovesAtOnceHoweverUnsettledTheLineIs() {
+        val policy = ScrollPolicyController()
+        val lines = listOf(sungLine(0, 2_000), sungLine(2_000, 4_000))
+        policy.decide(lines, 1_900, settle = true)
+        val jumped = policy.decide(lines, 2_020, explicitSeek = true, settle = true)
+        assertEquals(1, jumped.targetIndex)
+        assertEquals(ScrollMotion.SNAP, jumped.motion)
     }
 }
