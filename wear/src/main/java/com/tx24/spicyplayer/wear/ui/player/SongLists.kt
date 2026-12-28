@@ -1,9 +1,5 @@
 package com.tx24.spicyplayer.wear.ui.player
 
-import android.app.Activity
-import android.app.RemoteInput
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,25 +15,40 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,7 +65,6 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
-import androidx.wear.input.RemoteInputIntentHelper
 import com.tx24.spicyplayer.wear.anim.RotaryDetent
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.proto.SongSearch
@@ -88,6 +98,8 @@ import com.tx24.spicyplayer.wear.ui.theme.WatchHaptics
 import com.tx24.spicyplayer.wear.ui.theme.WithInk
 import com.tx24.spicyplayer.wear.ui.turnVolume
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /* The player's lists: what can be done from the watch, the queue, the songs heard here, and where the music plays. */
 
@@ -98,17 +110,21 @@ internal fun BrowsePage(
     repository: WatchRepository,
     settings: WearSettings,
     onOpen: (PlayerPage) -> Unit,
-    onSearch: () -> Unit,
 ) {
     val recents by repository.recents.songs.collectAsStateWithLifecycle()
     val phone = state.phonePlayer(repository)
     val canSearch = phone && state.player?.canSearch == true
     val synced = state.lyricsMatch && state.lyrics?.status == WearStatus.READY && state.lyrics.type != WearSyncType.STATIC
+    // Each song's queue comes a moment after it: the rows don't move for that, only for a player that has none.
+    var sharesQueue by remember { mutableStateOf(state.queue?.upNext?.isNotEmpty() != false) }
+    LaunchedEffect(state.queue) { state.queue?.let { sharesQueue = it.upNext.isNotEmpty() } }
     val haptic = LocalHapticFeedback.current
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))) {
         SongList("Browse", indicator = false) {
             if (canSearch) item {
-                SpicyMenuRow(Glyphs.Search, "Search", state.track?.playerName?.takeIf { it.isNotBlank() }?.let { "In $it" } ?: "Say or type a song", onSearch)
+                SpicyMenuRow(Glyphs.Search, "Search", state.track?.playerName?.takeIf { it.isNotBlank() }?.let { "In $it" } ?: "Say or type a song") { onOpen(PlayerPage.SEARCH) }
+            } else if (phone && sharesQueue) item {
+                SpicyMenuRow(Glyphs.Search, "Search", "In the queue") { onOpen(PlayerPage.SEARCH) }
             }
             if (phone) {
                 item { SpicyMenuRow(Glyphs.Queue, "Queue", nextSong(state)?.let { "Next: ${it.title}" } ?: "What plays next") { onOpen(PlayerPage.QUEUE) } }
@@ -162,29 +178,52 @@ internal fun RecentPage(state: WatchRepository.State, repository: WatchRepositor
     val canSearch = state.phonePlayer(repository) && state.player?.canSearch == true
     SongList("Recent songs") {
         if (recents.isEmpty()) item { ListNote("Songs you follow here are listed for next time.") }
-        else if (!canSearch) item { ListNote("The player on your phone doesn't take a song by name, so these can't be started here.") }
+        else if (!canSearch) item { ListNote("The player on your phone only starts songs from its queue.") }
         items(recents) { song ->
-            SongRow(song.title, song.artist, song.thumb, onClick = if (canSearch) ({ repository.playSearch(song.title, song.artist) }) else null)
+            val queued = SongSearch.inQueue(song, state.queue?.upNext.orEmpty())
+            SongRow(
+                song.title, song.artist, song.thumb,
+                onClick = when {
+                    queued != null -> ({ repository.playFromQueue(queued.id) })
+                    canSearch -> ({ repository.playSearch(song.title, song.artist) })
+                    else -> null
+                },
+            )
         }
     }
 }
 
-/** What [query] found among the songs the watch knows, under having the player look for it. */
+/**
+ * Finds a song by voice or keyboard among the ones the watch knows, or has the player look for it if it can.
+ * The field is the page's own: the system's text screen can come up black while the watch is busy with a new song.
+ */
 @Composable
-internal fun FoundPage(query: String, state: WatchRepository.State, repository: WatchRepository, settings: WearSettings, onPlay: () -> Unit) =
+internal fun SearchPage(state: WatchRepository.State, repository: WatchRepository, settings: WearSettings, onPlay: () -> Unit) =
     ListScreen(state, repository, settings) {
         val recents by repository.recents.songs.collectAsStateWithLifecycle()
-        val found = remember(query, state.queue, recents) { SongSearch.matches(query, state.queue?.upNext.orEmpty() + recents) }
-        SongList("\u201c$query\u201d") {
+        var text by rememberSaveable { mutableStateOf("") }
+        val query = text.trim()
+        val canSearch = state.player?.canSearch == true
+        val found = remember(query, state.queue, recents, canSearch) { SongSearch.playable(query, state.queue?.upNext.orEmpty(), recents, canSearch) }
+        fun playByName() {
+            repository.playSearch(query)
+            onPlay()
+        }
+        SongList("Search") {
             item {
-                WithInk(Ink.Neutral) {
-                    SpicyMenuRow(Glyphs.Search, "Play the best match", state.track?.playerName?.takeIf { it.isNotBlank() }?.let { "In $it" } ?: "On your phone") {
-                        repository.playSearch(query)
-                        onPlay()
-                    }
+                SearchField(text, { text = it }) {
+                    // Nothing here by that name, and a player that can look for it: that's what was asked for.
+                    if (query.isNotEmpty() && found.isEmpty() && canSearch) playByName()
                 }
             }
-            if (found.isNotEmpty()) item { ListLabel("Heard here or in the queue") }
+            if (query.isEmpty()) return@SongList item { ListNote(if (canSearch) "Say or type a song or artist." else "Finds songs in the queue.") }
+            if (canSearch) item {
+                WithInk(Ink.Neutral) {
+                    SpicyMenuRow(Glyphs.Search, "Play the best match", state.track?.playerName?.takeIf { it.isNotBlank() }?.let { "In $it" } ?: "On your phone", ::playByName)
+                }
+            }
+            if (found.isNotEmpty()) item { ListLabel(if (canSearch) "Heard here or in the queue" else "In the queue") }
+            else if (!canSearch) item { ListNote("Not in the queue, and the player on your phone only starts songs from there.") }
             items(found) { song ->
                 SongRow(song.title, song.artist, song.thumb) {
                     if (state.queue?.upNext?.any { it === song } == true) repository.playFromQueue(song.id)
@@ -194,6 +233,53 @@ internal fun FoundPage(query: String, state: WatchRepository.State, repository: 
             }
         }
     }
+
+/** A row to type in. Empty, it brings the keyboard up as the page opens; a tap brings it back. */
+@Composable
+private fun SearchField(text: String, onText: (String) -> Unit, onDone: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val manager = LocalFocusManager.current
+    val window = LocalWindowInfo.current
+    val scope = rememberCoroutineScope()
+    fun type() {
+        focus.requestFocus()
+        // The field takes the keyboard's connection in the next frame; asked for sooner, it isn't shown.
+        scope.launch {
+            withFrameNanos { }
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(window) {
+        if (text.isNotEmpty()) return@LaunchedEffect
+        snapshotFlow { window.isWindowFocused }.first { it }
+        type()
+    }
+    val style = SpicyText.Body.copy(color = Ink.Neutral.primary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    SpicyRow(onClick = ::type) {
+        Icon(Glyphs.Search, contentDescription = null, tint = Ink.Neutral.secondary, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(10.dp))
+        BasicTextField(
+            text, onText,
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Song or artist" },
+            textStyle = style,
+            singleLine = true,
+            cursorBrush = SolidColor(Ink.Neutral.primary),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                keyboard?.hide()
+                manager.clearFocus()
+                onDone()
+            }),
+            decorationBox = { field ->
+                Box {
+                    if (text.isEmpty()) Text("Song or artist", style = style.copy(color = Ink.Neutral.secondary))
+                    field()
+                }
+            },
+        )
+    }
+}
 
 /** Where the music plays: the device, its volume (the crown turns it), and the phone's own picker. */
 @Composable
@@ -294,21 +380,6 @@ internal fun DelayPage(state: WatchRepository.State, repository: WatchRepository
 
 private fun delayLabel(ms: Int) = if (ms == 0) "In sync" else "${if (ms > 0) "+" else "\u2212"}${kotlin.math.abs(ms)} ms"
 
-/** Asks for a song by voice or keyboard, with whatever the watch has for that. */
-@Composable
-internal fun rememberSongSearch(onQuery: (String) -> Unit): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val said = result.data?.let(RemoteInput::getResultsFromIntent)?.getCharSequence(QUERY)?.toString()?.trim()
-        if (!said.isNullOrEmpty()) onQuery(said)
-    }
-    return {
-        val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
-        RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(RemoteInput.Builder(QUERY).setLabel("Song or artist").build()))
-        runCatching { launcher.launch(intent) }
-    }
-}
-
 /** A list on its own screen: the song's background held still behind it, and what became of a command over it. */
 @Composable
 private fun ListScreen(state: WatchRepository.State, repository: WatchRepository, settings: WearSettings, content: @Composable () -> Unit) {
@@ -391,6 +462,5 @@ private fun LevelBar(share: Float, modifier: Modifier) = Canvas(modifier) {
     if (share > 0f) drawRoundRect(Color.White, size = Size((size.width * share).coerceAtLeast(size.height), size.height), cornerRadius = round)
 }
 
-private const val QUERY = "song"
 private const val DELAY_STEP_MS = 50
 private const val DELAY_MOST_MS = 1_000

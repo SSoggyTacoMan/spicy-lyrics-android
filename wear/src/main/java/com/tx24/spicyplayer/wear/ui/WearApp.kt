@@ -20,8 +20,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -49,7 +47,6 @@ import com.tx24.spicyplayer.wear.DemoHooks
 import com.tx24.spicyplayer.wear.anim.RotaryDetent
 import com.tx24.spicyplayer.wear.data.Diagnostics
 import com.tx24.spicyplayer.wear.data.WatchRepository
-import com.tx24.spicyplayer.wear.proto.SongSearch
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.lyrics.LoopInput
 import com.tx24.spicyplayer.wear.ui.lyrics.LyricsKind
@@ -64,7 +61,7 @@ import com.tx24.spicyplayer.wear.ui.lyrics.toAnimStyle
 import com.tx24.spicyplayer.wear.ui.lyrics.toMotion
 import com.tx24.spicyplayer.wear.ui.player.DelayPage
 import com.tx24.spicyplayer.wear.ui.player.DevicePage
-import com.tx24.spicyplayer.wear.ui.player.FoundPage
+import com.tx24.spicyplayer.wear.ui.player.SearchPage
 import com.tx24.spicyplayer.wear.ui.player.Player
 import com.tx24.spicyplayer.wear.ui.player.PlayerLayout
 import com.tx24.spicyplayer.wear.ui.player.PlayerPage
@@ -73,7 +70,6 @@ import com.tx24.spicyplayer.wear.ui.player.QueuePage
 import com.tx24.spicyplayer.wear.ui.player.RecentPage
 import com.tx24.spicyplayer.wear.ui.player.SeekMode
 import com.tx24.spicyplayer.wear.ui.player.SeekModeEffects
-import com.tx24.spicyplayer.wear.ui.player.rememberSongSearch
 import com.tx24.spicyplayer.wear.ui.settings.SettingsMenu
 import com.tx24.spicyplayer.wear.ui.settings.SettingsPage
 import com.tx24.spicyplayer.wear.ui.settings.SettingsPageScreen
@@ -115,7 +111,8 @@ internal fun WearApp(
     }
     CompositionLocalProvider(LocalAccent provides accent, LocalWatchMetrics provides metrics) {
         val nav = rememberSwipeDismissableNavController()
-        var query by rememberSaveable { mutableStateOf("") }
+        // A song was started from the search: the way back leads to the player, not to the list it was opened from.
+        var found by remember { mutableStateOf(false) }
         fun open(page: PlayerPage) = nav.navigate(if (page == PlayerPage.SETTINGS) SETTINGS_ROUTE else page.name)
         // Debug/profile: the demo intent may ask for a screen (see DemoHooks).
         val demoOpen by DemoHooks.open.collectAsState()
@@ -134,13 +131,8 @@ internal fun WearApp(
                 LyricsScreen(
                     state, repository, settings, stage, ambient,
                     onOpen = ::open,
-                    onFind = { said ->
-                        val known = state.queue?.upNext.orEmpty() + repository.recents.songs.value
-                        if (SongSearch.matches(said, known).isEmpty()) repository.playSearch(said) else {
-                            query = said
-                            nav.navigate(FOUND_ROUTE)
-                        }
-                    },
+                    found = found,
+                    onFoundShown = { found = false },
                     onDismiss = onDismiss,
                 )
                 if (BuildConfig.DEMO) FrameProbe()
@@ -149,7 +141,12 @@ internal fun WearApp(
             composable(PlayerPage.RECENT.name) { RecentPage(listState(repository), repository, settings) }
             composable(PlayerPage.DEVICE.name) { DevicePage(listState(repository), repository, settings) }
             composable(PlayerPage.DELAY.name) { DelayPage(listState(repository), repository, settings, stage) }
-            composable(FOUND_ROUTE) { FoundPage(query, listState(repository), repository, settings) { nav.popBackStack() } }
+            composable(PlayerPage.SEARCH.name) {
+                SearchPage(listState(repository), repository, settings) {
+                    found = true
+                    nav.popBackStack()
+                }
+            }
             composable(SETTINGS_ROUTE) {
                 SettingsMenu(settings, settingsState(repository)) { nav.navigate("$SETTINGS_ROUTE/${it.name}") }
             }
@@ -161,7 +158,6 @@ internal fun WearApp(
 }
 
 private const val LYRICS_ROUTE = "lyrics"
-private const val FOUND_ROUTE = "found"
 private const val SETTINGS_ROUTE = DemoHooks.OPEN_SETTINGS
 
 /** The settings follow the song, lyrics and connection, not the clock. */
@@ -212,8 +208,9 @@ private fun LyricsScreen(
     stage: LyricsStage,
     ambient: Boolean,
     onOpen: (PlayerPage) -> Unit,
-    /** A song asked for by voice or keyboard. */
-    onFind: (String) -> Unit,
+    /** A song was just started from the search, until [onFoundShown]. */
+    found: Boolean,
+    onFoundShown: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val metrics = LocalWatchMetrics.current
@@ -308,10 +305,10 @@ private fun LyricsScreen(
             volume = 0 to volume.second
         }
     }
-    val find by rememberUpdatedState(onFind)
-    val search = rememberSongSearch { said ->
-        find(said)
-        scope.launch { pages.scrollToPage(PlayerLayout.PLAYER) }
+    LaunchedEffect(found) {
+        if (!found) return@LaunchedEffect
+        pages.scrollToPage(PlayerLayout.PLAYER)
+        onFoundShown()
     }
     AppScaffold(timeText = {}) {
         // Dimmed on the wrist: one line and the time, whichever page was up. The pages come back
@@ -393,7 +390,6 @@ private fun LyricsScreen(
                         volume = volume,
                         onLyrics = { scope.launch { pager.animateScrollToPage(0) } },
                         onOpen = onOpen,
-                        onSearch = search,
                     )
                 }
             }

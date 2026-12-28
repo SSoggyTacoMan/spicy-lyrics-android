@@ -97,7 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Where the player's buttons lead. */
-internal enum class PlayerPage { QUEUE, DEVICE, DELAY, RECENT, SETTINGS }
+internal enum class PlayerPage { SEARCH, QUEUE, DEVICE, DELAY, RECENT, SETTINGS }
 
 /** Whether the phone's own player is what's on, with a phone that sends its queue and device. */
 internal fun WatchRepository.State.phonePlayer(repository: WatchRepository) =

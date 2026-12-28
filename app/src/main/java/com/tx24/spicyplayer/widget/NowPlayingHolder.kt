@@ -130,6 +130,7 @@ internal object NowPlayingHolder {
     private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
     /** How long a song has to stay before its loudness is looked up. */
     private const val ENERGY_SETTLE_MS = 1_500L
+    private const val SPOTIFY_PACKAGE = "com.spotify.music"
     /** The furthest the watch may seek in a song of unknown length. */
     private const val MAX_SEEK_MS = 24 * 60 * 60_000L
 
@@ -610,7 +611,9 @@ internal object NowPlayingHolder {
         }
     }.getOrNull()
 
-    private fun MediaController.canSearch(): Boolean = (playbackState?.actions ?: 0L) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L
+    /** Spotify lists search but acts on it only for the assistant: a name, a link and a media ID all do nothing. */
+    private fun MediaController.canSearch(): Boolean = packageName != SPOTIFY_PACKAGE &&
+        (playbackState?.actions ?: 0L) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L
 
     /** Has the player find the song itself. With its artist known it's asked for as that song; else as words, as the assistant asks. */
     private fun MediaController.playSearch(title: String, artist: String) {

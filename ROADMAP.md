@@ -19,7 +19,7 @@ and the phone polish pass in section 9.
 |---|---|
 | Word-synced lyrics on the watch | ✅ working, verified on the emulator and a Galaxy Watch 6 (demo, 60 fps, < 0.5% janky) |
 | Phone → watch song, lyrics, clock | ✅ working (Data Layer) |
-| Player (transport, seek dial, cover page, queue, device, search) | ✅ working on a Galaxy Watch 6 with Spotify on a Pixel 9; the search page is not yet tried there |
+| Player (transport, seek dial, cover page, queue, device, search) | ✅ working on a Galaxy Watch 6 with Spotify on a Pixel 9, search included |
 | Settings on the watch (25+ options) | ✅ working, verified |
 | Bloom and Spring motion, from the phone's code | ✅ both implemented and seen on a Galaxy Watch 6 |
 | Kawarp shader background on the watch | ✅ implemented; fallbacks for old/software GPUs. On a Galaxy Watch 6 it costs 7–8 ms of GPU time per frame when moving (over the 4 ms target) |
@@ -524,12 +524,12 @@ Spotify on a Pixel 9; the section 5 table says what those two still have to show
 - **Playing On**: the device under the artists, on both.
 - **The watch-face chip** stays while the song plays and leads to the lyrics. It was never posted before, so One UI
   showed the player's own media controls instead.
-- **Names that don't fit** roll sideways on the watch: the player, the cover page, the strips and the second line of a
-  list's rows.
+- **Names that don't fit** roll sideways on the watch: the player, the cover page, the strips and the lists.
 - **Found on the real pair and fixed:** the watch said the phone was gone for a moment as it opened, the device and the
   volume went away at each song change, a line-synced song's lines lit in steps, and on the phone the
   new cover slid in twice (Spotify sends an empty picture first) and the last song's lines showed for a
-  moment under the new title.
+  moment under the new title. With two apps showing one song (Spotify on another device, and a remote for it) the
+  one with a volume to turn is followed, so the queue and the volume stay.
 - **Settings → Watch** shows what's left to set up as steps, opens the app on the watch, and "Reset all
   settings" is in Advanced → Backup.
 - **Demo links** moved from the watch's empty state to Settings → About.
@@ -543,7 +543,7 @@ Spotify on a Pixel 9; the section 5 table says what those two still have to show
 | Lyrics, sweep, duet, background vocals | emulator screenshots | ✅ |
 | Line change motion | emulator frames across changes | ✅ (after the reflow fix) |
 | Player + ring scrub | emulator taps | ✅ |
-| Seek dial, cover, list, queue, recent, device, delay pages | emulator, demo song | ✅ layout; ✅ queue, device, volume and seek on a Galaxy Watch 6 with Spotify; ⚠️ search not tried there |
+| Seek dial, cover, list, queue, recent, device, delay pages | emulator, demo song | ✅ layout; ✅ queue, device, volume and seek on a Galaxy Watch 6 with Spotify; search too, which with Spotify stays in the queue (it takes songs by name, link or media ID from the assistant only) |
 | Side buttons | emulator key events | ✅ one press and two |
 | Song and next-song strips | emulator | ✅ |
 | Song changes, Watch page steps, settings reset | phone emulator, made-up player | ✅ |

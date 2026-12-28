@@ -59,7 +59,6 @@ internal fun PlayerPages(
     volume: Pair<Int, Int>,
     onLyrics: () -> Unit,
     onOpen: (PlayerPage) -> Unit,
-    onSearch: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
         VerticalPager(
@@ -72,7 +71,7 @@ internal fun PlayerPages(
             val current = active && pager.currentPage == page
             Box(Modifier.fillMaxSize().hierarchicalFocusGroup(current)) {
                 when (page) {
-                    PlayerLayout.BROWSE -> BrowsePage(state, repository, settings, onOpen, onSearch)
+                    PlayerLayout.BROWSE -> BrowsePage(state, repository, settings, onOpen)
                     // Focus stays in the page, so the crown's turns come by whoever listens above.
                     PlayerLayout.PLAYER -> Box(Modifier.fillMaxSize().requestFocusOnHierarchyActive().focusable()) {
                         Player(

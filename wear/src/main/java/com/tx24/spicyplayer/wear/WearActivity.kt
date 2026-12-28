@@ -56,7 +56,7 @@ const val TILE_TOGGLE_ALIAS = "com.tx24.spicyplayer.wear.TileToggle"
  * Debug/profile builds only: the demo intent can set the settings a measurement needs and open a
  * screen, so a watch can be measured and captured over adb without a hand on it.
  * Extras: `motion` (boolean), `background` (a [com.tx24.spicyplayer.wear.settings.BackgroundStyle]
- * name), `open` (`transport`, `player`, `seek`, `cover`, `browse`, `queue`, `recent`, `device`, `delay`,
+ * name), `open` (`transport`, `player`, `seek`, `cover`, `browse`, `search`, `queue`, `recent`, `device`, `delay`,
  * `settings` or one of its pages, `settings/Text`), `probe` (boolean: the frame probe over the lyrics,
  * also logged under SpicyWear every ten seconds), `status` (`loading` or `failed`: the demo song without its lyrics).
  */

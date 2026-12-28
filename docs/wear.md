@@ -236,7 +236,7 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
   and artist, one line each; play on a white disc dead centre, turning into pause,
   with the phone's skip glyphs either side; one line under it, the device the music plays on when that isn't
   the phone, else the elapsed and total time (a tap swaps the length for what's left); and two buttons at the foot, the device and the queue (the settings over the lyrics, and with an older phone).
-  A song, artist or device whose name doesn't fit rolls sideways here, on the cover page, in the lyrics' strips and under a row's name in the lists (`RollingText`), and ends in an ellipsis with less motion asked for.
+  A song, artist or device whose name doesn't fit rolls sideways here, on the cover page, in the lyrics' strips and in the lists (a name there takes two lines first) (`RollingText`), and ends in an ellipsis with less motion asked for.
   The glass is smaller than the area that takes the touch, which is never under 48 dp. The glyphs and
   glass are copies of the phone's (`ui/theme/Glyphs.kt` and `ui/theme/SpicyChrome.kt` in `:wear`); keep
   them in step with `ui/controls/TransportGlyphs.kt` and `ui/theme/SpicyTokens.kt` in `:app`. Over the
@@ -252,8 +252,10 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
 - **Swipe down** for the list: search, the queue, the device, the songs this watch has shown, the
   lyrics' delay, "Open on phone" and the settings. A row is there only when it leads somewhere. Search
   takes a song by voice or keyboard, looks among the queue and the recent songs, and offers to have the
-  phone's player look for it, where that player takes a song by name. There's no music library: the
-  watch only shows what the player on the phone shares.
+  phone's player look for it, where that player takes a song by name. Spotify says it does, but acts only
+  for the assistant (a name, a link and a media ID were all ignored), so with it the search stays in the
+  queue, and a recent song can be started only while it's in there. There's no music library: the watch
+  only shows what the player on the phone shares.
 - **The queue** shows the song that's on and what comes after it, with covers; a tap plays one. **Playing
   on** names the device with its volume and opens the phone's own output picker ("Choose on phone"):
   Android lets no app move another app's music. A player that can't do one of these says so.
@@ -447,7 +449,7 @@ are live regions. Cover accents are lightened until they read on black (4.5:1).
 | Queue | Supported where the player shares it: up to 24 songs, and playing one of them |
 | Playing On (the device line) | Supported, with the volume; choosing another is done on the phone |
 | Smooth scrolling | Supported, synced |
-| Search | By name, in the player on the phone; no library |
+| Search | By name, in the player on the phone; with Spotify, in its queue; no library |
 | Credits pages, share cards | Not on the watch |
 
 ## Which build talks to which

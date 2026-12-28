@@ -14,6 +14,17 @@ object SongSearch {
         }.distinctBy { fold(it.title) to fold(it.artist) }
     }
 
+    /**
+     * What [query] can play: songs of the [queue], and of [recents] where the player takes a song by name
+     * ([byName]). Without that, only one that's in the queue can be started.
+     */
+    fun playable(query: String, queue: List<WearQueueItem>, recents: List<WearQueueItem>, byName: Boolean): List<WearQueueItem> =
+        matches(query, if (byName) queue + recents else queue)
+
+    /** The place of [song] in the [queue], or null when it isn't in it. */
+    fun inQueue(song: WearQueueItem, queue: List<WearQueueItem>): WearQueueItem? =
+        queue.firstOrNull { fold(it.title) == fold(song.title) && fold(it.artist) == fold(song.artist) }
+
     /** Lower case, without accents or punctuation: "Beyoncé" is found by "beyonce". */
     private fun fold(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
         .replace(MARKS, "").lowercase().replace(NOT_WORDS, " ").trim()
