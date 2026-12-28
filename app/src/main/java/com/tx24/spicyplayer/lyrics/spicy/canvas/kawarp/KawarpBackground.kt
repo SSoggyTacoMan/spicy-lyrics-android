@@ -283,7 +283,7 @@ fun KawarpBackground(
     }
 
     // processNewImage(): blur off the UI thread, swap FBOs, start the transition. The first
-    // cover shows at once; a blur change re-blurs in place (reblurCurrentImage()). While video
+    // cover shows at once, roughly blurred; a blur change re-blurs in place (reblurCurrentImage()). While video
     // frames come in they own the page, and the cover waits until they stop.
     var lastCover by remember { mutableStateOf<Bitmap?>(null) }
     var lastPasses by remember { mutableIntStateOf(0) }
@@ -293,6 +293,14 @@ fun KawarpBackground(
         val stillWanted = src != null && !(videoShown && videoFrames != null) &&
             (videoShown || src !== lastCover || blurPasses != lastPasses)
         if (stillWanted && src != null) {
+            // Right after a cold start the blur can take seconds (it runs before it's compiled), so
+            // the first cover shows roughly blurred at once and the real blur fades in over it.
+            if (nextAlbum === blackAlbum) {
+                val (pixels, rough) = withContext(Dispatchers.Default) { roughBlur(src).let { it to albumBitmap(it) } }
+                currentAlbum = rough; nextAlbum = rough
+                albumPixels.current = pixels; albumPixels.next = pixels
+                stillChanges++
+            }
             val (pixels, blurred) = withContext(Dispatchers.Default) {
                 val (floats, w, h) = bitmapToFloats(src)
                 val out = KawarpBlurCore.process(
@@ -317,10 +325,6 @@ fun KawarpBackground(
                     albumPixels.next = pixels
                     videoSince = 0L
                     engine.startTransition(System.currentTimeMillis())
-                }
-                nextAlbum === blackAlbum -> {
-                    currentAlbum = blurred; nextAlbum = blurred
-                    albumPixels.current = pixels; albumPixels.next = pixels
                 }
                 src === lastCover -> { nextAlbum = blurred; albumPixels.next = pixels }
                 else -> {
@@ -447,6 +451,20 @@ private const val VIDEO_SMOOTHING_MS = 150f
 @RequiresApi(Build.VERSION_CODES.O)
 private fun albumBitmap(pixels: FloatArray): Bitmap =
     floatsToF16Bitmap(pixels, if (pixels.size == KawarpBlurCore.VIDEO_SIZE * KawarpBlurCore.VIDEO_SIZE * 4) KawarpBlurCore.VIDEO_SIZE else KawarpBlurCore.BLUR_SIZE)
+
+/**
+ * A stand-in for the cover's blur, at [KawarpBlurCore.VIDEO_SIZE]: shrunk to a few pixels, in steps
+ * so that every pixel counts, and stretched back. The platform does the scaling in native code, so
+ * it's quick even before the app's own code is compiled.
+ */
+private fun roughBlur(cover: Bitmap): FloatArray {
+    var small = cover
+    for (size in ROUGH_STEPS) small = Bitmap.createScaledBitmap(small, size, size, true)
+    val size = KawarpBlurCore.VIDEO_SIZE
+    return bitmapToFloats(Bitmap.createScaledBitmap(small, size, size, true)).first
+}
+
+private val ROUGH_STEPS = intArrayOf(128, 64, 32, 16, 8, 5)
 
 /** The shader samples a [KawarpBlurCore.BLUR_SIZE] square: a video frame's smaller one is stretched to it. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)

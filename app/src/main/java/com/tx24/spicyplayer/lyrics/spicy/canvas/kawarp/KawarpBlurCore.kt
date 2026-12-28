@@ -6,7 +6,8 @@ package com.tx24.spicyplayer.lyrics.spicy.canvas.kawarp
  *   2. tint dark areas toward tintColor (TINT_SHADER),
  *   3. run `blurPasses` Kawase passes with offset i+0.5, clamp-to-edge bilinear taps
  *      (KAWASE_BLUR_SHADER).
- * Runs once per cover change — 128×128 float math, sub-millisecond territory.
+ * Runs once per cover change: 128×128 float math, a few milliseconds once compiled, but up to
+ * seconds right after a cold start.
  */
 object KawarpBlurCore {
 
