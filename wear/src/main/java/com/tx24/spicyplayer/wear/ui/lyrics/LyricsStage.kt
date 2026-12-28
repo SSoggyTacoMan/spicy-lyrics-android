@@ -1,6 +1,7 @@
 package com.tx24.spicyplayer.wear.ui.lyrics
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -41,6 +42,7 @@ import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -120,12 +122,19 @@ internal fun MeasureLyrics(
     }
     LaunchedEffect(key, frame) {
         if (key == null || stage.measured?.key == key) return@LaunchedEffect
-        val built = withContext(Dispatchers.Default) { layoutOf(key, measurer, density) }
+        val began = SystemClock.elapsedRealtime()
+        // Only the words about to be seen are waited for; the rest follow once the song is up.
+        val built = withContext(Dispatchers.Default) {
+            layoutOf(key, measurer, density).also { it.prepareWords((it.active(position()) - 1).coerceAtLeast(0), FIRST_ROWS) }
+        }
+        Diagnostics.measured = "${built.rows.size} rows in ${SystemClock.elapsedRealtime() - began} ms"
+        Log.i("SpicyWear", "measured ${Diagnostics.measured}")
         // The hand's scroll can't leave the song: bounded by the first and last rows' focus.
         frame.manual.min = focusFor(built, 0)
         frame.manual.max = focusFor(built, built.rows.lastIndex.coerceAtLeast(0))
         frame.openOn(built, position())
         stage.measured = LyricsStage.Measured(key, song, key.timeline, built)
+        withContext(Dispatchers.Default) { built.prepareWords(built.active(position()), keepGoing = { isActive }) }
     }
 }
 
@@ -322,6 +331,8 @@ private fun frameStep(
     clock.second(position)
 }
 
+/** The rows on the screen at first: the one before the song's, it, and the next two. */
+private const val FIRST_ROWS = 4
 /** A display frame a little early still counts for the background's turn. */
 private const val FRAME_SLACK_NS = 2_000_000L
 /** Dimmed on the wrist the screen shows one line, so it only has to be read a few times a second. */

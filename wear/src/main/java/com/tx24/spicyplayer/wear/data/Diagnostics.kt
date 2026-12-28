@@ -18,6 +18,9 @@ internal object Diagnostics {
     /** The size of each payload last received from the phone, by path, in bytes. */
     val payloadBytes = ConcurrentHashMap<String, Int>()
 
+    /** How long the last song's words took to measure, and how many rows it has. */
+    @Volatile var measured = "none yet"
+
     fun quality(): String = if (qualityLevel == 0) "Full" else "Reduced, level $qualityLevel"
 
     /** The state in full as plain text, without names or IDs. */
@@ -39,6 +42,7 @@ internal object Diagnostics {
                 !settings.sync.follows -> "not following the phone"
                 else -> "from the phone, ${settings.sync.own.size} changed here" + if (settings.phoneFont.isNotEmpty()) ", with its font" else ""
             })
+            appendLine("Measured: $measured")
             appendLine("Frames: ${frames.summary()}")
             append("Quality: ${quality()}, background $backdropFps fps")
         }
