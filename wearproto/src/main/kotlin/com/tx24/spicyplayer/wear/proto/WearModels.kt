@@ -234,6 +234,13 @@ data class WearPlayer(
 ) {
     /** The volume as 0..1; null where there is none. */
     val volumeShare: Float? get() = volume?.takeIf { volumeMax > 0 }?.let { (it.toFloat() / volumeMax).coerceIn(0f, 1f) }
+
+    /**
+     * This as it holds for the song [shown]. Another song's says nothing of what comes next, but the
+     * volume and the device are the phone's own: between songs they stay as they were.
+     */
+    fun during(shown: String?): WearPlayer =
+        if (shown == key) this else WearPlayer(shown, volume, volumeMax, device = device, canSearch = canSearch)
 }
 
 /** One song in the player's queue. [id] is the player's own; [thumb] a tiny JPEG of its cover. */

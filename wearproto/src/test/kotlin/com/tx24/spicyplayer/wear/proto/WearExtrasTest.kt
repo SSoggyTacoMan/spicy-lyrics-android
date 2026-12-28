@@ -18,6 +18,13 @@ class WearExtrasTest {
     private val energy = WearEnergy("song", 500, byteArrayOf(0, 127, -1))
 
     @Test
+    fun `the device and the volume stay through a song change, the next song doesn't`() {
+        val on = player.copy(device = PlayingOn("Earbuds"), canSearch = true)
+        assertEquals(on, on.during("song"))
+        assertEquals(WearPlayer("before", volume = 9, volumeMax = 25, device = PlayingOn("Earbuds"), canSearch = true), on.during("before"))
+    }
+
+    @Test
     fun `each reads back as it was sent`() {
         assertEquals(player, WearCodec.decodePlayer(WearCodec.encodePlayer(player)))
         val bare = WearPlayer(null)
