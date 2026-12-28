@@ -125,7 +125,7 @@ private fun StripPlate(first: String, second: String, cover: ImageBitmap?, actio
     else SpicyText.Footnote.copy(color = Ink.Neutral.secondary, fontSize = (11f * metrics.scale).sp)
     Row(
         Modifier
-            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(50))
             .glassPill()
             .clearAndSetSemantics { contentDescription = "$first, $second" }
             .clickable(onClickLabel = action, role = Role.Button, onClick = onOpen)

@@ -265,11 +265,15 @@ private fun DrawScope.drawRows(
         }
     }
     val radius = size.minDimension / 2f
+    // How many breaks stand between the song and the row being drawn. Dots are no words to read, so
+    // a line past them comes in as if they weren't there, and the screen says the song goes on.
+    var breaks = 0f
     for (row in layout.rows) {
         // Everything about a line beside the song follows how many rows away the eye is, as a
         // fraction, so it grows, brightens, comes in and goes out with the scroll, never in a frame.
         val away = abs(row.index - focusAt)
-        val shown = (beside + 1 - away).coerceIn(0f, 1f)
+        val shown = (beside + 1 - away + breaks).coerceIn(0f, 1f)
+        if (row is LyricsLayout.Break) breaks += (row.index - focusAt + 1f).coerceIn(0f, 1f)
         if (shown <= 0.02f) continue
         val centre = centres[row.index]
         val half = (row.heightPx - row.gapPx) / 2f
