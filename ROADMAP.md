@@ -19,12 +19,13 @@ and the phone polish pass in section 9.
 |---|---|
 | Word-synced lyrics on the watch | ✅ working, verified on the emulator and a Galaxy Watch 6 (demo, 60 fps, < 0.5% janky) |
 | Phone → watch song, lyrics, clock | ✅ working (Data Layer) |
-| Transport (play/pause/skip/seek ring) | ✅ working |
-| Settings on the watch (20+ options) | ✅ working, verified |
-| Bloom and Spring motion, from the phone's code | ✅ both implemented; Bloom verified, Spring unit-tested only |
+| Player (transport, seek dial, cover page, queue, device, search) | ✅ working on the emulator with the demo song; not yet with a phone's player |
+| Settings on the watch (25+ options) | ✅ working, verified |
+| Bloom and Spring motion, from the phone's code | ✅ both implemented and seen on the emulator |
 | Kawarp shader background on the watch | ✅ implemented; fallbacks for old/software GPUs. On a Galaxy Watch 6 it costs 7–8 ms of GPU time per frame when moving (over the 4 ms target) |
 | Tile and complication | ✅ implemented; the tile is rendered on a Galaxy Watch 6, the complication not yet seen on a face |
-| Ambient (wrist-down) | ✅ implemented; not yet seen on a watch |
+| Ambient (wrist-down) | ✅ implemented, long lines wrap; not yet seen on a watch |
+| Watch-face chip that opens the lyrics | ✅ implemented, stays while the song plays with the app closed; not yet seen on a Galaxy Watch |
 | Demo song for debug builds | ✅ working |
 | Real phone + real watch pairing | ⛔ not yet tried |
 | Watch-local playback (Spotify on the watch) | ✅ built and unit-tested; not yet tried with a real player |
@@ -65,7 +66,9 @@ which is why the transport names the player (e.g. `SPOTIFY`) above the title.
 | `/spicy/track` | DataItem + assets | song, cover thumbnail, blurred cover for the shader | new song or cover |
 | `/spicy/lyrics` | DataItem | gzipped lines with word times, credit line | lyrics arrive/change |
 | `/spicy/clock` | Message + a DataItem now and then | position, phone elapsed/wall clock, speed, playing | play, pause, seek, and while open; stored on a change and every 30 s |
-| `/spicy/cmd` | Message | play/pause, next, previous, seek, hello, bye, ping, retry; back: hello, pong, ack, nack | from the watch, and the phone's answers |
+| `/spicy/cmd` | Message | play/pause, next, previous, seek, volume, a song from the queue or by name, the output picker, hello, bye, ping, retry; back: hello, pong, ack, nack | from the watch, and the phone's answers |
+| `/spicy/player` | Message | volume, buffering, next song, the device it plays on | any of it changes |
+| `/spicy/queue` | Message | up to 24 songs of the player's queue with tiny covers | it changes |
 | `/spicy/lookup` | Message | a song playing on the watch, for the phone to look up; answered on `/spicy/lyrics` | from the watch |
 
 DataItems wait for the watch when it isn't connected (so the tile and the next launch open on the
@@ -492,6 +495,31 @@ can't build; none of it has been seen on a watch.
   packing and unpacking, and the search for the line being sung.
 - **Docs:** installing the watch app, and the full check before a release.
 
+### 3.22 The player, readable lines and calmer song changes (2026-12-28)
+
+On branch `mobile/watch-player-polish`. Seen on the Wear OS 6 and phone emulators with the demo song
+and a made-up player; the section 5 table says what real devices still have to show.
+
+- **The watch's player** has pages: the controls, the cover (up), a list (down) with search, queue, device,
+  recent songs and the lyrics' delay. Holding play opens a seek dial. `WearProtocol` 3 carries the
+  queue, the device and their commands; either half still works with an older one.
+- **The lyrics screen** names the song as it starts and the next one before it ends, wraps long lines at a
+  size that stays readable (`LineFit`) instead of shrinking or cutting them, and keeps the next line in
+  sight during a break, whose dots now breathe.
+- **Spring** sings one word at a time and a line is finished before the view leaves it, on the phone and the
+  watch, from the same `SpringMotion`. Before, words that overlapped in the source filled together and their swell
+  ran on over the next three.
+- **Smooth scrolling** is a switch on both, on by default.
+- **Song changes on the phone** keep the old page and background until the new ones are ready, a song just seen has
+  its lyrics back at once, and coming back from the settings looks nothing up.
+- **Missing backgrounds**: a player names a cover before it has it. It was asked for once; now again, for the
+  page, the widget and the watch.
+- **Playing On**: the device under the artists, on both.
+- **The watch-face chip** stays while the song plays and leads to the lyrics.
+- **Settings → Watch** shows what's left to set up as steps, opens the app on the watch, and "Reset all
+  settings" is in Advanced → Backup.
+- **Demo links** moved from the watch's empty state to Settings → About.
+
 ---
 
 ## 5. Verification matrix
@@ -500,10 +528,16 @@ can't build; none of it has been seen on a watch.
 |---|---|---|
 | Lyrics, sweep, duet, background vocals | emulator screenshots | ✅ |
 | Line change motion | emulator frames across changes | ✅ (after the reflow fix) |
-| Transport + ring scrub | emulator taps | ✅ |
+| Player + ring scrub | emulator taps | ✅ |
+| Seek dial, cover, list, queue, recent, device, delay pages | emulator, demo song | ✅ layout; the queue, search and device commands need a phone's player |
+| Side buttons | emulator key events | ✅ one press and two |
+| Song and next-song strips | emulator | ✅ |
+| Song changes, Watch page steps, settings reset | phone emulator, made-up player | ✅ |
+| Watch-face chip | — | ⛔ needs a Galaxy Watch |
+| Open on the watch from the phone | the link on the emulator | ⚠️ not from a phone |
 | Settings + preview + Now | emulator | ✅ |
 | Empty state / demo | emulator | ✅ |
-| Spring style | unit tests only | ⚠️ not seen |
+| Spring style | emulator recordings, unit tests | ✅ one word at a time; smoothness needs a real GPU |
 | Right-to-left lyrics | emulator | ✅ Hebrew and Arabic |
 | Kawarp on a real GPU | — | ⚠️ emulator falls back (software GL) |
 | Ambient | emulator | ✅ one line and wake; burn-in shift not seen |
@@ -970,7 +1004,7 @@ singing and scrolling; **Kawarp ≤ 4 ms GPU**; **≤ 3% battery/hour** with the
       quality (not just the credit); an "Ask the phone again" command clears the phone's cache for
       this song and re-looks up *(done, 3.18)*; "Waiting for lyrics" shows progress steps (matched → syncing) from
       phone messages instead of a bare spinner.
-- [x] **Queue awareness.** *(3.20: the next song on the song page, where the player shares its queue)* If the phone's MediaSession exposes a queue, show the next track's title
+- [x] **Queue awareness.** *(3.20: the next song; 3.22: the whole queue, where the player shares it)* If the phone's MediaSession exposes a queue, show the next track's title
       on the song page (no full queue UI unless reliable across Spotify and YouTube Music).
 - [x] **Feature matrix in docs.** *(3.19)* A table in `docs/wear.md` mapping every phone setting/feature to
       watch support (supported / adapted / not planned / not possible), so parity claims stay
@@ -1063,8 +1097,11 @@ docs/wear/*.png                                screenshots
 - **No lyrics fetching on the watch**: it cannot work without the phone, by design (keys and
   sources stay on the phone).
 - **Kawarp needs Android 13+ and a hardware canvas**; older watches get the drifting still.
-- **Neighbours are ellipsized** only when a line runs beyond two rows (the layout steps the type
-  down first).
+- **The queue, search and the device's name** are only as good as the player on the phone: many share no
+  queue, few take a song by name, and the device's name is read from the player's own media notification.
+- **The system's Media Controller** also shows the phone's player on a Galaxy Watch's face. An app can't
+  change where that one leads.
+- **Side buttons** reach the app only on watches with a button the system doesn't keep. A Galaxy Watch has none.
 - **The ticker is the phone's session**: if the phone's player reports a stale position, the watch
   follows the phone's corrections, not the audio.
 - **Untested battery** on a real watch; the shader is the main unknown.

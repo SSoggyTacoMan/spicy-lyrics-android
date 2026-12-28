@@ -327,9 +327,12 @@ private val GESTURES = listOf(
     "Tap elsewhere" to "Show the controls",
     "Long press" to "Settings",
     "Crown or drag" to "Read ahead or back",
-    "Swipe left" to "Song page; the crown is the volume there",
+    "Swipe left" to "Player; the crown is the volume there",
     "Swipe right" to "Close the app",
-    "Drag the ring" to "Move through the song",
+    "Hold play" to "Turn to move through the song",
+    "Drag the ring" to "The same, by the ring",
+    "Player, swipe up" to "Cover: tap twice to pause, push it to skip",
+    "Player, swipe down" to "Search, queue and more",
     "Tap the times" to "Time left or song length",
 )
 

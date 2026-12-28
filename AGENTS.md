@@ -10,7 +10,7 @@ Data flows through five layers: `playback/` (session tracking; `LyricClock` itse
 
 - `:app` — Android UI, session tracking, backend caches, renderer, watch bridge. The lyrics screen is `MainActivity.kt` (class `LyricsActivity`; `MainActivity` is only a launcher alias so pinned icons survive icon changes). Other entry points are `SpicyLyricsApplication.kt` and `lyrics/NextLyricsBackend.kt`.
 - `:core` — plain JVM, no Android SDK: sources, ranking, blends, Spotify matching, TTML/LRC parsing, lyric models, romanization, translation, `LyricClock`, `update/Releases`. It reuses the app's package names. Logs go through `platform/CoreLog`; `NextLyricsBackend` points it at logcat. XML uses the XmlPull API (compileOnly; kxml2 in tests).
-- `:wearproto` — plain JVM shared by the phone and watch: Data Layer wire format (`WearCodec`), watch clock/timeline, and the watch's Bloom animation. Tests: `:wearproto:test`.
+- `:wearproto` — plain JVM shared by the phone and watch: Data Layer wire format (`WearCodec`), watch clock/timeline, and the watch's Bloom and Spring animation. Tests: `:wearproto:test`.
 - `:wear` — Wear OS app. The phone half lives in `app/src/main/java/com/tx24/spicyplayer/wear/` (`WearBridge`, `WatchFeed`, `WearCommandService`).
 
 ## Build, test, lint
