@@ -474,7 +474,7 @@ For measuring and capturing a watch with no hand on it, the demo intent also tak
 and profile builds only, `DemoHooks` in `WearActivity.kt`): `--ez motion false|true` sets
 Background → Moving background, `--es background kawarp|cover|song|black` the background style
 (both are saved, as if set in Settings), `--es status loading|failed` leaves the song without its lyrics, and `--es open <page>` opens one of `transport` (the player
-over the lyrics, which stays up here), `player`, `seek`, `cover`, `browse`, `queue`, `recent`, `device`, `delay` or
+over the lyrics, which stays up here), `player`, `seek`, `cover`, `browse`, `search`, `queue`, `recent`, `device`, `delay` or
 `settings` (`settings/Text` and so on for one of its pages):
 
 ```sh

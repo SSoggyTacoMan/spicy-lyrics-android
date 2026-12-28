@@ -71,6 +71,7 @@ show player com.tx24.spicyplayer.wear.DEMO --es open player
 show seek com.tx24.spicyplayer.wear.DEMO --es open seek
 show cover com.tx24.spicyplayer.wear.DEMO --es open cover
 show browse com.tx24.spicyplayer.wear.DEMO --es open browse
+show search com.tx24.spicyplayer.wear.DEMO --es open search
 show queue com.tx24.spicyplayer.wear.DEMO --es open queue
 show device com.tx24.spicyplayer.wear.DEMO --es open device
 show delay com.tx24.spicyplayer.wear.DEMO --es open delay
