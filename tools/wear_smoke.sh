@@ -56,6 +56,8 @@ show() {
 }
 
 show lyrics com.tx24.spicyplayer.wear.DEMO
+show loading com.tx24.spicyplayer.wear.DEMO --es status loading
+show failed com.tx24.spicyplayer.wear.DEMO --es status failed
 show transport com.tx24.spicyplayer.wear.DEMO --es open transport
 show player com.tx24.spicyplayer.wear.DEMO --es open player
 show seek com.tx24.spicyplayer.wear.DEMO --es open seek

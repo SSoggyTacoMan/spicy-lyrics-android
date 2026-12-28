@@ -2,8 +2,8 @@ package com.tx24.spicyplayer.wear.proto
 
 import com.tx24.spicyplayer.lyrics.NoticeKind
 
-/** A headline and a line under it, short enough for a watch. */
-data class WearNotice(val title: String, val body: String)
+/** A headline and a line under it, short enough for a watch. [retry]: trying again could help, so there's a button for it. */
+data class WearNotice(val title: String, val body: String, val retry: Boolean = false)
 
 /**
  * What the watch says when there are no lyrics. The headlines are the phone's own
@@ -15,17 +15,18 @@ object WearNotices {
         failure.reason.notice.title,
         when (failure.reason) {
             WearFailureReason.NO_SOURCES -> "Turn one on in Settings → Sources on your phone."
-            WearFailureReason.OFFLINE -> "Your phone needs the internet for this song. Reconnect it, then tap Ask again."
-            WearFailureReason.RATE_LIMITED -> "Wait a few seconds, then tap Ask again."
-            WearFailureReason.SERVER_ERROR -> "Tap Ask again in a moment."
-            WearFailureReason.UNAVAILABLE -> "The sources aren't responding. Tap Ask again in a minute."
+            WearFailureReason.OFFLINE -> "Your phone needs the internet for this song."
+            WearFailureReason.RATE_LIMITED -> "Give it a few seconds."
+            WearFailureReason.SERVER_ERROR -> "It should be back in a moment."
+            WearFailureReason.UNAVAILABLE -> "No lyrics source is answering right now."
             WearFailureReason.UNKNOWN_TRACK -> "Skip to the next song and back."
-            WearFailureReason.RENDER_FAILED -> "Tap Ask again, or pick another source on your phone."
-            WearFailureReason.UNKNOWN -> "Tap Ask again."
+            WearFailureReason.RENDER_FAILED -> "You can pick another source on your phone."
+            WearFailureReason.UNKNOWN -> "Something went wrong."
         },
+        failure.retryable,
     )
 
-    fun noLyrics(title: String, artist: String) = WearNotice(NoticeKind.NoLyrics.title, "$title · $artist")
+    fun noLyrics(title: String, artist: String) = WearNotice(NoticeKind.NoLyrics.title, "$title · $artist", retry = true)
 
     /** The watch is switched off in the phone's settings. */
     val switchedOff = WearNotice("Turned off on your phone", "Turn on Settings → Watch there.")
@@ -48,14 +49,6 @@ object WearNotices {
         phone == null || phone == WearProtocol.VERSION -> null
         phone < WearProtocol.VERSION -> WearNotice("Update the phone app", "It's older than this watch app, so some of it won't work.")
         else -> WearNotice("Update this watch app", "The phone app is newer, so some of it won't work.")
-    }
-
-    /** How a lookup is getting on, short enough for the line under "Looking for lyrics"; null for nothing to say. */
-    fun progress(progress: WearProgress): String? = when (progress.step) {
-        WearLookupStep.SAVED -> "Checking your phone\u2026"
-        WearLookupStep.SOURCES -> if (progress.total > 1) "Asked ${progress.total} sources, ${progress.done} answered" else "Asking the sources\u2026"
-        WearLookupStep.PREPARING -> "Found, getting it ready\u2026"
-        WearLookupStep.TRANSLATING, WearLookupStep.DONE -> null
     }
 
     /** What the player has next; null where it doesn't say. */

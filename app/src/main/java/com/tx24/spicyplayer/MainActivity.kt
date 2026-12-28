@@ -99,7 +99,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import com.tx24.spicyplayer.ui.components.LyricsSkeleton
+import com.tx24.spicyplayer.ui.components.LyricsLoading
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -2312,7 +2312,7 @@ private fun LyricsPanel(
     textCredits: Boolean = true,
     romanizationCredit: String? = null,
 ) {
-    // The last song's lyrics fade out and the next one's in. The loading skeleton is only for a
+    // The last song's lyrics fade out and the next one's in. The loading dots are only for a
     // lookup that takes a while: fading in over 0.2s and out over 0.25s (ease-out).
     val turn = remember { LyricsPageTurn(LyricsPage(song, lyrics, translation, romanize, romanizationCredit)) }
     turn.offer(LyricsPage(song, lyrics, translation, romanize, romanizationCredit))
@@ -2331,7 +2331,7 @@ private fun LyricsPanel(
     LaunchedEffect(loading) {
         slow = false
         if (loading) {
-            delay(LyricsPageTurn.SKELETON_AFTER_MS)
+            delay(LyricsPageTurn.LOADING_AFTER_MS)
             slow = true
         }
     }
@@ -2359,11 +2359,11 @@ private fun LyricsPanel(
                 val density = LocalDensity.current.density
                 val metrics = LyricsLayoutMetrics(constraints.maxWidth.toFloat(), density, LyricsType.Syllable, fontSizeScale)
                 val column = metrics.contentSlot(hasDuet = false, isRtl = false, oppositeAligned = false)
-                LyricsSkeleton(
+                LyricsLoading(
                     lineSizeSp = metrics.baseFontSizeSp,
                     lineStartPx = column.startPx,
-                    lineMaxWidthPx = column.widthPx,
-                    topPx = activeLineTopPx ?: 0f,
+                    topPx = activeLineTopPx ?: (constraints.maxHeight * 0.4f),
+                    still = rememberAnimationsRemoved(),
                 )
             }
         }

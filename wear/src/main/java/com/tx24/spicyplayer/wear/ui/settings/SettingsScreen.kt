@@ -264,8 +264,8 @@ private fun ScalingLazyListScope.controlRows(settings: WearSettings) {
 
 private fun ScalingLazyListScope.phoneRows(settings: WearSettings, state: WatchRepository.State, repository: WatchRepository) {
     item { ConnectionCard(state) }
-    item { SpicyWideButton("Open on the phone") { repository.command(WearCommandType.OPEN_ON_PHONE) } }
-    item { SpicyWideButton("Ask the phone again") { repository.askAgain() } }
+    item { SpicyWideButton("Open on phone") { repository.command(WearCommandType.OPEN_ON_PHONE) } }
+    item { SpicyWideButton("Reload lyrics") { repository.askAgain() } }
     // Only once a phone has sent a look: an older one has none.
     if (settings.phoneHasLook) {
         item {
@@ -365,7 +365,7 @@ private fun ResetButton(settings: WearSettings) {
 private fun PingButton(repository: WatchRepository) {
     val note by repository.pingNote.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        SpicyWideButton("Ping phone") { repository.pingByHand() }
+        SpicyWideButton("Test connection") { repository.pingByHand() }
         note?.let {
             Text(it, style = SpicyText.Footnote.copy(color = SpicyInk.secondary), modifier = Modifier.padding(bottom = 2.dp))
         }

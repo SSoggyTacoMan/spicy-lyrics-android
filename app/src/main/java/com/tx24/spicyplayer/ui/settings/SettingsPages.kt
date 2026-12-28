@@ -1958,7 +1958,7 @@ internal fun lyricsSummary(lyrics: LyricsState): String = when (lyrics) {
         LyricsType.Line -> "line synced"
         LyricsType.Static -> "unsynced"
     }
-    LyricsState.Loading -> "Looking for lyrics…"
+    LyricsState.Loading -> "Loading lyrics…"
     is LyricsState.Error -> lyrics.message
     LyricsState.Idle -> "No lyrics yet"
 }

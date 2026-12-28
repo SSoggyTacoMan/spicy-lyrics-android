@@ -14,9 +14,9 @@ class WearNoticesTest {
         assertEquals(notices.size, notices.values.map { it.body }.toSet().size)
     }
 
-    @Test fun `asking again is suggested only where it could help`() {
+    @Test fun `trying again is offered only where it could help`() {
         for (reason in WearFailureReason.entries) {
-            assertEquals(reason.name, WearFailure(reason).retryable, "Ask again" in WearNotices.of(WearFailure(reason)).body)
+            assertEquals(reason.name, WearFailure(reason).retryable, WearNotices.of(WearFailure(reason)).retry)
         }
     }
 

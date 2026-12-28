@@ -256,13 +256,14 @@ internal class WatchRepository private constructor(private val context: Context)
     /** The cover [recents] last heard of. */
     private var recentCover: Bitmap? = null
 
-    fun startDemo(static: Boolean = false) {
+    /** [status]: what became of the demo's lyrics; without them the screen shows what it shows for that. */
+    fun startDemo(static: Boolean = false, status: WearStatus = WearStatus.READY) {
         if (!BuildConfig.DEMO) return
         demoOriginMs = SystemClock.elapsedRealtime()
         demoPaused = false
         demoStatic = static
         val track = Demo.track()
-        val lyrics = if (static) Demo.staticLyrics(track) else Demo.lyrics(track)
+        val lyrics = if (status != WearStatus.READY) WearLyrics(track.key, status) else if (static) Demo.staticLyrics(track) else Demo.lyrics(track)
         val clock = Demo.clock(track, 0L, demoOriginMs, playing = true)
         this.clock.update(clock, 0L, demoOriginMs)
         phone = State(
@@ -422,13 +423,17 @@ internal class WatchRepository private constructor(private val context: Context)
         relookUp()
     }
 
-    /** "Ask again": lyrics that failed or weren't found are looked up anew, past what the phone kept. */
+    /**
+     * "Try again": lyrics that failed or weren't found are looked up anew, past what the phone kept.
+     * Ones still being looked for are asked for too: the phone goes on with a lookup it's making,
+     * and makes one it isn't.
+     */
     fun askAgain() {
         askForState()
         val song = local
         when {
             song != null -> if (song.lyrics.status == WearStatus.NO_LYRICS) requestLookup(song.session, retry = true)
-            phoneProtocol >= 1 && phone.lyrics?.status in listOf(WearStatus.FAILED, WearStatus.NO_LYRICS) -> send(WearCommand(WearCommandType.RETRY))
+            phoneProtocol >= 1 && phone.track != null && phone.lyrics?.status in ASKED_ANEW -> send(WearCommand(WearCommandType.RETRY))
         }
     }
 
@@ -580,7 +585,7 @@ internal class WatchRepository private constructor(private val context: Context)
     }
 
     private val _ping = MutableStateFlow<String?>(null)
-    /** What came of "Ping phone": shown under the button. */
+    /** What came of "Test connection": shown under the button. */
     val pingNote: StateFlow<String?> = _ping.asStateFlow()
     private val pingTimedOut = Runnable { _ping.value = WearNotices.NO_ANSWER }
 
@@ -1087,6 +1092,8 @@ internal class WatchRepository private constructor(private val context: Context)
         private const val LOOKUP_TIMEOUT_MS = 20_000L
         /** The same, once the phone has said it's looking. */
         private const val LOOKING_TIMEOUT_MS = 60_000L
+        /** The states "Try again" has the phone look the song up from; null is lyrics that never came. */
+        private val ASKED_ANEW = setOf(WearStatus.FAILED, WearStatus.NO_LYRICS, WearStatus.LOOKING, null)
         /** The commands made by hand, whose failing is worth a word. */
         private val ANSWERED = setOf(
             WearCommandType.PLAY_PAUSE, WearCommandType.NEXT, WearCommandType.PREVIOUS, WearCommandType.SEEK, WearCommandType.OPEN_ON_PHONE,

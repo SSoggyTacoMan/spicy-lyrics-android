@@ -21,6 +21,7 @@ import com.tx24.spicyplayer.wear.data.OngoingSong
 import com.tx24.spicyplayer.wear.data.WatchRepository
 import com.tx24.spicyplayer.wear.proto.WatchSource
 import com.tx24.spicyplayer.wear.proto.WearCommand
+import com.tx24.spicyplayer.wear.proto.WearStatus
 import com.tx24.spicyplayer.wear.settings.BackgroundStyle
 import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.LocalAmbientShift
@@ -57,7 +58,7 @@ const val TILE_TOGGLE_ALIAS = "com.tx24.spicyplayer.wear.TileToggle"
  * Extras: `motion` (boolean), `background` (a [com.tx24.spicyplayer.wear.settings.BackgroundStyle]
  * name), `open` (`transport`, `player`, `seek`, `cover`, `browse`, `queue`, `recent`, `device`, `delay`,
  * `settings` or one of its pages, `settings/Text`), `probe` (boolean: the frame probe over the lyrics,
- * also logged under SpicyWear every ten seconds).
+ * also logged under SpicyWear every ten seconds), `status` (`loading` or `failed`: the demo song without its lyrics).
  */
 internal object DemoHooks {
     const val EXTRA_MOTION = "motion"
@@ -71,6 +72,14 @@ internal object DemoHooks {
     const val OPEN_SEEK = "seek"
     const val OPEN_SETTINGS = "settings"
     const val EXTRA_PROBE = "probe"
+    const val EXTRA_STATUS = "status"
+
+    /** The demo without its lyrics, still loading or failed; with them for anything else. */
+    fun status(intent: Intent?): WearStatus = when (intent?.getStringExtra(EXTRA_STATUS)) {
+        "loading" -> WearStatus.LOOKING
+        "failed" -> WearStatus.FAILED
+        else -> WearStatus.READY
+    }
 
     /** The frame probe is up. */
     val probe = MutableStateFlow(false)
@@ -112,7 +121,7 @@ class WearActivity : ComponentActivity() {
         repo.helloFlags = { helloFlags(settings) }
         // The demo before start(): start() skips the cached song while the demo runs, so the cache
         // (read asynchronously) can't land on top of the made-up one.
-        if (intent?.action == ACTION_DEMO) repo.startDemo()
+        if (intent?.action == ACTION_DEMO) repo.startDemo(status = DemoHooks.status(intent))
         if (intent?.action == ACTION_DEMO_STATIC) repo.startDemo(static = true)
         if (intent?.action == ACTION_DEMO || intent?.action == ACTION_DEMO_STATIC) DemoHooks.apply(intent, settings)
         repo.start()

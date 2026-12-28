@@ -72,7 +72,10 @@ internal fun AmbientScreen(
             .semantics { contentDescription = description },
     ) {
         if (timeline != null) AmbientLine(timeline, positionProvider(), metrics, settings)
-        else Notice(state, ambient = true, metrics, askNote = null, onboarded = settings.onboarded, onAsk = { repository.askAgain() })
+        else {
+            val notice = noticeFor(state, settings.onboarded)
+            if (notice == null) BreathingDots(metrics.ambientSp.sp, still = true, Modifier.fillMaxSize()) else Notice(notice, ambient = true, metrics)
+        }
         TimeText(modifier = Modifier.align(Alignment.TopCenter))
     }
 }
@@ -120,19 +123,14 @@ private fun AmbientLine(
 /** About what three rows take at full size. */
 private const val LONG_AMBIENT_LINE = 44
 
-/** What the screen says when there are no lyrics to show. */
-@Composable
-internal fun Notice(
-    state: WatchRepository.State,
-    ambient: Boolean,
-    metrics: WatchMetrics,
-    askNote: String?,
-    onboarded: Boolean,
-    onAsk: () -> Unit,
-) {
+/**
+ * What the screen says when there are no lyrics to show; null while they're on their way, which
+ * [BreathingDots] stand for without a word. [stuck]: they've been on their way for too long.
+ */
+internal fun noticeFor(state: WatchRepository.State, onboarded: Boolean, stuck: Boolean = false): WearNotice? {
     val track = state.track
     val failure = state.lyrics?.failure
-    val (title, body) = when {
+    return when {
         state.phoneOff -> WearNotices.switchedOff
         state.lyrics?.status == WearStatus.NO_ACCESS -> WearNotice(
             "Allow notification access", "Let Spicy Lyrics on your phone see what's playing, then the lyrics come here.",
@@ -149,10 +147,11 @@ internal fun Notice(
         track == null && !state.connected -> WearNotice(
             "No phone yet",
             if (state.phoneKnown) {
-                "The phone app is there but isn't answering. Open it once, then tap Ask again."
+                "Open Spicy Lyrics on your phone once, then try again."
             } else {
                 "Open Spicy Lyrics on your phone. Both apps must be the same build."
             },
+            retry = true,
         )
         // An app too old to talk in full says so before anything else waits on it.
         track == null && WearNotices.version(state.phoneProtocol) != null -> WearNotices.version(state.phoneProtocol)!!
@@ -160,22 +159,25 @@ internal fun Notice(
         track == null || state.lyrics?.status == WearStatus.WAITING ->
             WearNotice("Play something", "The lyrics follow whatever plays on your phone.")
         state.lyrics?.status == WearStatus.NO_SONG_INFO -> WearNotices.of(WearFailure(WearFailureReason.UNKNOWN_TRACK))
-        state.lyrics == null || state.lyrics?.status == WearStatus.LOOKING -> WearNotice(
-            "Looking for lyrics",
-            listOfNotNull(track.title, state.progress?.let(WearNotices::progress)).joinToString("\n"),
-        )
-        !state.lyricsMatch -> WearNotice("Getting the lyrics", track.title)
+        state.lyrics == null || state.lyrics?.status == WearStatus.LOOKING || !state.lyricsMatch ->
+            if (stuck) WearNotice("Couldn't load the lyrics", "Your connection may be slow.", retry = true) else null
         state.lyrics?.status == WearStatus.NO_LYRICS -> WearNotices.noLyrics(track.title, track.artist)
         // The phone says why.
         failure != null -> WearNotices.of(failure)
         // The watch's own song with no phone app to ask: waiting longer won't help.
         state.lyrics?.status == WearStatus.FAILED && !state.connected -> WearNotice(
-            "No phone app to ask", "Install the same build of Spicy Lyrics on your phone, then tap Ask again.",
+            "Phone app not found", "Install the same build of Spicy Lyrics on your phone.", retry = true,
         )
-        state.lyrics?.status == WearStatus.FAILED -> WearNotice("Couldn't load the lyrics", "Tap Ask again, or open Spicy Lyrics on your phone.")
+        state.lyrics?.status == WearStatus.FAILED -> WearNotice("Couldn't load the lyrics", "", retry = true)
         state.lyrics?.type == WearSyncType.STATIC -> WearNotice("These lyrics have no timing", track.title)
         else -> WearNotice("Play something", "")
     }
+}
+
+/** [notice] in the middle of the screen, with a button where trying again could help and there's an [onRetry]. */
+@Composable
+internal fun Notice(notice: WearNotice, ambient: Boolean, metrics: WatchMetrics, onRetry: (() -> Unit)? = null) {
+    val (title, body) = notice
     val ink = Ink.Neutral
     // Centred in the screen below the clock, and scrollable when it's taller than a small
     // screen: the column is at least the screen's height, so short text sits in the middle.
@@ -217,16 +219,9 @@ internal fun Notice(
                     ),
                 )
             }
-            if (askNote != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = askNote,
-                    style = SpicyText.Footnote.copy(color = ink.tertiary, textAlign = TextAlign.Center),
-                )
-            }
-            if (!ambient) {
+            if (notice.retry && onRetry != null) {
                 Spacer(Modifier.height(14.dp))
-                SpicyButton("Ask again", onClick = onAsk, primary = true, small = true)
+                SpicyButton("Try again", onClick = onRetry, primary = true, small = true)
             }
         }
     }

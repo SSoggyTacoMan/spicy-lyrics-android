@@ -510,6 +510,13 @@ and a made-up player; the section 5 table says what real devices still have to s
   watch, from the same `SpringMotion`. Before, words that overlapped in the source filled together and their swell
   ran on over the next three.
 - **Smooth scrolling** is a switch on both, on by default.
+- **Loading says nothing**: three breathing dots under the song's name, on both, where there were a headline, a
+  count of sources and an "Ask again" button. Only a failure has words, and its button is "Try again".
+- **Lyrics sooner on the watch**: the first timed lyrics show while better ones are still looked for, the next songs
+  in the queue are looked up ahead, a source that's down is left alone for a while, and a long song's words are laid
+  out as they're needed. On a Galaxy Watch 6 that layout took 2.4 s for the demo song (10.5 s in a debug build).
+- **Lyrics that never came** when the watch app was opened again with the phone's lyrics screen already up: the
+  holder forgot what the screen had found. It keeps it now.
 - **Song changes on the phone** keep the old page and background until the new ones are ready, a song just seen has
   its lyrics back at once, and coming back from the settings looks nothing up.
 - **Missing backgrounds**: a player names a cover before it has it. It was asked for once; now again, for the

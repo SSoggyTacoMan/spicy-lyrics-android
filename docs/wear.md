@@ -64,7 +64,7 @@ the older one:
 - Version 2 added `/spicy/player`, `/spicy/progress`, `/spicy/energy`, `/spicy/settings` and
   `/spicy/font`, all from the phone. The Messages go only to a watch that says it's version 2, and an
   older one ignores the DataItems. A newer watch with an older phone shows what it always did: "Volume
-  up" without a level, "Looking for lyrics" without the steps, the bundled font, its own settings. The
+  up" without a level, the bundled font, its own settings. The
   look travels as names and values, so a setting, or a choice, only one side knows is left alone.
   The hello's flags also say whether the background moves and whether the watch can run its shader.
 
@@ -106,8 +106,14 @@ phone's settings stops all of it at once and tells an open watch, which says so.
 
 **Failures.** The phone keeps the reason the lyrics screen would show (`NoticeKind`) through
 `BackgroundLyrics` and `NowPlayingHolder`, and the watch shows the same headline with one short line
-of its own (`WearNotices`). A hello makes a lookup that failed, or was never made, again; "Ask again"
-(retry) also goes past a cached "no lyrics".
+of its own (`WearNotices`), with "Try again" where that could help. A hello makes a lookup that failed, or was
+never made, again; "Try again" (retry) also goes past a cached "no lyrics".
+
+**A new song.** The holder hands the watch the first timed lyrics a source gives and swaps in better
+ones as they come, rather than waiting for every source ranked above it. While a watch is open and the
+phone's lyrics screen isn't, it also looks up the next three songs in the player's queue, so most song changes
+have their lyrics in the cache already. The lyrics the phone's screen found are kept for the holder
+(`ScreenLyrics`), and if the screen finds none in 12 s the holder looks for itself.
 
 **The session the phone follows.** `bestSession` prefers a live local player with a song, then a
 live remote one (Spotify Connect), and treats buffering and skipping as playing rather than
@@ -200,6 +206,11 @@ know; `LookMetrics` gives both the same sizes, so the preview is honest.
   player, on the second the queue. `Settings → Controls` has a switch for each.
 - A new song keeps the last one's background until its own cover has come (`PictureHold`), so the screen
   goes from one to the other rather than through black, and the words fade out before the new ones come up.
+- Until a song's lyrics are here the screen shows its name at the top and three breathing dots
+  (`LoadingDots`, the phone's too), and says nothing else: they come up after 0.45 s, so a quick song change
+  has none. After 30 s it's a failure, said as one, with "Try again".
+- The words are laid out a few rows ahead of the song first and the rest behind it, so a long song doesn't
+  hold the screen up.
 - Right-to-left words fill from the right and are cut out of the whole line, so joined letters
   stay joined across syllables.
 - The words ease up over 300 ms on opening, on a new song and on waking.
@@ -336,9 +347,9 @@ notification listener, there only for the grant) lets `WatchPlayback` read the w
   the song's chosen source, the disk cache, then the sources) and answers on `/spicy/lyrics`.
   `WatchLookups` runs one lookup per song however often it's asked for, drops it once the watch has
   moved on or closed, and keeps the last eight answers apart from the phone's own song. The watch
-  says "Looking for lyrics" until the answer, says the lookup failed after 20 s without a word from
-  the phone (60 s once it has said it's looking; 4 s, and "No phone app to ask", when no phone app
-  is connected), keeps the last few answers of its own, and asks again on "Ask again" or when the
+  shows the loading dots until the answer, says the lookup failed after 20 s without a word from
+  the phone (60 s once it has said it's looking; 4 s, and "Phone app not found", when no phone app
+  is connected), keeps the last few answers of its own, and asks again on "Try again" or when the
   phone comes back. The watch still never calls a lyrics API or holds a key.
 - The transport (play/pause, skip, seek, and the crown's volume on the player) goes to the
   watch's player and the watch's own volume.
@@ -394,9 +405,8 @@ over the whole screen with the chosen one lit.
 - **Background**: Kawarp, still cover, song colours or black; moving; dim; accent; power mode.
 - **Controls**: lyric delay as a −/+ stepper (50 ms taps, both directions), the song's name at the start and
   the next song at the end, tap a line to seek, the song on the watch face, keep the screen on, haptics (and "Try the haptics": a detent, a line, a choice, a refusal), and every gesture the app takes.
-- **Phone**: connection state, open the phone's lyrics screen, ask the phone again (with a "Asking the
-  phone…" / "Looking for the phone…" note), following the phone's settings and undoing what was changed here,
-  ping it and see the round trip. Debug and profile builds can copy diagnostics, which are also logged
+- **Phone**: connection state, open the phone's lyrics screen, reload the lyrics, following the phone's settings and undoing what was changed here,
+  test the connection and see the round trip. Debug and profile builds can copy diagnostics, which are also logged
   under `SpicyWear`.
 - **About**: what's being followed and how, the credits, where the song comes from, and the reset (a second
   tap confirms). Debug and profile builds have the demo songs here.
@@ -459,7 +469,7 @@ end of `Settings → About` in those builds, out of the way of the empty state.
 For measuring and capturing a watch with no hand on it, the demo intent also takes extras (debug
 and profile builds only, `DemoHooks` in `WearActivity.kt`): `--ez motion false|true` sets
 Background → Moving background, `--es background kawarp|cover|song|black` the background style
-(both are saved, as if set in Settings), and `--es open <page>` opens one of `transport` (the player
+(both are saved, as if set in Settings), `--es status loading|failed` leaves the song without its lyrics, and `--es open <page>` opens one of `transport` (the player
 over the lyrics, which stays up here), `player`, `seek`, `cover`, `browse`, `queue`, `recent`, `device`, `delay` or
 `settings` (`settings/Text` and so on for one of its pages):
 

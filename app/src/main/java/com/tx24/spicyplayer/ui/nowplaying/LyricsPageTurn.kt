@@ -73,7 +73,7 @@ internal class LyricsPageTurn(first: LyricsPage) {
         const val OUT_MS = 260
         const val IN_MS = 320
         /** How long a lookup may take before the loading page shows: most are quicker. */
-        const val SKELETON_AFTER_MS = 700L
+        const val LOADING_AFTER_MS = 700L
         /** How long no song has to play before that's said: players close one session before the next. */
         const val IDLE_AFTER_MS = 700L
     }
