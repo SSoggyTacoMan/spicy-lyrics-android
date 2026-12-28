@@ -72,7 +72,7 @@ object TrackNameCleaner {
     private val versionNote = Regex(
         """\b(?:feat|ft|with|prod|from|remix|mix|ver|version|edit|live|acoustic|inst|instrumental|off\s+vocal|""" +
             """tv|size|cover|remaster(?:ed)?|english|eng|japanese|korean|chinese|op|ed|opening|ending|ost|theme|""" +
-            """soundtrack|demo|bonus|radio|extended|short|full|piano|orchestra|self|re-?recorded|sped|slowed|nightcore)\b""",
+            """soundtrack|demo|bonus|radio|extended|short|full|karaoke|piano|orchestra|self|re-?recorded|sped|slowed|nightcore)\b""",
         RegexOption.IGNORE_CASE,
     )
 

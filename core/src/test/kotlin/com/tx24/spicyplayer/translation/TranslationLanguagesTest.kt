@@ -20,6 +20,8 @@ class TranslationLanguagesTest {
             "zh-CN" to "zh", "zh-Hans" to "zh", "zh-SG" to "zh", "EN-us" to "en", " pt-BR " to "pt",
             // Chinese keeps its script: Traditional by name or by the regions that write it.
             "zh-TW" to "zh-hant", "zh-Hant" to "zh-hant", "zh_HK" to "zh-hant", "zh-MO" to "zh-hant", "zh-Hant-TW" to "zh-hant",
+            // A script that's named wins over the region.
+            "zh-Hans-HK" to "zh", "zh-Hans-TW" to "zh",
         ).forEach { (code, listed) -> assertEquals(code, listed, languageCode(code)) }
         listOf(null, "", " ", "und", "auto", "AUTO").forEach { assertNull(it, languageCode(it)) }
     }

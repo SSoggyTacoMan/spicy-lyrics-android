@@ -29,8 +29,11 @@ object GreekRomanizer : Romanizer {
     private const val ROUGH = '̔'
 
     /** What NFKD leaves that is dropped: accents, smooth breathing, iota subscript, ano teleia. */
-    private val DROPPED = Regex("[·̀́̄̆̓͂ͅ]")
+    private val DROPPED = Regex("[\\u00B7\\u0300\\u0301\\u0304\\u0306\\u0313\\u0342\\u0345]")
     private val SPLIT_CAPITAL = Regex("(TH|CH|PS)(?=\\p{Ll})")
+
+    /** Greek letters with their marks: what's spelled out. Latin words beside them stay as written. */
+    private val GREEK = Regex("\\p{IsGreek}[\\p{IsGreek}\\p{M}·]*")
 
     // Context rules, in the order they run.
     private val NASALS = listOf("γγ" to "ng", "γκ" to "nk", "γξ" to "nx", "γχ" to "nch")
@@ -38,10 +41,9 @@ object GreekRomanizer : Romanizer {
     private val DIPHTHONGS = listOf("αυ" to "au", "ευ" to "eu", "ηυ" to "ēu", "ου" to "ou", "υι" to "ui")
     private val CAPITAL_DIPHTHONGS = listOf("ΑΥ" to "AU", "ΕΥ" to "EU", "ΗΥ" to "ĒU", "ΟΥ" to "OU", "ΥΙ" to "UI")
 
-    override fun romanize(text: String): String {
-        val sanitized = Normalizer.normalize(text, Normalizer.Form.NFKD).replace(DROPPED, "")
-        return sanitized.split(' ').joinToString(" ", transform = ::word)
-            .replace(SPLIT_CAPITAL) { it.value[0] + it.value[1].lowercase() }
+    override fun romanize(text: String): String = GREEK.replace(text) { run ->
+        val sanitized = Normalizer.normalize(run.value, Normalizer.Form.NFKD).replace(DROPPED, "")
+        word(sanitized).replace(SPLIT_CAPITAL) { it.value[0] + it.value[1].lowercase() }
     }
 
     private fun word(input: String): String {
