@@ -53,6 +53,8 @@ internal class LyricsLayout(
     /** The typeface the lyrics are drawn in. */
     private val fontFamily: FontFamily,
     private val interludeDots: Boolean,
+    /** Asked before each row: throws once nobody waits for this song any more. */
+    checkWanted: () -> Unit = {},
 ) {
     sealed interface Row {
         val index: Int
@@ -98,19 +100,28 @@ internal class LyricsLayout(
 
     /** One letter of a held word: measured on its own, at its place in the word's layout. */
     class Letter(
-        val layout: TextLayoutResult,
+        measure: () -> TextLayoutResult,
         /** The letter's box in the word's own layout: a long word can wrap, so the top matters too. */
         val x: Float,
         val y: Float,
         val w: Float,
-    )
+    ) {
+        /** Measured the first time it's asked for, as [Word.layout] is. */
+        val layout: TextLayoutResult by lazy(measure)
+    }
 
-    /** A line of sung text: its drawn text, its words and what hangs under it. */
+    /** Where a line's letters are: its words, and how wide each row of its text and of what hangs under it is. */
+    class Shape(val words: List<Word>, val rowWidths: List<FloatArray>)
+
+    /**
+     * A line of sung text: its drawn text, its words and what hangs under it. [shape] costs far more
+     * than the text itself, so it's measured the first time it's asked for.
+     */
     class Line(
         val lit: TextLayoutResult,
         /** The line as one string of text, for the screen reader. */
         val text: String,
-        val words: List<Word>,
+        shape: () -> Shape,
         override val startMs: Long,
         override val endMs: Long,
         val opposite: Boolean,
@@ -121,6 +132,8 @@ internal class LyricsLayout(
         /** Where this line's pose sits in [animRows]. */
         val stateIndex: Int,
     ) : Row {
+        val shape: Shape by lazy(shape)
+        val words: List<Word> get() = shape.words
         override val index: Int = 0
         override val gapPx: Float = 0f
         override val heightPx: Float
@@ -133,18 +146,21 @@ internal class LyricsLayout(
         override val endMs: Long = maxOf(lead.endMs, background.maxOfOrNull { it.endMs } ?: 0L)
 
         /** Every row of text in it, for fitting the whole to the round screen. */
-        val extents: List<Extent> = buildList {
-            val middle = (heightPx - gapPx) / 2f
-            var top = 0f
-            for (line in listOf(lead) + background) {
-                var y = top + line.fontSizePx * TOP_GAP
-                for (text in listOf(line.lit) + line.under) {
-                    for (row in 0 until text.lineCount) {
-                        add(Extent(y + (text.getLineTop(row) + text.getLineBottom(row)) / 2f - middle, text.getLineRight(row) - text.getLineLeft(row)))
+        val extents: List<Extent> by lazy {
+            buildList {
+                val middle = (heightPx - gapPx) / 2f
+                var top = 0f
+                for (line in listOf(lead) + background) {
+                    var y = top + line.fontSizePx * TOP_GAP
+                    (listOf(line.lit) + line.under).forEachIndexed { index, text ->
+                        val widths = line.shape.rowWidths[index]
+                        for (row in 0 until text.lineCount) {
+                            add(Extent(y + (text.getLineTop(row) + text.getLineBottom(row)) / 2f - middle, widths[row]))
+                        }
+                        y += text.size.height
                     }
-                    y += text.size.height
+                    top += line.heightPx
                 }
-                top += line.heightPx
             }
         }
     }
@@ -200,6 +216,7 @@ internal class LyricsLayout(
         val built = ArrayList<Row>()
         val anim = ArrayList<AnimLine>()
         for (row in timeline.rows) {
+            checkWanted()
             when (row) {
                 is WearTimeline.Break -> {
                     if (!interludeDots) continue
@@ -257,16 +274,22 @@ internal class LyricsLayout(
     }
 
     /**
-     * Measures the words nobody has asked for yet, from row [from] on and round to the ones before
-     * it, so the next lines are ready by the time they're drawn: [count] rows in all. [keepGoing] is
-     * asked between words.
+     * Measures the shapes and words nobody has asked for yet, from row [from] on and round to the
+     * ones before it, so the next lines are ready by the time they're drawn: [count] rows in all.
+     * [keepGoing] is asked between words.
      */
     fun prepareWords(from: Int, count: Int = rows.size, keepGoing: () -> Boolean = { true }) {
         for (step in 0 until count.coerceAtMost(rows.size)) {
             val row = rows[(from.coerceAtLeast(0) + step) % rows.size] as? Vocal ?: continue
-            for (line in listOf(row.lead) + row.background) for (word in line.words) {
-                if (!keepGoing()) return
-                word.layout
+            if (!keepGoing()) return
+            row.extents
+            for (line in listOf(row.lead) + row.background) {
+                for (word in line.words) {
+                    if (!keepGoing()) return
+                    word.layout
+                    for (letter in word.letters) letter.layout
+                }
+                animRows[line.stateIndex].geometry
             }
         }
     }
@@ -274,6 +297,16 @@ internal class LyricsLayout(
     /** One at a time: the measurer's memory isn't made for two threads, and the screen draws while [prepareWords] runs. */
     private fun measure(text: AnnotatedString, style: TextStyle, constraints: Constraints = Constraints()): TextLayoutResult =
         synchronized(measurer) { measurer.measure(text, style, constraints = constraints) }
+
+    /**
+     * [text] measured again for its letters to be asked about. The screen draws the one it was given
+     * meanwhile, and a text can't be drawn and asked from two threads at once.
+     */
+    private fun ownCopy(text: TextLayoutResult): TextLayoutResult = with(text.layoutInput) {
+        synchronized(measurer) { measurer.measure(this.text, style, constraints = constraints, skipCache = true) }
+    }
+
+    private fun rowWidths(text: TextLayoutResult) = FloatArray(text.lineCount) { text.getLineRight(it) - text.getLineLeft(it) }
 
     private fun animLineOf(row: Int, line: WearLine, painted: Line, endMs: Long = line.endMs): AnimLine = AnimLine(
         row = row,
@@ -286,7 +319,7 @@ internal class LyricsLayout(
         background = line.background,
         attached = line.words.map { it.attached },
         text = line.words.map { it.text },
-        geometry = run {
+        measureGeometry = {
             val words = painted.words
             // The space between two words on the same row, as laid out, or the phone's default.
             var gap = BloomMotion.DEFAULT_GAP_EM * painted.fontSizePx
@@ -353,21 +386,27 @@ internal class LyricsLayout(
         val letters = source?.letters.orEmpty()
         if (letters.size < 2 || source == null || part != source.text) return emptyList()
         if (letters.sumOf { it.char.length } != part.length) return emptyList()
-        val wordLayout = word()
+        val wordLayout = ownCopy(word())
         val out = ArrayList<Letter>(letters.size)
+        // Each letter ends where the next begins, so one look a letter is enough: a look costs the
+        // whole row's measuring again.
+        val starts = IntArray(letters.size)
         var offset = 0
-        for (letter in letters) {
-            val from = offset.coerceAtMost(part.length - 1)
-            val to = (offset + letter.char.length).coerceAtMost(part.length)
-            val box = runCatching { wordLayout.getBoundingBox(from) }.getOrNull() ?: return emptyList()
-            val endBox = runCatching { wordLayout.getBoundingBox((to - 1).coerceAtLeast(from)) }.getOrNull()
+        for (i in letters.indices) {
+            starts[i] = offset.coerceAtMost(part.length - 1)
+            offset += letters[i].char.length
+        }
+        val x = runCatching { FloatArray(letters.size) { wordLayout.getHorizontalPosition(starts[it], usePrimaryDirection = true) } }
+            .getOrNull() ?: return emptyList()
+        val end = runCatching { wordLayout.getBoundingBox(part.length - 1).right }.getOrNull() ?: return emptyList()
+        for (i in letters.indices) {
+            val letter = letters[i].char
             out += Letter(
-                layout = measure(AnnotatedString(letter.char), style.copy(color = Color.White)),
-                x = box.left,
-                y = box.top,
-                w = ((endBox?.right ?: box.right) - box.left).coerceAtLeast(1f),
+                measure = { measure(AnnotatedString(letter), style.copy(color = Color.White)) },
+                x = x[i],
+                y = wordLayout.getLineTop(wordLayout.getLineForOffset(starts[i])),
+                w = ((if (i < letters.lastIndex) x[i + 1] else end) - x[i]).coerceAtLeast(1f),
             )
-            offset += letter.char.length
         }
         return out
     }
@@ -420,23 +459,6 @@ internal class LyricsLayout(
             fontSize = underStyle.fontSize * factor,
             lineHeight = underStyle.lineHeight * factor,
         )
-        val words = spans.mapNotNull { (index, range) ->
-            val box = boxOf(lit, range.first, range.second) ?: return@mapNotNull null
-            val part = text.text.substring(range.first, range.second)
-            // The measurer remembers, so the letters' look at it isn't a second measuring.
-            val wordLayout = { measure(AnnotatedString(part), style.copy(color = Color.White)) }
-            val rtl = WordDirection.isRtl(part, text.text)
-            Word(
-                sourceIndex = index,
-                box = box,
-                text = part,
-                measure = wordLayout,
-                startOffset = range.first,
-                // Right-to-left words are never split into letters, as on the phone.
-                letters = if (rtl) emptyList() else letterLayouts(line.words.getOrNull(index), part, wordLayout, style),
-                rtl = rtl,
-            )
-        }
         val below = ArrayList<TextLayoutResult>()
         if (!replaceWithTranslation && romanization == RomanizationMode.Under && line.words.any { !it.romanized.isNullOrBlank() }) {
             below += measure(
@@ -456,7 +478,13 @@ internal class LyricsLayout(
         return Line(
             lit = lit,
             text = text.toString(),
-            words = words,
+            shape = {
+                val asked = ownCopy(lit)
+                Shape(
+                    words = wordsOf(line, spans, asked, style),
+                    rowWidths = listOf(rowWidths(asked)) + below.map { rowWidths(ownCopy(it)) },
+                )
+            },
             startMs = line.startMs,
             endMs = line.endMs,
             opposite = line.opposite,
@@ -466,6 +494,27 @@ internal class LyricsLayout(
             fontSizePx = with(density) { style.fontSize.toPx() },
             stateIndex = stateIndex,
         )
+    }
+
+    /** [line]'s words, each [spans] of the text [lit] shows. */
+    private fun wordsOf(line: WearLine, spans: List<Pair<Int, Pair<Int, Int>>>, lit: TextLayoutResult, style: TextStyle): List<Word> {
+        val text = lit.layoutInput.text.text
+        return spans.mapNotNull { (index, range) ->
+            val box = boxOf(lit, range.first, range.second) ?: return@mapNotNull null
+            val part = text.substring(range.first, range.second)
+            val wordLayout = { measure(AnnotatedString(part), style.copy(color = Color.White)) }
+            val rtl = WordDirection.isRtl(part, text)
+            Word(
+                sourceIndex = index,
+                box = box,
+                text = part,
+                measure = wordLayout,
+                startOffset = range.first,
+                // Right-to-left words are never split into letters, as on the phone.
+                letters = if (rtl) emptyList() else letterLayouts(line.words.getOrNull(index), part, wordLayout, style),
+                rtl = rtl,
+            )
+        }
     }
 
     /** The words as they read, romanized where the source had it. */
@@ -512,8 +561,18 @@ internal class LyricsLayout(
                 if (to <= from) continue
                 top = minOf(top, layout.getLineTop(row))
                 bottom = maxOf(bottom, layout.getLineBottom(row))
-                // Every letter's own box: right-to-left text runs the other way across the row.
-                for (offset in from until to) {
+                // A question about one letter measures its whole row, so a word that reads one way
+                // is asked for its two ends; only one that mixes both ways needs every letter.
+                val direction = layout.getBidiRunDirection(from)
+                val oneWay = (from + 1 until to).all { layout.getBidiRunDirection(it) == direction }
+                if (oneWay && to < layout.getLineEnd(row)) {
+                    val a = layout.getHorizontalPosition(from, usePrimaryDirection = true)
+                    val b = layout.getHorizontalPosition(to, usePrimaryDirection = layout.getBidiRunDirection(to) == direction)
+                    left = minOf(left, a, b)
+                    right = maxOf(right, a, b)
+                    continue
+                }
+                for (offset in from until to step if (oneWay) (to - 1 - from).coerceAtLeast(1) else 1) {
                     val letter = layout.getBoundingBox(offset)
                     left = minOf(left, letter.left)
                     right = maxOf(right, letter.right)

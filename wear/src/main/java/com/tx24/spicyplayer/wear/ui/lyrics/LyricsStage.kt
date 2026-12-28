@@ -1,5 +1,6 @@
 package com.tx24.spicyplayer.wear.ui.lyrics
 
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Composable
@@ -38,10 +39,13 @@ import com.tx24.spicyplayer.wear.settings.WearSettings
 import com.tx24.spicyplayer.wear.ui.theme.WatchHaptics
 import com.tx24.spicyplayer.wear.ui.theme.WatchMetrics
 import com.tx24.spicyplayer.wear.ui.theme.lyricsFontFamily
+import java.util.concurrent.Executors
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
@@ -73,10 +77,14 @@ internal class LyricsStage {
 
     fun timeline(lyrics: WearLyrics?, backgroundVocals: Boolean): WearTimeline? {
         if (lyrics == null) return null
-        if (timelineOf?.first !== lyrics || timelineOf?.second != backgroundVocals) {
-            timelineOf = lyrics to backgroundVocals
-            timeline = WearTimeline(lyrics)
-        }
+        val (last, lastVocals) = timelineOf ?: (null to null)
+        if (last === lyrics && lastVocals == backgroundVocals) return timeline
+        // The phone says the same lyrics again as it connects, and the cache said them before it:
+        // the same words keep their timeline, so the song isn't measured over.
+        val same = last != null && lastVocals == backgroundVocals &&
+            last.key == lyrics.key && last.type == lyrics.type && last.lines == lyrics.lines
+        timelineOf = lyrics to backgroundVocals
+        if (!same) timeline = WearTimeline(lyrics)
         return timeline
     }
 
@@ -126,8 +134,8 @@ internal fun MeasureLyrics(
         // Only the words about to be seen are waited for; the rest follow once the song is up.
         // The clock is read here, on its own thread: reading it settles its drift.
         val from = position()
-        val built = withContext(Dispatchers.Default) {
-            layoutOf(key, measurer, density).also { it.prepareWords((it.active(from) - 1).coerceAtLeast(0), FIRST_ROWS) }
+        val built = withContext(LayoutThread) {
+            layoutOf(key, measurer, density, checkWanted = { ensureActive() }).also { it.prepareWords((it.active(from) - 1).coerceAtLeast(0), FIRST_ROWS) }
         }
         Diagnostics.measured = "${built.rows.size} rows in ${SystemClock.elapsedRealtime() - began} ms"
         Log.i("SpicyWear", "measured ${Diagnostics.measured}")
@@ -141,7 +149,19 @@ internal fun MeasureLyrics(
     }
 }
 
-private fun layoutOf(key: MeasureKey, measurer: TextMeasurer, density: Density) = LyricsLayout(
+/**
+ * Where a song is measured while the screen waits for it. A watch has two cores, and the screen's own
+ * threads outrank an ordinary worker on both: there it got a twentieth of the time and a song took
+ * seconds to appear.
+ */
+private val LayoutThread = Executors.newSingleThreadExecutor { work ->
+    Thread({
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        work.run()
+    }, "SpicyLayout").apply { isDaemon = true }
+}.asCoroutineDispatcher()
+
+private fun layoutOf(key: MeasureKey, measurer: TextMeasurer, density: Density, checkWanted: () -> Unit) = LyricsLayout(
     timeline = key.timeline,
     measurer = measurer,
     columnPx = key.widthPx,
@@ -156,6 +176,7 @@ private fun layoutOf(key: MeasureKey, measurer: TextMeasurer, density: Density) 
     gapEm = if (key.style == AnimStyle.Spring) BloomMotion.SPRING_GAP_EM else BloomMotion.GAP_EM,
     fontFamily = key.font,
     interludeDots = key.interludeDots,
+    checkWanted = checkWanted,
 )
 
 internal fun lyricFontSize(settings: WearSettings, metrics: WatchMetrics, density: Density): TextUnit {

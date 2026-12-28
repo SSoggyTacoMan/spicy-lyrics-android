@@ -61,15 +61,19 @@ class AnimLine(
     val dots: List<AnimSpan> = emptyList(),
     /** Timed only as a whole line, so it fills top to bottom instead of word by word. */
     val lineTimed: Boolean = false,
-    /** Where each word sits, for Bloom. Empty when the line has no measured words. */
-    val geometry: List<AnimWordGeometry> = emptyList(),
+    geometry: List<AnimWordGeometry> = emptyList(),
     /** Background vocals are quieter than the line they sit under. */
     val background: Boolean = false,
     /** Per word: true when it is glued to the word before (a syllable of the same word). */
     val attached: List<Boolean> = emptyList(),
     /** Per word: its text, to tell hyphens, slashes and unspaced scripts that start a new word. */
     val text: List<String> = emptyList(),
+    /** Measures the geometry the first time the line is animated, for a song whose far lines may never be. */
+    measureGeometry: () -> List<AnimWordGeometry> = { geometry },
 ) {
+    /** Where each word sits, for Bloom. Empty when the line has no measured words. */
+    val geometry: List<AnimWordGeometry> by lazy(measureGeometry)
+
     /** Bloom's fixed working of the line, built the first time it's animated. */
     internal val bloomPlan by lazy { BloomPlan(this) }
 
