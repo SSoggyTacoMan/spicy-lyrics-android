@@ -161,6 +161,8 @@ import com.tx24.spicyplayer.playback.ExternalPlaybackViewModel
 import com.tx24.spicyplayer.playback.PlayerLimit
 import com.tx24.spicyplayer.playback.PlayerUiState
 import com.tx24.spicyplayer.playback.SessionAccessService
+import com.tx24.spicyplayer.remote.SPOTIFY_REDIRECT
+import com.tx24.spicyplayer.remote.SpotifyRemote
 import com.tx24.spicyplayer.translation.TranslationResult
 import com.tx24.spicyplayer.translation.romanizationOrigins
 import androidx.compose.foundation.focusGroup
@@ -212,6 +214,7 @@ import com.tx24.spicyplayer.ui.nowplaying.PipDock
 import com.tx24.spicyplayer.ui.settings.PipWithoutLyrics
 import com.tx24.spicyplayer.ui.settings.debugReport
 import com.tx24.spicyplayer.ui.nowplaying.MotionCoverQuery
+import com.tx24.spicyplayer.ui.nowplaying.IdleNotice
 import com.tx24.spicyplayer.ui.nowplaying.NowPlayingInfo
 import com.tx24.spicyplayer.ui.nowplaying.CoverStage
 import com.tx24.spicyplayer.ui.nowplaying.CoverStageDock
@@ -296,6 +299,7 @@ class LyricsActivity : ComponentActivity() {
             onResync = playbackViewModel::resync
         }
     }
+    private val spotifyRemote by lazy { SpotifyRemote.get(this) }
 
     // Activity's own public method: androidx.core's ComponentActivity re-declares it restricted,
     // which lint reads as this override reaching into the library.
@@ -338,6 +342,14 @@ class LyricsActivity : ComponentActivity() {
         countImageDownloads()
         enableEdgeToEdge()
         applySystemBars()
+        takeSpotifyRedirect(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { spotifyRemote.messages.collect(playbackViewModel::showMessage) }
+                // Whether Spotify's servers answer changes which session is worth following.
+                SpotifyRemote.following.map { it != null }.distinctUntilChanged().collect { playbackViewModel.refresh() }
+            }
+        }
         if (pipSupported) {
             // Recreated inside the window (the system's call, not a resize), no change is reported:
             // the window's own state says where it starts.
@@ -442,6 +454,16 @@ class LyricsActivity : ComponentActivity() {
         if (pipAutoEnter && Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S) enterPip()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeSpotifyRedirect(intent)
+    }
+
+    /** The browser coming back from Spotify's sign-in page. */
+    private fun takeSpotifyRedirect(intent: Intent?) {
+        intent?.dataString?.takeIf { it.startsWith(SPOTIFY_REDIRECT) }?.let(spotifyRemote::finish)
+    }
+
     override fun onStart() {
         super.onStart()
         if (pipSupported) {
@@ -451,6 +473,7 @@ class LyricsActivity : ComponentActivity() {
             )
         }
         playbackViewModel.setUiStarted(true)
+        spotifyRemote.start()
         UsageStats.appOpened(this) { lookupSnapshot(playbackViewModel.state.value) }
     }
 
@@ -484,6 +507,7 @@ class LyricsActivity : ComponentActivity() {
 
     override fun onStop() {
         if (pipSupported) runCatching { unregisterReceiver(pipReceiver) }
+        spotifyRemote.stop()
         playbackViewModel.setUiStarted(false)
         // Switching the launcher icon disables the alias this screen was opened through, and
         // Android closes it then: so the switch waits until the app is left. Also picks up a
@@ -1033,7 +1057,14 @@ private fun LyricsApp(
         val outputPicker = remember(context) { OutputPicker.available(context) }
         val shownDevice = remember(state.playingOn, state.sourcePackage, settings.showPlayingOn, outputPicker) {
             state.playingOn?.takeIf { settings.showPlayingOn }?.let { device ->
-                ShownDevice(device, state.sourcePackage?.takeIf { outputPicker }?.let { player -> { OutputPicker.open(context, player) } })
+                // Followed through Spotify's servers: a tap opens that page, and Spotify's mark leads the line.
+                if (state.sourcePackage == context.packageName) ShownDevice(device, {
+                    whenUnlocked {
+                        settingsPages = listOf(SettingsPage.Advanced, SettingsPage.SpotifyRemote)
+                        showSettings = true
+                    }
+                }, spotify = true)
+                else ShownDevice(device, state.sourcePackage?.takeIf { outputPicker }?.let { player -> { OutputPicker.open(context, player) } })
             }
         }
         CompositionLocalProvider(LocalControlsRevealGuard provides revealGuard, LocalShownDevice provides shownDevice) {
@@ -2402,22 +2433,7 @@ private fun LyricsPanelContent(
     visible: () -> Boolean = { true },
 ) {
     when (lyrics) {
-        LyricsState.Idle -> noticeActions?.onAllowAccess.let { allow ->
-            var waited by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                delay(LyricsPageTurn.IDLE_AFTER_MS)
-                waited = true
-            }
-            if (waited || allow != null) LyricsNotice(
-                if (allow == null) "Waiting for a song" else "Can't see your music yet",
-                modifier,
-                body = if (allow == null) "Play something in your music app and its lyrics show up here."
-                    else "Turn on notification access so the app can read the song playing in your music app.",
-                bottomPx = noticeBottomPx,
-                compact = noticeActions == null,
-                action = allow?.let { NoticeAction("Allow notification access", Icons.Rounded.NotificationsActive, it) },
-            )
-        }
+        LyricsState.Idle -> IdleNotice(noticeActions?.onAllowAccess, modifier, noticeBottomPx, compact = noticeActions == null)
         LyricsState.Loading -> Unit
         is LyricsState.Error -> LyricsNotice(lyrics, noticeActions, noticeBottomPx, modifier)
         is LyricsState.Ready -> {

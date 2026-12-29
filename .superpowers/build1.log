@@ -1,0 +1,412 @@
+Starting a Gradle Daemon, 2 stopped Daemons could not be reused, use --status for details
+
+> Configure project :wear
+WARNING: BuildType(profile): resValue 'string/app_name' value is being replaced.
+Add android.sync.suppressAgpWarnings=RES_VALUE_REPLACED to the gradle.properties file to suppress this warning.
+
+> Task :core:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:processResources
+> Task :wearproto:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :wearproto:processResources NO-SOURCE
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :core:compileKotlin
+> Task :app:processDebugNavigationResources
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:generateDebugRFile
+> Task :app:debugSentryGenerateIntegrationListTask
+> Task :app:parseSentryManifestMetadataDebug
+> Task :app:resolveSentryClassAvailabilityDebug
+> Task :app:generateSentryBuildTimeOptionsDebug
+> Task :app:javaPreCompileDebug
+> Task :app:mapDebugSourceSetPaths
+> Task :app:checkDebugAarMetadata
+> Task :app:compileDebugNavigationResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugResources
+> Task :app:collectExternalDebugDependenciesForSentry
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:injectSentryDebugMetaPropertiesIntoAssetsDebug
+> Task :app:mergeDebugUnitTestManifest
+> Task :app:processDebugUnitTestManifest
+> Task :wear:preBuild UP-TO-DATE
+> Task :wear:preDebugBuild UP-TO-DATE
+> Task :wear:generateDebugBuildConfig
+> Task :wear:generateDebugResValues
+> Task :wear:generateDebugResources
+> Task :wear:packageDebugResources
+> Task :wear:processDebugNavigationResources
+> Task :wear:javaPreCompileDebug
+> Task :wear:parseDebugLocalResources
+> Task :wear:mapDebugSourceSetPaths
+> Task :wear:checkDebugAarMetadata
+> Task :wear:generateDebugRFile
+> Task :wear:compileDebugNavigationResources
+> Task :wear:createDebugCompatibleScreenManifests
+> Task :wear:extractDeepLinksDebug
+> Task :wear:processDebugMainManifest
+> Task :wear:processDebugManifest
+> Task :wear:preDebugUnitTestBuild UP-TO-DATE
+> Task :wear:javaPreCompileDebugUnitTest
+> Task :core:processTestResources
+> Task :wearproto:processTestResources NO-SOURCE
+> Task :app:preDebugAndroidTestBuild SKIPPED
+> Task :app:generateDebugAndroidTestResValues
+> Task :app:extractProguardFiles
+> Task :wear:preDebugAndroidTestBuild SKIPPED
+> Task :wear:generateDebugAndroidTestResValues
+> Task :wear:extractProguardFiles
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :wear:processDebugManifestForPackage
+> Task :wear:mergeDebugResources
+> Task :app:compressDebugAssets
+> Task :app:processDebugManifestForPackage
+> Task :app:generateDebugGlobalSynthetics
+> Task :wear:processDebugResources
+> Task :app:processDebugResources
+> Task :app:checkDebugDuplicateClasses
+> Task :app:l8DexDesugarLibDebug
+> Task :app:desugarDebugFileDependencies
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :app:mergeExtDexDebug
+
+> Task :core:compileKotlin
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/BackgroundVocals.kt:44:58 Unnecessary non-null assertion (!!) on a non-null receiver of type 'IntRange'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/BackgroundVocals.kt:45:58 Unnecessary non-null assertion (!!) on a non-null receiver of type 'IntRange'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/spicy/parser/TtmlLyricsParser.kt:208:54 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TtmlLyricsParser.TransliterationLine'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/spicy/parser/TtmlLyricsParser.kt:209:55 Unnecessary non-null assertion (!!) on a non-null receiver of type 'TtmlLyricsParser.TransliterationLine'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/spicy/parser/TtmlLyricsParser.kt:271:73 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Double'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/spicy/parser/TtmlLyricsParser.kt:272:81 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Double'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/lyrics/spicy/romanization/JapaneseRomanizer.kt:76:56 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/HttpCallAwait.kt:15:44 The corresponding parameter in the supertype 'Callback' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/HttpCallAwait.kt:21:31 'fun resume(value: Response, onCancellation: ((Throwable) -> Unit)?): Unit' is deprecated. Use the overload that also accepts the `value` and the coroutine context in lambda.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/blend/LyricsBlender.kt:548:62 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Double'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/blend/LyricsBlender.kt:548:99 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Double'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/AmllLyricsProvider.kt:52:51 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/AmllLyricsProvider.kt:90:51 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/AppleYouTubeProviders.kt:37:122 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/AppleYouTubeProviders.kt:76:73 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/AppleYouTubeProviders.kt:84:69 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/CatalogueNames.kt:139:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/CustomLyricsProvider.kt:242:49 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/GeniusSongPages.kt:264:53 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/GeniusSongPages.kt:286:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/KugouLyricsProvider.kt:66:93 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/LrcMuxLyricsProvider.kt:40:51 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/LrcRedLyricsProvider.kt:64:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/NetEaseLyricsProvider.kt:117:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/QqAndKuwoProviders.kt:28:31 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/QqAndKuwoProviders.kt:63:24 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/QqAndKuwoProviders.kt:68:302 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/QqAndKuwoProviders.kt:73:40 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/QqAndKuwoProviders.kt:103:251 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/QqAndKuwoProviders.kt:116:87 'var isLenient: Boolean' is deprecated. Deprecated in Java.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/RmmRevivalLyricsProvider.kt:79:22 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/SpicyLyricsProvider.kt:151:101 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/SpicyLyricsProvider.kt:155:50 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/SpicyUnisonLyricsProvider.kt:64:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/UnisonLyricsProvider.kt:69:51 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/UnisonLyricsProvider.kt:84:51 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/UnisonLyricsProvider.kt:100:51 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/providers/UnisonLyricsProvider.kt:184:57 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/slobjpack/SLObjPack.kt:107:87 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Any'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/slobjpack/SLObjPack.kt:109:26 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Any'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/spotify/AnonymousSpotifyCatalogSearch.kt:78:38 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/spotify/AnonymousSpotifyCatalogSearch.kt:135:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/spotify/AnonymousSpotifyCatalogSearch.kt:180:37 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/spotify/BiniLinkIds.kt:36:56 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/network/data/spotify/SpicyTrackSearch.kt:72:41 Unnecessary safe call on a non-null receiver of type 'ResponseBody'.
+w: file:///Users/maaren/spicy-lyrics-android/core/src/main/kotlin/com/tx24/spicyplayer/translation/HumanTranslation.kt:116:11 Redundant call of conversion method.
+
+> Task :core:compileJava NO-SOURCE
+> Task :core:classes
+> Task :core:jar
+> Task :app:mergeDebugJniLibFolders
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :wear:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :wear:generateDebugAssets UP-TO-DATE
+> Task :wear:mergeDebugAssets
+> Task :wear:compressDebugAssets
+> Task :wear:generateDebugGlobalSynthetics
+> Task :wearproto:compileKotlin
+> Task :wear:desugarDebugFileDependencies
+> Task :wear:mergeDebugJniLibFolders
+> Task :wear:validateSigningDebug
+> Task :wear:writeDebugAppMetadata
+> Task :wear:writeDebugSigningConfigVersions
+> Task :wear:checkDebugDuplicateClasses
+> Task :core:compileTestKotlin
+> Task :wear:mergeExtDexDebug
+
+> Task :wearproto:compileKotlin
+w: file:///Users/maaren/spicy-lyrics-android/wearproto/src/main/kotlin/com/tx24/spicyplayer/wear/anim/RippleScroll.kt:39:67 Redundant call of conversion method.
+w: file:///Users/maaren/spicy-lyrics-android/wearproto/src/main/kotlin/com/tx24/spicyplayer/wear/proto/WearDisplay.kt:10:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+
+> Task :core:compileTestKotlin
+w: file:///Users/maaren/spicy-lyrics-android/core/src/test/kotlin/com/tx24/spicyplayer/network/data/providers/ProviderTextTest.kt:62:41 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+
+> Task :wearproto:compileJava NO-SOURCE
+> Task :wearproto:classes UP-TO-DATE
+> Task :wearproto:jar
+> Task :app:compileDebugKotlin
+> Task :core:compileTestJava NO-SOURCE
+> Task :core:testClasses
+> Task :core:test
+> Task :wear:compileDebugKotlin
+> Task :app:mergeDebugNativeLibs
+> Task :wear:mergeDebugNativeLibs
+> Task :wear:mergeLibDexDebug
+> Task :wear:stripDebugDebugSymbols
+> Task :app:stripDebugDebugSymbols
+> Task :app:mergeLibDexDebug
+
+> Task :wearproto:compileTestKotlin
+w: file:///Users/maaren/spicy-lyrics-android/wearproto/src/test/kotlin/com/tx24/spicyplayer/wear/anim/FramePathTest.kt:48:45 'val id: Long' is deprecated. Deprecated in Java.
+w: file:///Users/maaren/spicy-lyrics-android/wearproto/src/test/kotlin/com/tx24/spicyplayer/wear/anim/GoldenPoseTest.kt:44:106 Redundant call of conversion method.
+
+> Task :wearproto:compileTestJava NO-SOURCE
+> Task :wearproto:testClasses UP-TO-DATE
+> Task :wearproto:test
+
+> Task :wear:compileDebugKotlin
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/WearActivity.kt:266:54 Unnecessary safe call on a non-null receiver of type 'WatchRepository.State'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/WearActivity.kt:267:49 Unnecessary non-null assertion (!!) on a non-null receiver of type 'WearTrack'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/WearActivity.kt:267:58 Unnecessary non-null assertion (!!) on a non-null receiver of type 'WearClock'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/data/WatchDataService.kt:58:69 Unnecessary safe call on a non-null receiver of type 'WearClock'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/data/WatchRepository.kt:742:19 Unnecessary non-null assertion (!!) on a non-null receiver of type 'WatchRepository.LocalSong'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/data/WatchRepository.kt:748:32 Unnecessary safe call on a non-null receiver of type 'WatchRepository.LocalSong'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/data/WatchRepository.kt:1001:133 Unnecessary safe call on a non-null receiver of type 'InputStream'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/Notices.kt:162:45 Unnecessary safe call on a non-null receiver of type 'WearLyrics'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/Notices.kt:164:21 Unnecessary safe call on a non-null receiver of type 'WearLyrics'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/Notices.kt:168:21 Unnecessary safe call on a non-null receiver of type 'WearLyrics'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/Notices.kt:171:21 Unnecessary safe call on a non-null receiver of type 'WearLyrics'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/Notices.kt:172:21 Unnecessary safe call on a non-null receiver of type 'WearLyrics'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/WearApp.kt:255:17 Unnecessary non-null assertion (!!) on a non-null receiver of type 'WearTimeline'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/lyrics/LyricsPage.kt:144:47 Unnecessary safe call on a non-null receiver of type 'LyricsStage.Measured'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/lyrics/LyricsPage.kt:145:31 Unnecessary safe call on a non-null receiver of type 'LyricsStage.Measured'.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/tile/LyricsTileService.kt:198:45 'constructor(): LayoutElementBuilders.Image.Builder' is deprecated. Deprecated in Java.
+w: file:///Users/maaren/spicy-lyrics-android/wear/src/main/java/com/tx24/spicyplayer/wear/ui/tile/LyricsTileService.kt:199:22 'fun setResourceId(p0: String): LayoutElementBuilders.Image.Builder' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugKotlin FAILED
+e: file:///Users/maaren/spicy-lyrics-android/app/src/main/java/com/tx24/spicyplayer/ui/components/SpicyToast.kt:40:38 Conflicting import: imported name 'LiveRegionMode' is ambiguous.
+e: file:///Users/maaren/spicy-lyrics-android/app/src/main/java/com/tx24/spicyplayer/ui/components/SpicyToast.kt:44:38 Conflicting import: imported name 'LiveRegionMode' is ambiguous.
+e: file:///Users/maaren/spicy-lyrics-android/app/src/main/java/com/tx24/spicyplayer/ui/settings/SpotifyRemoteSettings.kt:141:36 Unresolved reference 'settings'.
+
+> Task :wear:compileDebugJavaWithJavac
+> Task :wear:bundleDebugClassesToCompileJar
+> Task :wear:processDebugJavaRes
+> Task :wear:bundleDebugClassesToRuntimeJar
+> Task :wear:compileDebugUnitTestKotlin
+> Task :wear:generateDebugAndroidTestLintModel
+> Task :wear:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :wear:processDebugUnitTestJavaRes
+> Task :wear:testDebugUnitTest
+> Task :wear:generateDebugLintReportModel
+> Task :wear:generateDebugUnitTestLintModel
+> Task :wear:lintAnalyzeDebug
+> Task :wear:lintAnalyzeDebug FAILED
+> Task :wear:lintAnalyzeDebugAndroidTest FAILED
+> Task :wear:lintAnalyzeDebugUnitTest FAILED
+> Task :wear:dexBuilderDebug
+> Task :wear:mergeProjectDexDebug
+> Task :wear:mergeDebugJavaResource
+> Task :wear:packageDebug
+> Task :wear:createDebugApkListingFileRedirect
+> Task :wear:assembleDebug
+ASM Instrumentation process wasn't able to resolve some classes, this means that
+the instrumented classes might contain corrupt stack frames. Make sure the
+dependencies that contain these classes are on the runtime or the provided
+classpath. Otherwise, the jvm might fail to load the corrupt classes at runtime
+when running in a jvm environment like unit tests.
+
+Classes that weren't resolved:
+> sun.misc.Unsafe
+> androidx.window.extensions.embedding.AnimationBackground$ColorBackground
+> androidx.window.extensions.embedding.AnimationBackground
+> androidx.window.extensions.embedding.ActivityEmbeddingComponent
+> androidx.window.extensions.embedding.ActivityStack$Token
+> androidx.window.extensions.embedding.ActivityStack
+> androidx.window.extensions.layout.WindowLayoutComponent
+> androidx.window.sidecar.SidecarDeviceState
+> androidx.window.sidecar.SidecarInterface
+> androidx.compose.animation.tooling.ComposeAnimation
+-- 1 more classes --
+
+
+[Incubating] Problems report is available at: file:///Users/maaren/spicy-lyrics-android/build/reports/problems/problems-report.html
+
+FAILURE: Build completed with 4 failures.
+
+1: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileDebugKotlin' (registered by plugin 'com.android.internal.application').
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+   > Kotlin compiler: CONFLICTING_IMPORT
+       Kotlin compiler error
+         Conflicting import: imported name 'LiveRegionMode' is ambiguous.
+         Location: /Users/maaren/spicy-lyrics-android/app/src/main/java/com/tx24/spicyplayer/ui/components/SpicyToast.kt:40
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':wear:lintAnalyzeDebug' (registered by plugin 'com.android.internal.application').
+> Error while evaluating property 'lintTool.versionKey' of task ':wear:lintAnalyzeDebug'.
+   > Failed to calculate the value of task ':wear:lintAnalyzeDebug' property 'lintTool.versionKey'.
+      > Could not resolve all files for configuration ':wear:androidLintTool'.
+         > Could not download lint-checks-32.4.1.jar (com.android.tools.lint:lint-checks:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/32.4.1/lint-checks-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/32.4.1/lint-checks-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download intellij-core-32.4.1.jar (com.android.tools.external.com-intellij:intellij-core:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/32.4.1/intellij-core-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/32.4.1/intellij-core-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-compiler-32.4.1.jar (com.android.tools.external.com-intellij:kotlin-compiler:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/32.4.1/kotlin-compiler-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/32.4.1/kotlin-compiler-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download groovy-4.0.29.jar (org.apache.groovy:groovy:4.0.29)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/apache/groovy/groovy/4.0.29/groovy-4.0.29.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/apache/groovy/groovy/4.0.29/groovy-4.0.29.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-reflect-2.2.10.jar (org.jetbrains.kotlin:kotlin-reflect:2.2.10)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-stdlib-2.2.10.jar (org.jetbrains.kotlin:kotlin-stdlib:2.2.10)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+3: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':wear:lintAnalyzeDebugAndroidTest' (registered by plugin 'com.android.internal.application').
+> Error while evaluating property 'lintTool.versionKey' of task ':wear:lintAnalyzeDebugAndroidTest'.
+   > Failed to calculate the value of task ':wear:lintAnalyzeDebugAndroidTest' property 'lintTool.versionKey'.
+      > Could not resolve all files for configuration ':wear:androidLintTool'.
+         > Could not download lint-checks-32.4.1.jar (com.android.tools.lint:lint-checks:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/32.4.1/lint-checks-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/32.4.1/lint-checks-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download intellij-core-32.4.1.jar (com.android.tools.external.com-intellij:intellij-core:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/32.4.1/intellij-core-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/32.4.1/intellij-core-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-compiler-32.4.1.jar (com.android.tools.external.com-intellij:kotlin-compiler:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/32.4.1/kotlin-compiler-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/32.4.1/kotlin-compiler-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download groovy-4.0.29.jar (org.apache.groovy:groovy:4.0.29)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/apache/groovy/groovy/4.0.29/groovy-4.0.29.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/apache/groovy/groovy/4.0.29/groovy-4.0.29.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-reflect-2.2.10.jar (org.jetbrains.kotlin:kotlin-reflect:2.2.10)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-stdlib-2.2.10.jar (org.jetbrains.kotlin:kotlin-stdlib:2.2.10)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+4: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':wear:lintAnalyzeDebugUnitTest' (registered by plugin 'com.android.internal.application').
+> Error while evaluating property 'lintTool.versionKey' of task ':wear:lintAnalyzeDebugUnitTest'.
+   > Failed to calculate the value of task ':wear:lintAnalyzeDebugUnitTest' property 'lintTool.versionKey'.
+      > Could not resolve all files for configuration ':wear:androidLintTool'.
+         > Could not download lint-checks-32.4.1.jar (com.android.tools.lint:lint-checks:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/32.4.1/lint-checks-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/32.4.1/lint-checks-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download intellij-core-32.4.1.jar (com.android.tools.external.com-intellij:intellij-core:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/32.4.1/intellij-core-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/32.4.1/intellij-core-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-compiler-32.4.1.jar (com.android.tools.external.com-intellij:kotlin-compiler:32.4.1)
+            > Could not get resource 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/32.4.1/kotlin-compiler-32.4.1.jar'.
+               > Could not GET 'https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/32.4.1/kotlin-compiler-32.4.1.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download groovy-4.0.29.jar (org.apache.groovy:groovy:4.0.29)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/apache/groovy/groovy/4.0.29/groovy-4.0.29.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/apache/groovy/groovy/4.0.29/groovy-4.0.29.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-reflect-2.2.10.jar (org.jetbrains.kotlin:kotlin-reflect:2.2.10)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+         > Could not download kotlin-stdlib-2.2.10.jar (org.jetbrains.kotlin:kotlin-stdlib:2.2.10)
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'.
+                  > Got socket exception during request. It might be caused by SSL misconfiguration
+                     > Network is unreachable
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 30m 43s
+109 actionable tasks: 109 executed

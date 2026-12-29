@@ -17,8 +17,8 @@ android {
         targetSdk = 36
         // Kept the same as the phone app's: the two are released together (see
         // tools/validate_release_version.py).
-        versionCode = 32
-        versionName = "0.20.1"
+        versionCode = 33
+        versionName = "0.21.0"
         // A made-up song for looking at the screen with no phone (see Demo.kt).
         buildConfigField("boolean", "DEMO", "false")
     }
@@ -36,6 +36,14 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (System.getenv("CI") == null) signingConfig = signingConfigs.getByName("debug")
             resValue("string", "app_name", "Spicy Lyrics")
+        }
+        // The watch half of Spicy Remote: the same package name as the phone's, so the two pair.
+        create("remote") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".remote"
+            versionNameSuffix = "-remote"
+            matchingFallbacks += "release"
+            resValue("string", "app_name", "Spicy Remote")
         }
         create("profile") {
             initWith(getByName("release"))
@@ -60,6 +68,7 @@ android {
             }
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+        buildTypes.getByName("remote").signingConfig = signingConfigs.getByName("release")
     }
 
     lint {

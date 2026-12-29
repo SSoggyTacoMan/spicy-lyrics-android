@@ -41,6 +41,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,7 +79,11 @@ fun SpicyToastHost(messages: Flow<String>, modifier: Modifier = Modifier) {
     val message = text ?: return
     val palette = LocalPopupPalette.current
     val brand = palette.brand
-    Box(modifier.fillMaxWidth().padding(horizontal = SpicySpacing.S4), contentAlignment = Alignment.TopCenter) {
+    // Read out as it comes: often the only word on whether something worked.
+    Box(
+        modifier.fillMaxWidth().padding(horizontal = SpicySpacing.S4).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val appear = Modifier
             .widthIn(max = 420.dp)
             // Read out by a screen reader as it appears.

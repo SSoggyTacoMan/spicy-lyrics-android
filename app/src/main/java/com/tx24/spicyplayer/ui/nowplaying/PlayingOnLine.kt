@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.tx24.spicyplayer.R
 import com.tx24.spicyplayer.playback.PlayingOn
 import com.tx24.spicyplayer.playback.PlayingOnKind
 import com.tx24.spicyplayer.ui.components.LocalUiAnimations
@@ -51,7 +54,7 @@ import com.tx24.spicyplayer.ui.controls.keepsControlsHidden
 import com.tx24.spicyplayer.ui.theme.SpicyMotion
 
 /** The device the song's text names under its artists, and what a tap on it does (null: nothing). */
-internal data class ShownDevice(val device: PlayingOn, val onOpen: (() -> Unit)?)
+internal data class ShownDevice(val device: PlayingOn, val onOpen: (() -> Unit)?, val spotify: Boolean = false)
 
 /** What every copy of the song's text shows, wherever the header, the stage or the Canvas puts it. */
 internal val LocalShownDevice = compositionLocalOf<ShownDevice?> { null }
@@ -102,7 +105,7 @@ internal fun PlayingOnLine(shown: ShownDevice?, style: TextStyle, modifier: Modi
                 .then(
                     if (open == null) Modifier else Modifier.clickable(
                         remember { MutableInteractionSource() }, indication = null, role = Role.Button,
-                        onClickLabel = "Pick another device", onClick = open,
+                        onClickLabel = if (line.spotify) "Open its settings" else "Pick another device", onClick = open,
                     ).keepsControlsHidden(),
                 )
                 .semantics(mergeDescendants = true) { contentDescription = "Playing on ${line.device.name}" }
@@ -110,7 +113,9 @@ internal fun PlayingOnLine(shown: ShownDevice?, style: TextStyle, modifier: Modi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(line.device.kind.icon, null, Modifier.size(with(LocalDensity.current) { (size * 1.1f).toDp() }), tint = color)
+            val mark = with(LocalDensity.current) { (size * 1.1f).toDp() }
+            if (line.spotify) Icon(painterResource(R.drawable.spotify_icon_white), stringResource(R.string.spotify), Modifier.size(mark), tint = color)
+            else Icon(line.device.kind.icon, null, Modifier.size(mark), tint = color)
             Text(
                 line.device.name,
                 // The row reads it out, with what it is.

@@ -1,5 +1,8 @@
 package com.tx24.spicyplayer.widget
 
+import com.tx24.spicyplayer.playback.remoteDevice
+import com.tx24.spicyplayer.remote.SpotifyRemote
+import com.tx24.spicyplayer.remote.RemoteLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.app.Activity
@@ -60,6 +63,7 @@ import com.tx24.spicyplayer.playback.PlayerDelays
 import com.tx24.spicyplayer.playback.SongDelays
 import com.tx24.spicyplayer.playback.UNNAMED_DEVICE
 import com.tx24.spicyplayer.playback.bestSession
+import com.tx24.spicyplayer.playback.isOwnBridge
 import com.tx24.spicyplayer.playback.lookupRequest
 import com.tx24.spicyplayer.playback.lyricPositionMs
 import com.tx24.spicyplayer.playback.lyricsKey
@@ -279,7 +283,7 @@ internal object NowPlayingHolder {
         }.isSuccess
     }
 
-    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { follow(it.orEmpty()) }
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { refreshSessions() }
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = update()
@@ -677,7 +681,14 @@ internal object NowPlayingHolder {
     /** Where the music plays, for the line under the song on the watch; null for the phone's own speaker. */
     private fun playingOn(): PlayingOn? {
         val session = controller ?: return null
-        if (session.playsElsewhere()) return MediaNotificationDevices.names.value[session.sessionToken] ?: UNNAMED_DEVICE
+        if (session.playsElsewhere()) {
+            val app = context ?: return UNNAMED_DEVICE
+            return remoteDevice(
+                session.isOwnBridge(app.packageName),
+                (SpotifyRemote.get(app).state.value.link as? RemoteLink.Connected)?.device,
+                MediaNotificationDevices.names.value[session.sessionToken],
+            )
+        }
         return outputProfiles?.currentRoute()?.device
     }
 
@@ -1034,7 +1045,8 @@ internal object NowPlayingHolder {
         val playing = playback.state == PlaybackState.STATE_PLAYING
         val speed = LyricClock.playingSpeed(playing, playback.playbackSpeed)
         val relayed = session.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
-        val report = LyricClock.Report(playback.state, playing, playback.position, playback.lastPositionUpdateTime, speed, relayed)
+        val polled = context?.let { session.isOwnBridge(it.packageName) } == true
+        val report = LyricClock.Report(playback.state, playing, playback.position, playback.lastPositionUpdateTime, speed, relayed, polled)
         val fresh = clock.isFresh(report)
         if (newSong && !fresh) {
             // The report is the last song's: the new one starts from 0 until the player reports.

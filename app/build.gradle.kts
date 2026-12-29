@@ -23,8 +23,8 @@ android {
         applicationId = "com.tx24.spicyplayer.next"
         minSdk = 23
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.20.1"
+        versionCode = 33
+        versionName = "0.21.0"
         // A publishable (sl_pk_) key, made to ship in clients: SL rate-limits it per viewer IP.
         val clientKey = localEnv("SPICY_LYRICS_CLIENT_KEY")
         require(clientKey.isBlank() || Regex("sl_pk_[A-Za-z0-9_-]+").matches(clientKey)) {
@@ -45,6 +45,12 @@ android {
         }
         manifestPlaceholders["sentryEnvironment"] = "production"
         manifestPlaceholders["sentryTracesSampleRate"] = "0.1"
+        val spotifyClientId = localEnv("SPOTIFY_CLIENT_ID")
+        require(spotifyClientId.isBlank() || Regex("[0-9a-f]{32}").matches(spotifyClientId)) {
+            "SPOTIFY_CLIENT_ID must be the 32-character client ID, not the secret's line or a URL"
+        }
+        buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
+        buildConfigField("boolean", "SELF_UPDATE", "true")
     }
 
     buildTypes {
@@ -77,6 +83,15 @@ android {
             matchingFallbacks += "release"
             resValue("string", "app_name", "Spicy Lyrics Mobile Profile")
         }
+        create("remote") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".remote"
+            versionNameSuffix = "-remote"
+            matchingFallbacks += "release"
+            resValue("string", "app_name", "Spicy Remote")
+            buildConfigField("boolean", "USAGE_STATS", "false")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
     }
 
     val releaseStore = System.getenv("ANDROID_RELEASE_KEYSTORE")
@@ -90,15 +105,21 @@ android {
             }
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+        buildTypes.getByName("remote").signingConfig = signingConfigs.getByName("release")
     }
 
     // Android logging/clock calls are no-ops in JVM tests, so provider code runs there unchanged.
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // For the tests that draw screens (Robolectric).
+        unitTests.isIncludeAndroidResources = true
         // PublicDocsTest reads these, so an edit to them must rerun the tests.
         unitTests.all {
             it.inputs.files(rootProject.file("CLAUDE.md"), rootProject.fileTree("docs"))
                 .withPropertyName("publicDocs")
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            it.systemProperty("screens", layout.buildDirectory.dir("outputs/screens").get().asFile.path)
+            it.maxHeapSize = "2g"
         }
     }
 
@@ -152,8 +173,12 @@ dependencies {
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
     implementation("io.sentry:sentry-android:8.69.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testImplementation("net.sf.kxml:kxml2:2.3.0")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }
 
 sentry {

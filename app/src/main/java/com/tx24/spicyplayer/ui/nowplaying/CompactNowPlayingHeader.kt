@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -478,6 +481,9 @@ internal fun HeaderMetadata(
         )
     }
 }
+
+/** The device line's text against the artists'. */
+private const val PLAYING_ON_SCALE = 0.75f
 
 private data class ShownMetadata(val title: String, val artists: String, val year: YearLabel?)
 
