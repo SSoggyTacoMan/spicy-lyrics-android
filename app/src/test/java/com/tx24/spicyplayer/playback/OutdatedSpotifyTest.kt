@@ -1,6 +1,9 @@
 package com.tx24.spicyplayer.playback
 
+import com.tx24.spicyplayer.remote.Following
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +17,17 @@ class OutdatedSpotifyTest {
     @Test fun aMirrorOfAnotherDeviceNeverDoes() {
         assertTrue(outdatedSpotify(relayed = true, active = true, sameSong = true))
         assertTrue(outdatedSpotify(relayed = true, active = false, sameSong = false))
+    }
+
+    @Test fun aSongPausedHereWaitsForTheServersToCatchUp() =
+        assertEquals(8_000L, catchUpGraceMs("com.spotify.music", relayed = false, songId = "a", servers = Following("a")))
+
+    @Test fun otherwiseTheUsualGraceApplies() {
+        assertNull(catchUpGraceMs("com.spotify.music", relayed = false, songId = "a", servers = Following("b")))
+        assertNull(catchUpGraceMs("com.spotify.music", relayed = false, songId = null, servers = Following(null)))
+        assertNull(catchUpGraceMs("com.spotify.music", relayed = false, songId = "a", servers = null))
+        assertNull(catchUpGraceMs("com.spotify.music", relayed = true, songId = "a", servers = Following("a")))
+        assertNull(catchUpGraceMs("other.player", relayed = false, songId = "a", servers = Following("a")))
     }
 
     @Test fun onlyTheAppsOwnRemoteSessionIsItsBridge() {

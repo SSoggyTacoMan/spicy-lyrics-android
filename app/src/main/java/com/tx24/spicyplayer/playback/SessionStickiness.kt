@@ -11,9 +11,12 @@ package com.tx24.spicyplayer.playback
  */
 internal class SessionStickiness(private val graceMs: Long) {
     private var stoppedAt: Long? = null
+    /** The grace the last stop was judged by, so [remainingMs] matches it. */
+    private var appliedGraceMs = graceMs
 
     /** Whether to keep the followed session, which is [active] (playing or between states) at [nowMs]. */
-    fun keep(active: Boolean, nowMs: Long): Boolean {
+    fun keep(active: Boolean, nowMs: Long, graceMs: Long = this.graceMs): Boolean {
+        appliedGraceMs = graceMs
         if (active) {
             stoppedAt = null
             return true
@@ -23,7 +26,7 @@ internal class SessionStickiness(private val graceMs: Long) {
     }
 
     /** How long until the grace runs out, to look again then; null when the session isn't stopped. */
-    fun remainingMs(nowMs: Long): Long? = stoppedAt?.let { (graceMs - (nowMs - it)).coerceAtLeast(0L) }
+    fun remainingMs(nowMs: Long): Long? = stoppedAt?.let { (appliedGraceMs - (nowMs - it)).coerceAtLeast(0L) }
 
     /** Another session (or none) is followed now. */
     fun reset() {

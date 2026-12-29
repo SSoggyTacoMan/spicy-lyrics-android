@@ -32,6 +32,18 @@ internal val IN_BETWEEN_STATES = setOf(
 )
 
 /**
+ * How long a song paused on this phone is held while Spotify's servers name it too: they are asked
+ * only every few seconds, so for a moment they still have it playing, and the app's own session with it.
+ */
+private const val SERVERS_CATCH_UP_GRACE_MS = 8_000L
+
+/** A longer grace for [bestSession] to give the followed session, or null for the usual one. */
+internal fun catchUpGraceMs(packageName: String?, relayed: Boolean, songId: String?, servers: Following?): Long? =
+    SERVERS_CATCH_UP_GRACE_MS.takeIf {
+        packageName == SPOTIFY_PACKAGE && !relayed && songId != null && songId == servers?.trackId
+    }
+
+/**
  * The session to follow among [sessions]: the one followed now ([currentToken]) while [stickiness]
  * keeps it, else a playing local player over one that plays elsewhere, and that over a mirror of it
  * (another remote's copy of the song, with no volume to turn, no queue and no search), else the one
@@ -53,7 +65,12 @@ internal fun bestSession(
     }
     val current = sessions.firstOrNull { it.sessionToken == currentToken }
     // A song that just stopped on this phone keeps its grace: Spotify stops for a moment between songs.
-    val kept = current?.takeIf { (it in usable || !it.relayed) && stickiness.keep(it.isPlayingOrBetween(), nowMs) }
+    val kept = current?.takeIf {
+        if (it !in usable && it.relayed) return@takeIf false
+        val longer = catchUpGraceMs(it.packageName, it.relayed, it.metadata.sessionSpotifyId(), servers)
+        if (longer == null) stickiness.keep(it.isPlayingOrBetween(), nowMs)
+        else stickiness.keep(it.isPlayingOrBetween(), nowMs, longer)
+    }
     // Spotify and other Connect players spend a moment buffering when the song starts or changes
     // device; that is still the song, not a reason to fall back to the last paused session.
     val live = usable.filter { it.isPlayingOrBetween() }

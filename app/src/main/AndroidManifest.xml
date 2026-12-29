@@ -54,6 +54,22 @@
         <meta-data
             android:name="io.sentry.data-collection.user-info"
             android:value="false" />
+        <!-- The Sentry plugin instruments every OkHttp client, the one that carries Spotify tokens too. -->
+        <meta-data
+            android:name="io.sentry.data-collection.http-headers.request.mode"
+            android:value="off" />
+        <meta-data
+            android:name="io.sentry.data-collection.http-headers.response.mode"
+            android:value="off" />
+        <meta-data
+            android:name="io.sentry.data-collection.url-query-params.mode"
+            android:value="off" />
+        <meta-data
+            android:name="io.sentry.data-collection.cookies.mode"
+            android:value="off" />
+        <meta-data
+            android:name="io.sentry.data-collection.http-bodies"
+            android:value="" />
         <meta-data
             android:name="io.sentry.traces.sample-rate"
             android:value="${sentryTracesSampleRate}" />

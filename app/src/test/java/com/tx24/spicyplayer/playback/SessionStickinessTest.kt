@@ -33,6 +33,13 @@ class SessionStickinessTest {
         assertFalse(sticky.keep(active = false, nowMs = 4_600L))
     }
 
+    @Test fun aLongerGraceHoldsTheStopAndSaysHowLong() {
+        assertTrue(sticky.keep(active = false, nowMs = 1_000L, graceMs = 8_000L))
+        assertTrue(sticky.keep(active = false, nowMs = 5_000L, graceMs = 8_000L))
+        assertEquals(4_000L, sticky.remainingMs(5_000L))
+        assertFalse(sticky.keep(active = false, nowMs = 9_000L, graceMs = 8_000L))
+    }
+
     @Test fun resetForgetsTheStop() {
         sticky.keep(active = false, nowMs = 1_000L)
         sticky.reset()
